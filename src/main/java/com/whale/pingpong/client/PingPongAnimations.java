@@ -64,9 +64,9 @@ public final class PingPongAnimations {
 		}
 
 		// --- 拍面角度：常态就能看出朝向（需求 0） ---
-		// 【2026-09-23 俯仰方向：再翻回正号】用户实测「拍面旋转方向还是不对」——
-		// 上一版翻成负号仍不对，本版取正号（即回到 1.9.15 原本的映射）。
-		// 侧偏（Z 轴）与水平旋转（Y 轴）本次不动。
+		// 【2026-09-23 方向定稿】tilt 的语义按用户口述校准：
+		//   tilt = 0 平拍（拍面垂直地面）；tilt > 0 = 仰角（手腕往身体方向转、拍面朝上翘）；
+		//   tilt < 0 = 俯角（反向）。滚轮映射见 PingPongClientState.onScroll（向下 = 仰角）。
 		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float) tilt * TILT_VISUAL_DEGREES));
 		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) sideTilt * SIDE_VISUAL_DEGREES));
 

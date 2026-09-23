@@ -126,13 +126,23 @@ public final class PingPongClientState {
 	// 修改状态
 	// ==================================================================
 
-	/** 鼠标滚轮回调：alt 为 true 时调侧偏，否则调俯仰。 */
+	/**
+	 * 鼠标滚轮回调：alt 为 true 时调侧偏，否则调俯仰。
+	 *
+	 * 【2026-09-23 按用户口述校准的**方向约定**】
+	 *   平拍（tilt = 0）＝ 拍面与地面**垂直**；
+	 *   **滚轮向下** → tilt 增大 → 手腕**往身体方向**转 → **仰角**（拍面朝上翘）；
+	 *   **滚轮向上** → tilt 减小 → 反方向转 → **俯角**（拍面朝下压）。
+	 * 用户原话：「平拍也就是角度为0的时候牌面与地面垂直，仰角就是手腕往身体的方向转动，
+	 * 俯角就是相反的方向转动」。所以这里对 tilt 取 `-vertical`（MC 的滚轮向下是负值）。
+	 */
 	public static void onScroll(double vertical, boolean alt) {
 		double delta = Math.signum(vertical) * SCROLL_STEP;
 		if (alt) {
 			sideTilt = MathHelper.clamp(sideTilt + delta, -1.0, 1.0);
 		} else {
-			tilt = MathHelper.clamp(tilt + delta, -1.0, 1.0);
+			// 方向取反：滚轮向下（vertical < 0）应得到 tilt 增大（仰角）
+			tilt = MathHelper.clamp(tilt - delta, -1.0, 1.0);
 		}
 		poseDirty = true;
 	}
