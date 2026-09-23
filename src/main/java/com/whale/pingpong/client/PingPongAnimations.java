@@ -64,10 +64,10 @@ public final class PingPongAnimations {
 		}
 
 		// --- 拍面角度：常态就能看出朝向（需求 0） ---
-		// 【2026-09-23 俯仰方向翻转】用户实测「仰俯的方向还是不对」，要求从这里（1.9.15）重改。
-		// 原来系数是正的，滚轮向上抬时拍面反而往一个方向转；现在取负号翻转过来。
+		// 【2026-09-23 俯仰方向：再翻回正号】用户实测「拍面旋转方向还是不对」——
+		// 上一版翻成负号仍不对，本版取正号（即回到 1.9.15 原本的映射）。
 		// 侧偏（Z 轴）与水平旋转（Y 轴）本次不动。
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float) tilt * -TILT_VISUAL_DEGREES));
+		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float) tilt * TILT_VISUAL_DEGREES));
 		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) sideTilt * SIDE_VISUAL_DEGREES));
 
 		if (swing <= 0.0F) {
