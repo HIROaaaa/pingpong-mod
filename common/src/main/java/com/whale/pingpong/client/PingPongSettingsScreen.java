@@ -77,7 +77,7 @@ public class PingPongSettingsScreen extends Screen {
 
 	@Override
 	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-		this.renderBackground(context);
+		this.renderBackground(context, mouseX, mouseY, delta);
 		int cx = this.width / 2;
 		int top = this.height / 2 - 90;
 		context.fill(cx - 132, top - 8, cx + 132, top + 170, 0xCC161A22);

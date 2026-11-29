@@ -54,7 +54,7 @@ public final class PingPongMod {
 		ModEntities.register();
 		ModNetworking.registerCommon();
 		PingPongServices.PLATFORM.registerCommonSetup(() ->
-				net.minecraft.block.cauldron.CauldronBehavior.WATER_CAULDRON_BEHAVIOR.put(
+				net.minecraft.block.cauldron.CauldronBehavior.WATER_CAULDRON_BEHAVIOR.map().put(
 						ModItems.PINGPONG_PADDLE,
 						net.minecraft.block.cauldron.CauldronBehavior.CLEAN_DYEABLE_ITEM));
 		registerServerEvents();

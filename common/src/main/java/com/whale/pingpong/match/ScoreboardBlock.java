@@ -1,5 +1,6 @@
 package com.whale.pingpong.match;
 
+import com.mojang.serialization.MapCodec;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
 import net.minecraft.block.BlockState;
@@ -27,7 +28,13 @@ import net.minecraft.world.World;
  */
 public class ScoreboardBlock extends BlockWithEntity {
 
+	public static final MapCodec<ScoreboardBlock> CODEC = createCodec(ScoreboardBlock::new);
 	public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
+
+	@Override
+	protected MapCodec<? extends BlockWithEntity> getCodec() {
+		return CODEC;
+	}
 
 	private static final VoxelShape SHAPE_NS = Block.createCuboidShape(1.5, 0.0, 5.0, 14.5, 13.0, 11.0);
 	private static final VoxelShape SHAPE_EW = Block.createCuboidShape(5.0, 0.0, 1.5, 11.0, 13.0, 14.5);

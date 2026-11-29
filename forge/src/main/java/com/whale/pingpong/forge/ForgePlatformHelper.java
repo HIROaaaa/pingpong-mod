@@ -31,16 +31,15 @@ import net.minecraftforge.common.extensions.IForgeMenuType;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.network.CustomPayloadEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.loading.FMLPaths;
+import net.minecraftforge.network.ChannelBuilder;
 import net.minecraftforge.network.NetworkDirection;
-import net.minecraftforge.network.NetworkEvent;
-import net.minecraftforge.network.NetworkHooks;
-import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
-import net.minecraftforge.network.simple.SimpleChannel;
+import net.minecraftforge.network.SimpleChannel;
 import net.minecraftforge.registries.RegisterEvent;
 
 import java.nio.file.Path;
@@ -55,16 +54,13 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Forge 1.20.1 平台服务实现（延迟注册到 RegisterEvent，单 SimpleChannel 承载全部自定义频道）。 */
+/** Forge 1.20.4 平台服务实现（延迟注册到 RegisterEvent，单 SimpleChannel 承载全部自定义频道）。 */
 public final class ForgePlatformHelper implements PlatformHelper {
 
-	private static final String NETWORK_PROTOCOL = "1";
-	private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-			PingPongMod.id("main"),
-			() -> NETWORK_PROTOCOL,
-			NETWORK_PROTOCOL::equals,
-			NETWORK_PROTOCOL::equals
-	);
+	private static final int NETWORK_PROTOCOL = 1;
+	private static final SimpleChannel CHANNEL = ChannelBuilder.named(PingPongMod.id("main"))
+			.networkProtocolVersion(NETWORK_PROTOCOL)
+			.simpleChannel();
 
 	private static final class Entry<T> {
 		final Identifier id;
@@ -94,7 +90,11 @@ public final class ForgePlatformHelper implements PlatformHelper {
 			return;
 		}
 		busInitialized = true;
-		CHANNEL.registerMessage(0, RawPacket.class, RawPacket::encode, RawPacket::decode, RawPacket::handle);
+		CHANNEL.messageBuilder(RawPacket.class, 0)
+				.encoder(RawPacket::encode)
+				.decoder(RawPacket::decode)
+				.consumerNetworkThread(RawPacket::handle)
+				.add();
 		modBus.addListener(ForgePlatformHelper::onRegister);
 		modBus.addListener(ForgePlatformHelper::onCommonSetup);
 	}
@@ -152,8 +152,7 @@ public final class ForgePlatformHelper implements PlatformHelper {
 			return new RawPacket(ch, data);
 		}
 
-		static void handle(RawPacket msg, Supplier<NetworkEvent.Context> ctxSupplier) {
-			NetworkEvent.Context ctx = ctxSupplier.get();
+		static void handle(RawPacket msg, CustomPayloadEvent.Context ctx) {
 			NetworkDirection dir = ctx.getDirection();
 			if (dir == NetworkDirection.PLAY_TO_SERVER) {
 				C2SHandler handler = C2S_HANDLERS.get(msg.channel);
@@ -292,7 +291,7 @@ public final class ForgePlatformHelper implements PlatformHelper {
 	@Override
 	public void openExtendedScreen(ServerPlayerEntity player, NamedScreenHandlerFactory factory,
 								   Consumer<PacketByteBuf> extraDataWriter) {
-		NetworkHooks.openScreen(player, factory, extraDataWriter);
+		player.openMenu(factory, extraDataWriter);
 	}
 
 	@Override
@@ -302,7 +301,7 @@ public final class ForgePlatformHelper implements PlatformHelper {
 
 	@Override
 	public void sendToServer(Identifier channel, Consumer<PacketByteBuf> writer) {
-		CHANNEL.sendToServer(new RawPacket(channel, serialize(writer)));
+		CHANNEL.send(new RawPacket(channel, serialize(writer)), PacketDistributor.SERVER.noArg());
 	}
 
 	@Override
@@ -315,7 +314,7 @@ public final class ForgePlatformHelper implements PlatformHelper {
 		if (!canSendToPlayer(player, channel)) {
 			return;
 		}
-		CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new RawPacket(channel, serialize(writer)));
+		CHANNEL.send(new RawPacket(channel, serialize(writer)), PacketDistributor.PLAYER.with(player));
 	}
 
 	@Override
@@ -387,6 +386,6 @@ public final class ForgePlatformHelper implements PlatformHelper {
 
 	@Override
 	public void initOptionalMaidCommon() {
-		com.whale.pingpong.compat.maid.MaidPingPongCompat.registerCommon(new ForgeMaidBridge());
+		// MC 1.20.4 无车万女仆版本，自动降级跳过联动
 	}
 }

@@ -8,6 +8,16 @@
 
 ---
 
+## [1.0.0-mc1.20.4] - 2026-11-29
+
+发布 **Ping Pong 1.0.0（MC 1.20.4 Fabric + Forge 双端版）**：
+- 完整同步 `1.0.0` 全部核心玩法、服务端权威马格努斯物理引擎、11 分制单双打记分牌、乒乓图鉴、球馆建造核心及四项实战手感/兼容修复（Sodium/Embeddium 弯曲兼容 + 双持握姿态、第一人称反手修正、辅助正反手切换、女仆参数基线）。
+- 适配 MC 1.20.4 核心 API 变更（`BlockWithEntity#getCodec`、`Block#onBreak` 返回 `BlockState`、`Entity#updateTrackedPositionAndAngles` 6 参签名、`Screen#renderBackground` 4 参签名、`mouseScrolled` 水平/垂直双轴、`CauldronBehavior.WATER_CAULDRON_BEHAVIOR.map()`、`AdvancementEntry`）。
+- 适配 **Forge 49.2.13** 新版 `ChannelBuilder` 网络通道与 `IForgeServerPlayer#openMenu`、**Fabric API `0.97.3+1.20.4`** 及可选 **ModMenu `9.2.0`**。
+- 1.20.4 无车万女仆版本，联动层自动降级跳过。
+
+---
+
 ## [1.0.0] - 2026-11-29
 
 正式发布 **Ping Pong 1.0.0**（MC 1.20.1 **Fabric + Forge** 双端统一架构版）：
