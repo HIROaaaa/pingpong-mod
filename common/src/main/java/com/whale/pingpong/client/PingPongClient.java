@@ -64,11 +64,6 @@ public final class PingPongClient {
 		PingPongHud.register();
 		PingPongClientSettings.load();
 		registerKeyBindings(clientHelper);
-		clientHelper.registerItemColor(
-				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof PingPongPaddleItem
-						? (0xFF000000 | ((PingPongPaddleItem) stack.getItem()).getColor(stack))
-						: -1,
-				ModItems.PINGPONG_PADDLE);
 
 		// 启动时探测 bendy-lib 与前臂辅助部件
 		PingPongModelPose.probeBendSupport();

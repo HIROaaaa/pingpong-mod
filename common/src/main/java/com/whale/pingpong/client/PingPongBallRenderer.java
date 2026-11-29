@@ -8,18 +8,23 @@ import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.entity.EntityRenderer;
 import net.minecraft.client.render.entity.EntityRendererFactory;
+import net.minecraft.client.render.entity.state.EntityRenderState;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
-import org.joml.Matrix3f;
-import org.joml.Matrix4f;
 
 /**
- * 乒乓球 3D 球体渲染：以真实细分球面（8 纬环 × 16 经段）+ 真实三维自旋滚转绘制乒乓球实体，
- * 从任意视角观看均为立体的光滑小球，并可清晰看出上旋/下旋/侧旋时的表面赤道纹滚动。
+ * 乒乓球 3D 球体渲染（MC 1.21.4 EntityRenderState 版本）。
  */
-public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
+public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity, PingPongBallRenderer.BallRenderState> {
+
+	public static final class BallRenderState extends EntityRenderState {
+		public double spinX;
+		public double spinY;
+		public double spinZ;
+		public float spinPhase;
+	}
 
 	private static final Identifier TEXTURE = PingPongMod.id("textures/entity/pingpong_ball.png");
 	private static final float VISUAL_RADIUS = 0.095F;
@@ -33,18 +38,31 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 	}
 
 	@Override
-	public void render(PingPongBallEntity entity, float yaw, float tickDelta, MatrixStack matrices,
+	public BallRenderState createRenderState() {
+		return new BallRenderState();
+	}
+
+	@Override
+	public void updateRenderState(PingPongBallEntity entity, BallRenderState state, float tickDelta) {
+		super.updateRenderState(entity, state, tickDelta);
+		Vec3d spin = entity.getSpin();
+		state.spinX = spin.x;
+		state.spinY = spin.y;
+		state.spinZ = spin.z;
+		state.spinPhase = entity.age + tickDelta;
+	}
+
+	@Override
+	public void render(BallRenderState state, MatrixStack matrices,
 					   VertexConsumerProvider vertexConsumers, int light) {
 		matrices.push();
 
-		// 实体坐标原点在 0.20×0.20 碰撞箱底部，球心抬高 0.10 格对齐物理包络
 		matrices.translate(0.0, 0.10, 0.0);
 
-		Vec3d spin = entity.getSpin();
-		float spinPhase = entity.age + tickDelta;
-		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) (spin.z * spinPhase * 6.0)));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float) (spin.x * spinPhase * 6.0)));
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) (spin.y * spinPhase * 6.0)));
+		float spinPhase = state.spinPhase;
+		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) (state.spinZ * spinPhase * 6.0)));
+		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float) (state.spinX * spinPhase * 6.0)));
+		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) (state.spinY * spinPhase * 6.0)));
 
 		MatrixStack.Entry entry = matrices.peek();
 		VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntitySolid(TEXTURE));
@@ -89,7 +107,7 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 		}
 
 		matrices.pop();
-		super.render(entity, yaw, tickDelta, matrices, vertexConsumers, light);
+		super.render(state, matrices, vertexConsumers, light);
 	}
 
 	private static void emitSphereVertex(VertexConsumer vc, MatrixStack.Entry entry,
@@ -100,10 +118,5 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 				.overlay(OverlayTexture.DEFAULT_UV)
 				.light(light)
 				.normal(entry, nx, ny, nz);
-	}
-
-	@Override
-	public Identifier getTexture(PingPongBallEntity entity) {
-		return TEXTURE;
 	}
 }

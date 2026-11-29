@@ -16,7 +16,6 @@ import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
-import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -64,25 +63,21 @@ public class PingPongPaddleItem extends Item {
 	}
 
 	@Override
-	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-		ItemStack stack = user.getStackInHand(hand);
-
+	public ActionResult use(World world, PlayerEntity user, Hand hand) {
 		// 普通右键：什么都不做（球拍不产生球）
 		if (!user.isSneaking()) {
-			return TypedActionResult.pass(stack);
+			return ActionResult.PASS;
 		}
 
 		// 潜行右键：回收附近的球
 		if (!world.isClient) {
 			int removed = clearNearbyBalls(world, user);
-			if (removed > 0 && user instanceof ServerPlayerEntity) {
-				// 【Java 8 兼容】显式强转代替 instanceof 模式匹配
-				ServerPlayerEntity serverPlayer = (ServerPlayerEntity) user;
+			if (removed > 0 && user instanceof ServerPlayerEntity serverPlayer) {
 				serverPlayer.sendMessage(
 						Text.translatable("message.pingpong.cleared", removed).formatted(Formatting.GRAY), true);
 			}
 		}
-		return TypedActionResult.success(stack);
+		return ActionResult.SUCCESS;
 	}
 
 	/** 右键方块时不要触发放置逻辑。 */

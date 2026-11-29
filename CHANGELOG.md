@@ -8,6 +8,17 @@
 
 ---
 
+## [1.0.0-mc1.21.4] - 2026-11-29
+
+发布 **Ping Pong 1.0.0（MC 1.21.4 Fabric + NeoForge 双端版）**：
+- 完整同步 `1.0.0` 全部核心玩法、服务端权威马格努斯物理引擎、11 分制单双打记分牌、乒乓图鉴、球馆建造核心、8 项进度成就及四项实战手感/兼容修复。
+- 适配 **MC 1.21.4**（Fabric `0.119.4+1.21.4` + NeoForge `21.4.161` + 可选 ModMenu `13.0.3`）：
+  - 全量注册前绑定 `RegistryKey`（物品、方块、`BlockItem#useBlockPrefixedTranslationKey`、实体）与 13 份新版 `assets/pingpong/items/*.json`（含 `minecraft:dye` 球拍胶皮染色源）。
+  - 适配 `EntityRenderState`（`PingPongBallRenderer`）与 `PlayerEntityRenderState`（`PlayerEntityModelMixin` 通过 `state.id` 还原玩家姿态），并通过 `javap` 核验全部 Mixin 已准确重映射为 Official Mojang 符号。
+  - 适配 1.21.4 `Item#use` 返回 `ActionResult`、`onStoppedUsing` 返回 `boolean`、`ItemCooldownManager#set(ItemStack, int)`、`BakedQuad` 6 参、`ModelLoadingPlugin#initialize` 与 NeoForge `BasicItemModel` 3D 球拍包装、`Entity#damage(ServerWorld, ...)`、`EntityAttributes.MOVEMENT_SPEED` 及水炼药锅洗色。
+
+---
+
 ## [1.0.0-mc1.21.1] - 2026-11-29
 
 发布 **Ping Pong 1.0.0（MC 1.21.1 Fabric + NeoForge 双端版）**：

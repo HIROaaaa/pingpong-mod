@@ -16,7 +16,7 @@ public final class ModEntities {
 	public static final EntityType<PingPongBallEntity> PINGPONG_BALL = Registrar.entityType(
 			"pingpong_ball",
 			PingPongServices.PLATFORM.createEntityType(
-					PingPongBallEntity::new, SpawnGroup.MISC, 0.20F, 0.20F, 128, 1)
+					"pingpong_ball", PingPongBallEntity::new, SpawnGroup.MISC, 0.20F, 0.20F, 128, 1)
 	);
 
 	private ModEntities() {

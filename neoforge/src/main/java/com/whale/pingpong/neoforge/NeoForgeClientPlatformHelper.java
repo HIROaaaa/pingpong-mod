@@ -9,7 +9,6 @@ import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.color.item.ItemColorProvider;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.ScreenHandlerProvider;
@@ -18,8 +17,9 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
 import net.minecraft.client.render.entity.EntityRendererFactory;
+import net.minecraft.client.render.item.model.BasicItemModel;
+import net.minecraft.client.render.item.model.ItemModel;
 import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.util.ModelIdentifier;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.item.Item;
@@ -35,7 +35,6 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
-import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
@@ -48,16 +47,15 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/** NeoForge 1.21.1 客户端平台服务实现。 */
+/** NeoForge 1.21.4 客户端平台服务实现。 */
 public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper {
 
-	private static final ModelIdentifier PADDLE_MODEL = ModelIdentifier.ofInventoryVariant(PingPongMod.id("pingpong_paddle"));
-	private static final ModelIdentifier MAID_PADDLE_MODEL = ModelIdentifier.ofInventoryVariant(PingPongMod.id("maid_pingpong_paddle"));
+	private static final Identifier PADDLE_ITEM_ID = PingPongMod.id("pingpong_paddle");
+	private static final Identifier MAID_PADDLE_ITEM_ID = PingPongMod.id("maid_pingpong_paddle");
 
 	private static final List<Block> CUTOUT_BLOCKS = new ArrayList<>();
 	private static final List<KeyBinding> KEY_BINDINGS = new ArrayList<>();
 	private static final List<Consumer<EntityRenderersEvent.RegisterRenderers>> RENDERER_CALLBACKS = new ArrayList<>();
-	private static final List<Consumer<RegisterColorHandlersEvent.Item>> ITEM_COLOR_CALLBACKS = new ArrayList<>();
 	private static final List<Consumer<RegisterMenuScreensEvent>> SCREEN_CALLBACKS = new ArrayList<>();
 	private static final List<BiConsumer<DrawContext, Float>> HUD_CALLBACKS = new ArrayList<>();
 
@@ -72,7 +70,6 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		modBus.addListener(NeoForgeClientPlatformHelper::onClientSetup);
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterRenderers);
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterKeyMappings);
-		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterItemColors);
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterMenuScreens);
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterGuiLayers);
 		modBus.addListener(NeoForgeClientPlatformHelper::onModifyBakingResult);
@@ -99,12 +96,6 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		}
 	}
 
-	private static void onRegisterItemColors(RegisterColorHandlersEvent.Item event) {
-		for (Consumer<RegisterColorHandlersEvent.Item> cb : ITEM_COLOR_CALLBACKS) {
-			cb.accept(event);
-		}
-	}
-
 	private static void onRegisterMenuScreens(RegisterMenuScreensEvent event) {
 		for (Consumer<RegisterMenuScreensEvent> cb : SCREEN_CALLBACKS) {
 			cb.accept(event);
@@ -124,16 +115,29 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		if (!wrapPaddleModel) {
 			return;
 		}
-		Map<ModelIdentifier, BakedModel> models = event.getModels();
-		BakedModel mainPaddle = models.get(PADDLE_MODEL);
-		if (mainPaddle != null) {
-			models.put(PADDLE_MODEL, new PaddleBakedModel(mainPaddle, true));
-			PingPongMod.LOGGER.info("[pingpong] NeoForge 球拍模型已替换为 3D 烘焙模型（pingpong_paddle）");
+		Map<Identifier, ItemModel> itemModels = event.getBakingResult().itemStackModels();
+		wrapBasicItemModel(itemModels.get(PADDLE_ITEM_ID), true, "pingpong_paddle");
+		wrapBasicItemModel(itemModels.get(MAID_PADDLE_ITEM_ID), false, "maid_pingpong_paddle");
+	}
+
+	private static void wrapBasicItemModel(ItemModel itemModel, boolean tintableRubber, String label) {
+		if (!(itemModel instanceof BasicItemModel)) {
+			return;
 		}
-		BakedModel maidPaddle = models.get(MAID_PADDLE_MODEL);
-		if (maidPaddle != null) {
-			models.put(MAID_PADDLE_MODEL, new PaddleBakedModel(maidPaddle, false));
-			PingPongMod.LOGGER.info("[pingpong] NeoForge 女仆球拍模型已替换为 3D 烘焙模型（maid_pingpong_paddle）");
+		try {
+			for (java.lang.reflect.Field field : BasicItemModel.class.getDeclaredFields()) {
+				if (BakedModel.class.isAssignableFrom(field.getType())) {
+					field.setAccessible(true);
+					Object current = field.get(itemModel);
+					if (current instanceof BakedModel baked && !(baked instanceof PaddleBakedModel)) {
+						field.set(itemModel, new PaddleBakedModel(baked, tintableRubber));
+						PingPongMod.LOGGER.info("[pingpong] NeoForge 1.21.4 球拍模型已替换为 3D 烘焙模型（{}）", label);
+					}
+					return;
+				}
+			}
+		} catch (Throwable error) {
+			PingPongMod.LOGGER.warn("[pingpong] NeoForge 1.21.4 包装 3D 球拍模型失败（{}）：{}", label, error.getMessage());
 		}
 	}
 
@@ -161,11 +165,6 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 	public <T extends BlockEntity> void registerBlockEntityRenderer(BlockEntityType<T> type,
 																	BlockEntityRendererFactory<T> factory) {
 		RENDERER_CALLBACKS.add(event -> event.registerBlockEntityRenderer(type, factory));
-	}
-
-	@Override
-	public void registerItemColor(ItemColorProvider provider, Item... items) {
-		ITEM_COLOR_CALLBACKS.add(event -> event.register(provider, items));
 	}
 
 	@Override

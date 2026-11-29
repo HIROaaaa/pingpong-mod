@@ -504,7 +504,7 @@ public class PingPongGuidebookScreen extends Screen {
 		}
 		context.drawItem(stack, x, y);
 		if (stack.getCount() > 1) {
-			context.drawItemInSlot(this.textRenderer, stack, x, y);
+			context.drawStackOverlay(this.textRenderer, stack, x, y);
 		}
 		if (mx >= x && mx < x + 16 && my >= y && my < y + 16) {
 			this.hoveredRecipeStack = stack;

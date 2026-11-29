@@ -71,7 +71,8 @@ public interface PlatformHelper {
 
 	<T extends ScreenHandler> ScreenHandlerType<T> registerScreenHandlerType(String path, ScreenHandlerType<T> value);
 
-	<T extends Entity> EntityType<T> createEntityType(EntityType.EntityFactory<T> factory,
+	<T extends Entity> EntityType<T> createEntityType(String path,
+													  EntityType.EntityFactory<T> factory,
 													  SpawnGroup group,
 													  float width, float height,
 													  int trackRangeBlocks, int trackedUpdateRate);

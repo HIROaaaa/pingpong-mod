@@ -427,6 +427,11 @@ public class PingPongBallEntity extends Entity {
 	// ==================================================================
 
 	@Override
+	public boolean damage(ServerWorld world, net.minecraft.entity.damage.DamageSource source, float amount) {
+		return false;
+	}
+
+	@Override
 	protected void initDataTracker(DataTracker.Builder builder) {
 		builder.add(SPIN_X, 0.0F);
 		builder.add(SPIN_Y, 0.0F);
@@ -581,8 +586,8 @@ public class PingPongBallEntity extends Entity {
 			}
 		} else if (nonPlayerReturnHandler != null) {
 			nonPlayerReturnHandler.accept(target, stack);
-		} else {
-			target.dropStack(stack);
+		} else if (this.getWorld() instanceof ServerWorld serverWorld) {
+			target.dropStack(serverWorld, stack);
 		}
 	}
 
@@ -660,8 +665,8 @@ public class PingPongBallEntity extends Entity {
 				}
 			} else if (nonPlayerReturnHandler != null) {
 				nonPlayerReturnHandler.accept(owner, stack);
-			} else {
-				owner.dropStack(stack);
+			} else if (this.getWorld() instanceof ServerWorld serverWorld) {
+				owner.dropStack(serverWorld, stack);
 			}
 		}
 		this.getWorld().playSound(null, owner.getX(), owner.getY(), owner.getZ(),

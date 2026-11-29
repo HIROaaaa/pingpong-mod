@@ -56,7 +56,16 @@ public final class PingPongMod {
 		PingPongServices.PLATFORM.registerCommonSetup(() ->
 				net.minecraft.block.cauldron.CauldronBehavior.WATER_CAULDRON_BEHAVIOR.map().put(
 						ModItems.PINGPONG_PADDLE,
-						net.minecraft.block.cauldron.CauldronBehavior.CLEAN_DYEABLE_ITEM));
+						(state, world, pos, player, hand, stack) -> {
+							if (!stack.contains(net.minecraft.component.DataComponentTypes.DYED_COLOR)) {
+								return net.minecraft.util.ActionResult.PASS_TO_DEFAULT_BLOCK_ACTION;
+							}
+							if (!world.isClient) {
+								stack.remove(net.minecraft.component.DataComponentTypes.DYED_COLOR);
+								net.minecraft.block.LeveledCauldronBlock.decrementFluidLevel(state, world, pos);
+							}
+							return net.minecraft.util.ActionResult.SUCCESS;
+						}));
 		registerServerEvents();
 		if (PingPongServices.PLATFORM.isModLoaded("touhou_little_maid")) {
 			PingPongServices.PLATFORM.initOptionalMaidCommon();
@@ -113,7 +122,7 @@ public final class PingPongMod {
 	private static final Identifier PADDLE_SPEED_MODIFIER_ID = id("paddle_speed");
 
 	private static void updatePaddleSpeedModifier(ServerPlayerEntity player, int level) {
-		EntityAttributeInstance attr = player.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
+		EntityAttributeInstance attr = player.getAttributeInstance(EntityAttributes.MOVEMENT_SPEED);
 		if (attr == null) {
 			return;
 		}

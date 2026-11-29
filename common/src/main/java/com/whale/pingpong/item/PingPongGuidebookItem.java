@@ -7,9 +7,9 @@ import net.minecraft.item.tooltip.TooltipType;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
-import net.minecraft.util.TypedActionResult;
 import net.minecraft.world.World;
 
 import java.util.List;
@@ -37,8 +37,7 @@ public class PingPongGuidebookItem extends Item {
 	}
 
 	@Override
-	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-		ItemStack stack = user.getStackInHand(hand);
+	public ActionResult use(World world, PlayerEntity user, Hand hand) {
 		if (world.isClient) {
 			Runnable opener = clientOpener;
 			if (opener != null) {
@@ -47,6 +46,6 @@ public class PingPongGuidebookItem extends Item {
 			world.playSound(user, user.getX(), user.getY(), user.getZ(),
 					SoundEvents.ITEM_BOOK_PAGE_TURN, SoundCategory.PLAYERS, 0.85F, 1.0F);
 		}
-		return TypedActionResult.success(stack, world.isClient());
+		return ActionResult.SUCCESS;
 	}
 }

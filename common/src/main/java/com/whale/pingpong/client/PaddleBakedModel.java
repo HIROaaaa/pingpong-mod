@@ -3,7 +3,6 @@ package com.whale.pingpong.client;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
 import net.minecraft.client.render.model.json.ModelTransformation;
 import net.minecraft.client.texture.Sprite;
 import net.minecraft.util.math.Direction;
@@ -270,7 +269,7 @@ public final class PaddleBakedModel implements BakedModel {
 		packVertex(data, 2, vx2, vy2, vz2, u1, v1, packedNormal);
 		packVertex(data, 3, vx3, vy3, vz3, u0, v1, packedNormal);
 
-		out.add(new BakedQuad(data, tintIndex, dir, sprite, true));
+		out.add(new BakedQuad(data, tintIndex, dir, sprite, true, 0));
 	}
 
 	private static void packVertex(int[] data, int vertexIndex,
@@ -302,11 +301,6 @@ public final class PaddleBakedModel implements BakedModel {
 	}
 
 	@Override
-	public boolean isBuiltin() {
-		return false;
-	}
-
-	@Override
 	public Sprite getParticleSprite() {
 		return sprite;
 	}
@@ -314,10 +308,5 @@ public final class PaddleBakedModel implements BakedModel {
 	@Override
 	public ModelTransformation getTransformation() {
 		return original.getTransformation();
-	}
-
-	@Override
-	public ModelOverrideList getOverrides() {
-		return original.getOverrides();
 	}
 }

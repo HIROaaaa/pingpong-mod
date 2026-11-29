@@ -31,9 +31,9 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
-import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.world.World;
@@ -63,16 +63,15 @@ public class PingPongHallBuilderItem extends Item {
 	}
 
 	@Override
-	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
+	public ActionResult use(World world, PlayerEntity user, Hand hand) {
 		ItemStack stack = user.getStackInHand(hand);
 		if (world.isClient) {
-			return TypedActionResult.success(stack);
+			return ActionResult.SUCCESS;
 		}
-		if (!(world instanceof ServerWorld)) {
-			return TypedActionResult.pass(stack);
+		if (!(world instanceof ServerWorld serverWorld)) {
+			return ActionResult.PASS;
 		}
 
-		ServerWorld serverWorld = (ServerWorld) world;
 		Direction forward = user.getHorizontalFacing();
 		Direction right = forward.rotateYClockwise();
 		BlockPos base = user.getBlockPos().down();
@@ -83,11 +82,11 @@ public class PingPongHallBuilderItem extends Item {
 					BlockPos p = offset(base, forward, right, d, w, y);
 					if (!serverWorld.isInBuildLimit(p)) {
 						user.sendMessage(Text.translatable("message.pingpong.hall_out_of_bounds").formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
+						return ActionResult.FAIL;
 					}
 					if (serverWorld.getBlockState(p).getHardness(serverWorld, p) < 0.0F) {
 						user.sendMessage(Text.translatable("message.pingpong.hall_blocked_unbreakable").formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
+						return ActionResult.FAIL;
 					}
 				}
 			}
@@ -111,8 +110,8 @@ public class PingPongHallBuilderItem extends Item {
 		if (!user.getAbilities().creativeMode) {
 			stack.decrement(1);
 		}
-		user.getItemCooldownManager().set(this, 20);
-		return TypedActionResult.success(stack);
+		user.getItemCooldownManager().set(stack, 20);
+		return ActionResult.SUCCESS;
 	}
 
 	private static void buildHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {

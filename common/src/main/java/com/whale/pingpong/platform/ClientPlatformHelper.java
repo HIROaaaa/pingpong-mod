@@ -4,7 +4,6 @@ import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.color.item.ItemColorProvider;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.ScreenHandlerProvider;
@@ -45,8 +44,6 @@ public interface ClientPlatformHelper {
 
 	<T extends BlockEntity> void registerBlockEntityRenderer(BlockEntityType<T> type,
 															 BlockEntityRendererFactory<T> factory);
-
-	void registerItemColor(ItemColorProvider provider, Item... items);
 
 	<M extends ScreenHandler, U extends Screen & ScreenHandlerProvider<M>> void registerHandledScreen(
 			ScreenHandlerType<M> type, ScreenFactory<M, U> factory);

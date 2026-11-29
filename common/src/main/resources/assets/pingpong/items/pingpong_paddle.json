@@ -1,0 +1,12 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "pingpong:item/pingpong_paddle",
+    "tints": [
+      {
+        "type": "minecraft:dye",
+        "default": 11674146
+      }
+    ]
+  }
+}

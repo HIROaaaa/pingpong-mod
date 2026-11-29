@@ -231,7 +231,8 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
-	public <T extends Entity> EntityType<T> createEntityType(EntityType.EntityFactory<T> factory,
+	public <T extends Entity> EntityType<T> createEntityType(String path,
+															 EntityType.EntityFactory<T> factory,
 															 SpawnGroup group,
 															 float width, float height,
 															 int trackRangeBlocks, int trackedUpdateRate) {
@@ -240,13 +241,13 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 				.dimensions(width, height)
 				.maxTrackingRange(chunkRange)
 				.trackingTickInterval(trackedUpdateRate)
-				.build(PingPongMod.MOD_ID + ":entity");
+				.build(RegistryKey.of(RegistryKeys.ENTITY_TYPE, PingPongMod.id(path)));
 	}
 
 	@Override
 	public <T extends BlockEntity> BlockEntityType<T> createBlockEntityType(
 			BiFunction<BlockPos, BlockState, T> factory, Block... blocks) {
-		return BlockEntityType.Builder.create(factory::apply, blocks).build(null);
+		return new BlockEntityType<T>(factory::apply, blocks);
 	}
 
 	@Override

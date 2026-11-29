@@ -11,6 +11,7 @@
 | **1.20.1** | **Fabric** + **Forge** | Java 17 | 支持（Fabric Orihime / Forge 官方 1.5.3） | `main` | [v1.0.0-mc1.20.1](https://github.com/HIROaaaa/pingpong-mod/releases/tag/v1.0.0-mc1.20.1) |
 | **1.20.4** | **Fabric** + **Forge** | Java 17 | 自动降级跳过 | `mc/1.20.4` | [v1.0.0-mc1.20.4](https://github.com/HIROaaaa/pingpong-mod/releases/tag/v1.0.0-mc1.20.4) |
 | **1.21.1** | **Fabric** + **NeoForge** | Java 21 | 自动降级跳过 | `mc/1.21.1` | [v1.0.0-mc1.21.1](https://github.com/HIROaaaa/pingpong-mod/releases/tag/v1.0.0-mc1.21.1) |
+| **1.21.4** | **Fabric** + **NeoForge** | Java 21 | 自动降级跳过 | `mc/1.21.4` | [v1.0.0-mc1.21.4](https://github.com/HIROaaaa/pingpong-mod/releases/tag/v1.0.0-mc1.21.4) |
 
 - **CurseForge 项目页**：Project ID `1839194`（与 GitHub Release 同版同步）。
 - **前置与可选模组**：
@@ -109,6 +110,7 @@ powershell -ExecutionPolicy Bypass -File tools\publish_github_multi.ps1 `
 
 | 版本 | 标签 | 摘要 |
 | --- | --- | --- |
+| **1.0.0 (MC 1.21.4)** | `v1.0.0-mc1.21.4` | 衍生 MC 1.21.4（Fabric `0.119.4` + NeoForge `21.4` 双端正式版，适配 `RegistryKey`、`EntityRenderState`、`assets/pingpong/items/*.json` 与 1.21.4 烘焙管线） |
 | **1.0.0 (MC 1.21.1)** | `v1.0.0-mc1.21.1` | 衍生 MC 1.21.1（Fabric `0.116.18` + NeoForge `21.1` 双端正式版，Java 21、`CustomPayload`、`DyedColorComponent` 与 1.21 数据包全面迁移） |
 | **1.0.0 (MC 1.20.4)** | `v1.0.0-mc1.20.4` | 衍生 MC 1.20.4（Fabric `0.97.3` + Forge `49.2.13` 双端正式版） |
 | **1.0.0 (MC 1.20.1)** | `v1.0.0-mc1.20.1` | 正式版 `1.0.0`（Fabric + Forge 双端多模块架构；含 Sodium/Embeddium 弯曲渲染修复与双持握姿态、困难女仆必杀球速降至 75%、第一人称反手动作修正、辅助模式正反手自动切换修复） |

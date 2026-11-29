@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
 import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory;
 import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerType;
 import net.fabricmc.loader.api.FabricLoader;
@@ -31,6 +32,8 @@ import net.minecraft.network.PacketByteBuf;
 import net.minecraft.network.codec.PacketCodecs;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
 import net.minecraft.screen.NamedScreenHandlerFactory;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
@@ -145,7 +148,8 @@ public final class FabricPlatformHelper implements PlatformHelper {
 	}
 
 	@Override
-	public <T extends Entity> EntityType<T> createEntityType(EntityType.EntityFactory<T> factory,
+	public <T extends Entity> EntityType<T> createEntityType(String path,
+															 EntityType.EntityFactory<T> factory,
 															 SpawnGroup group,
 															 float width, float height,
 															 int trackRangeBlocks, int trackedUpdateRate) {
@@ -154,13 +158,13 @@ public final class FabricPlatformHelper implements PlatformHelper {
 				.dimensions(width, height)
 				.maxTrackingRange(chunkRange)
 				.trackingTickInterval(trackedUpdateRate)
-				.build();
+				.build(RegistryKey.of(RegistryKeys.ENTITY_TYPE, PingPongMod.id(path)));
 	}
 
 	@Override
 	public <T extends BlockEntity> BlockEntityType<T> createBlockEntityType(
 			BiFunction<BlockPos, BlockState, T> factory, Block... blocks) {
-		return BlockEntityType.Builder.create(factory::apply, blocks).build(null);
+		return FabricBlockEntityTypeBuilder.create(factory::apply, blocks).build();
 	}
 
 	@Override

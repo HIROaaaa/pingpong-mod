@@ -4,10 +4,11 @@ import com.whale.pingpong.entity.PingPongBallEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.consume.UseAction;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
-import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 
@@ -57,31 +58,27 @@ public class PingPongBallItem extends Item {
 	 * 松手时 {@link #onStoppedUsing} 把球抛出去，动作与球离手在同一刻结束。
 	 */
 	@Override
-	public net.minecraft.util.UseAction getUseAction(ItemStack stack) {
-		return net.minecraft.util.UseAction.BOW;
+	public UseAction getUseAction(ItemStack stack) {
+		return UseAction.BOW;
 	}
 
 	@Override
-	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-		ItemStack stack = user.getStackInHand(hand);
-		// 开始蓄力：只举个球在手里，等松手（onStoppedUsing）才真正抛出去
+	public ActionResult use(World world, PlayerEntity user, Hand hand) {
 		user.setCurrentHand(hand);
-		return TypedActionResult.consume(stack);
+		return ActionResult.CONSUME;
 	}
 
 	@Override
-	public void onStoppedUsing(ItemStack stack, World world, net.minecraft.entity.LivingEntity user, int remainingUseTicks) {
-		if (!(user instanceof PlayerEntity)) {
-			return;
+	public boolean onStoppedUsing(ItemStack stack, World world, net.minecraft.entity.LivingEntity user, int remainingUseTicks) {
+		if (!(user instanceof PlayerEntity player)) {
+			return false;
 		}
-		// 【Java 8 兼容】显式强转代替 instanceof 模式匹配
-		PlayerEntity player = (PlayerEntity) user;
 		int usedTicks = this.getMaxUseTime(stack, user) - remainingUseTicks;
 		double speed = tossSpeedFor(usedTicks);
 
 		if (!world.isClient) {
 			if (!com.whale.pingpong.match.ScoreboardMatchRegistry.checkServeAllowed(player, player.getPos())) {
-				return;
+				return false;
 			}
 			PingPongBallEntity.toss(world, player, speed);
 			world.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -89,16 +86,12 @@ public class PingPongBallItem extends Item {
 					0.45F + 0.25F * (float) chargeRatio(usedTicks),
 					1.35F - 0.35F * (float) chargeRatio(usedTicks));
 
-			// 【五期 M7.6：需求 24「使用不消耗」被用户撤销】
-			// 原话：「副手发球后球要消失，乒乓球不要不消耗了，但是等球完全不动了之后要自动回到玩家身上」。
-			// 所以恢复消耗 —— 一颗球用一次，但那颗球**会自己飞回物品栏**
-			// （见 PingPongBallEntity 的飞回逻辑：静止 1 秒后出发，到达即还回球）。
-			// 4 tick 冷却保留：否则狂点右键仍然会每 tick 生成一颗球。
 			if (!player.getAbilities().creativeMode) {
 				stack.decrement(1);
 			}
-			player.getItemCooldownManager().set(this, 4);
+			player.getItemCooldownManager().set(stack, 4);
 		}
+		return true;
 	}
 
 	/** 按住时长 → 上抛初速度。线性映射，两头都夹紧（需求 5 的「上限高度」）。 */

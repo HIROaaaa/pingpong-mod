@@ -12,14 +12,12 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.color.item.ItemColorProvider;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreens;
@@ -88,11 +86,6 @@ public final class FabricClientPlatformHelper implements ClientPlatformHelper {
 	public <T extends BlockEntity> void registerBlockEntityRenderer(BlockEntityType<T> type,
 																	BlockEntityRendererFactory<T> factory) {
 		BlockEntityRendererFactories.register(type, factory);
-	}
-
-	@Override
-	public void registerItemColor(ItemColorProvider provider, Item... items) {
-		ColorProviderRegistry.ITEM.register(provider, items);
 	}
 
 	@Override
