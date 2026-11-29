@@ -1,0 +1,100 @@
+{
+	"comment": "3×5 球台（长边沿 X）正半 u=2.5..5：挂在 (u=3, v=1)，覆盖本地 x -8..32、z -16..32。顶层蓝面与白线完全分块齐平、互不重叠，消除远距 Z-fighting。",
+	"parent": "minecraft:block/block",
+	"textures": {
+		"particle": "pingpong:block/table_top",
+		"top": "pingpong:block/table_top",
+		"leg": "pingpong:block/table_leg",
+		"line": "pingpong:block/table_line",
+		"net": "pingpong:block/table_net"
+	},
+	"elements": [
+		{
+			"comment": "台面下层底板（无顶面，顶层由互不重叠的球台面与白线拼合到 y=12）",
+			"from": [-8, 10, -16],
+			"to": [32, 11.7, 32],
+			"faces": {
+				"down": { "uv": [0, 0, 16, 16], "texture": "#top" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#top" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#top" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#top" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#top" }
+			}
+		},
+		{
+			"from": [-8, 11.7, -15],
+			"to": [31, 12, 7.5],
+			"faces": { "up": { "uv": [0, 0, 16, 16], "texture": "#top" } }
+		},
+		{
+			"from": [-8, 11.7, 8.5],
+			"to": [31, 12, 31],
+			"faces": { "up": { "uv": [0, 0, 16, 16], "texture": "#top" } }
+		},
+		{
+			"from": [-8, 11.7, -16],
+			"to": [32, 12, -15],
+			"faces": {
+				"up": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#line" }
+			}
+		},
+		{
+			"from": [-8, 11.7, 31],
+			"to": [32, 12, 32],
+			"faces": {
+				"up": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#line" }
+			}
+		},
+		{
+			"from": [31, 11.7, -15],
+			"to": [32, 12, 31],
+			"faces": {
+				"up": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#line" }
+			}
+		},
+		{
+			"from": [-8, 11.7, 7.5],
+			"to": [31, 12, 8.5],
+			"faces": { "up": { "uv": [0, 0, 16, 16], "texture": "#line" } }
+		},
+		{
+			"comment": "球网正半侧（紧贴 x=-8 中线），y 12~14.4",
+			"from": [-8, 12, -16],
+			"to": [-7.4, 14.4, 32],
+			"faces": {
+				"up": { "uv": [0, 0, 16, 16], "texture": "#net" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#net" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#net" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#net" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#net" }
+			}
+		},
+		{
+			"from": [27, 0, -15],
+			"to": [31, 10, -11],
+			"faces": {
+				"down": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#leg" }
+			}
+		},
+		{
+			"from": [27, 0, 27],
+			"to": [31, 10, 31],
+			"faces": {
+				"down": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#leg" }
+			}
+		}
+	]
+}

@@ -1,0 +1,130 @@
+{
+	"comment": "球台（长边沿 X）：整张台子由一个方块渲染，顶层蓝面与白线完全分块齐平、互不重叠，消除远距 Z-fighting。",
+	"parent": "minecraft:block/block",
+	"textures": {
+		"particle": "pingpong:block/table_top",
+		"top": "pingpong:block/table_top",
+		"leg": "pingpong:block/table_leg",
+		"line": "pingpong:block/table_line",
+		"net": "pingpong:block/table_net"
+	},
+	"elements": [
+		{
+			"from": [-16, 10, -8],
+			"to": [32, 11.7, 24],
+			"faces": {
+				"down": { "uv": [0, 0, 16, 16], "texture": "#top" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#top" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#top" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#top" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#top" }
+			}
+		},
+		{
+			"from": [-15, 11.7, -7],
+			"to": [31, 12, 7.5],
+			"faces": { "up": { "uv": [0, 0, 16, 16], "texture": "#top" } }
+		},
+		{
+			"from": [-15, 11.7, 8.5],
+			"to": [31, 12, 23],
+			"faces": { "up": { "uv": [0, 0, 16, 16], "texture": "#top" } }
+		},
+		{
+			"from": [-16, 11.7, -8],
+			"to": [32, 12, -7],
+			"faces": {
+				"up": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#line" }
+			}
+		},
+		{
+			"from": [-16, 11.7, 23],
+			"to": [32, 12, 24],
+			"faces": {
+				"up": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#line" }
+			}
+		},
+		{
+			"from": [-16, 11.7, -7],
+			"to": [-15, 12, 23],
+			"faces": {
+				"up": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#line" }
+			}
+		},
+		{
+			"from": [31, 11.7, -7],
+			"to": [32, 12, 23],
+			"faces": {
+				"up": { "uv": [0, 0, 16, 16], "texture": "#line" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#line" }
+			}
+		},
+		{
+			"from": [-15, 11.7, 7.5],
+			"to": [31, 12, 8.5],
+			"faces": { "up": { "uv": [0, 0, 16, 16], "texture": "#line" } }
+		},
+		{
+			"from": [7.4, 12, -8],
+			"to": [8.6, 14.4, 24],
+			"faces": {
+				"up": { "uv": [0, 0, 16, 16], "texture": "#net" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#net" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#net" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#net" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#net" }
+			}
+		},
+		{
+			"from": [-15, 0, -7],
+			"to": [-11, 10, -3],
+			"faces": {
+				"down": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#leg" }
+			}
+		},
+		{
+			"from": [27, 0, -7],
+			"to": [31, 10, -3],
+			"faces": {
+				"down": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#leg" }
+			}
+		},
+		{
+			"from": [-15, 0, 19],
+			"to": [-11, 10, 23],
+			"faces": {
+				"down": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#leg" }
+			}
+		},
+		{
+			"from": [27, 0, 19],
+			"to": [31, 10, 23],
+			"faces": {
+				"down": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"north": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"south": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"west": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"east": { "uv": [0, 0, 16, 16], "texture": "#leg" }
+			}
+		}
+	]
+}

@@ -70,7 +70,7 @@ const norm = (a) => (len(a) < 1e-12 ? v3() : mul(a, 1 / len(a)));
 
 const SURFACE = {
   NORMAL: { e: 0.72, mu: 0.85 },
-  BRUSH: { e: 0.62, mu: 1.15 },
+  BRUSH: { e: 0.62, mu: 1.25 },
 };
 
 /**
@@ -122,20 +122,20 @@ function hit(ballV, ballSpin, normal, swingDir, swingSpeed, power, surface) {
 /** 力度 → 挥拍速度倍率（镜像 PingPongContact.swingScale）。
  *  为什么不线性：球台只有 2.74 格，出球速度可用区间只有 0.30~0.45，
  *  线性映射会让轻打必下网、满打必出台（扫参实测）。 */
-const swingScale = (power) => 0.6 + 0.4 * Math.max(0, Math.min(1, power));
+const swingScale = (power) => 0.58 + 0.42 * Math.max(0, Math.min(1, power));
 
 // ------------------------------------------------------------------
 // 2. StrokeType 参数表（镜像 util/StrokeType.java；标定见 tools/calibrate_strokes2.js）
 // ------------------------------------------------------------------
 const STROKES = {
-  DRIVE_FOREHAND: { tilt: 52, swingX: 1.00, swingY: 0.05, speed: 0.23, surface: SURFACE.NORMAL },
-  DRIVE_BACKHAND: { tilt: 50, swingX: 1.00, swingY: 0.05, speed: 0.21, surface: SURFACE.NORMAL },
-  LOOP_FOREHAND: { tilt: 16, swingX: 0.92, swingY: 0.39, speed: 0.20, surface: SURFACE.BRUSH },
-  LOOP_BACKHAND: { tilt: 17, swingX: 0.94, swingY: 0.34, speed: 0.19, surface: SURFACE.BRUSH },
-  PUSH_FOREHAND: { tilt: 30, swingX: 1.00, swingY: -0.18, speed: 0.18, surface: SURFACE.BRUSH },
-  PUSH_BACKHAND: { tilt: 29, swingX: 1.00, swingY: -0.12, speed: 0.17, surface: SURFACE.BRUSH },
-  CHOP_FOREHAND: { tilt: 37, swingX: 0.82, swingY: -0.57, speed: 0.43, surface: SURFACE.BRUSH },
-  CHOP_BACKHAND: { tilt: 36, swingX: 0.86, swingY: -0.51, speed: 0.40, surface: SURFACE.BRUSH },
+  DRIVE_FOREHAND: { tilt: 48, swingX: 1.00, swingY: 0.05, speed: 0.30, surface: SURFACE.NORMAL },
+  DRIVE_BACKHAND: { tilt: 46, swingX: 1.00, swingY: 0.05, speed: 0.28, surface: SURFACE.NORMAL },
+  LOOP_FOREHAND: { tilt: 16, swingX: 0.86, swingY: 0.51, speed: 0.36, surface: SURFACE.BRUSH },
+  LOOP_BACKHAND: { tilt: 17, swingX: 0.89, swingY: 0.45, speed: 0.34, surface: SURFACE.BRUSH },
+  PUSH_FOREHAND: { tilt: 33, swingX: 1.00, swingY: -0.18, speed: 0.24, surface: SURFACE.BRUSH },
+  PUSH_BACKHAND: { tilt: 32, swingX: 1.00, swingY: -0.12, speed: 0.23, surface: SURFACE.BRUSH },
+  CHOP_FOREHAND: { tilt: 42, swingX: 0.87, swingY: -0.49, speed: 0.62, surface: SURFACE.BRUSH },
+  CHOP_BACKHAND: { tilt: 41, swingX: 0.88, swingY: -0.47, speed: 0.59, surface: SURFACE.BRUSH },
 };
 
 /** 局部坐标下的挥拍方向。+x = 飞向对面，x 分量必须为正（挥拍与出球同侧）。 */
@@ -153,12 +153,12 @@ function localNormal(tiltDeg) {
 }
 
 // ------------------------------------------------------------------
-// 3. 球台几何 + 飞行
+// 3. 球台几何 + 飞行（3×5 格球台：半长 2.5、网在 3.00、远端台缘 5.50）
 // ------------------------------------------------------------------
 const TABLE = 0.76;
 const NET_TOP = TABLE + 0.15;
-const NET_X = 1.97;
-const FAR = 3.34;
+const NET_X = 3.00;
+const FAR = 5.50;
 const CONTACT_H = TABLE + 0.23;
 
 /** 沿 +x 飞：返回落点 / 过网余量 / 弧顶 / 弹跳前后 vx */
@@ -192,9 +192,9 @@ function fly(v, spin) {
   return { land: Infinity, net, apex, ticks, vx, vy, spin: s, ok: false };
 }
 
-/** 落台后的弹跳（球台台面：e=0.90、μ=0.60、自旋保留 0.96） */
+/** 落台后的弹跳（球台台面：e=0.96、μ=0.80、自旋保留 0.96） */
 function bounceTable(vx, vy, spinZ) {
-  const e = 0.90;
+  const e = 0.96;
   const R = G.BALL_RADIUS;
   const Jn = -(1 + e) * vy * G.MASS;
   let nvx = vx;
@@ -205,7 +205,7 @@ function bounceTable(vx, vy, spinZ) {
   const slipX = vx + contact.x;
   const slip = Math.abs(slipX);
   if (slip > 1e-9) {
-    const jt = Math.min(0.60 * Math.abs(Jn), slip / (1 / G.MASS + (R * R) / G.INERTIA));
+    const jt = Math.min(0.80 * Math.abs(Jn), slip / (1 / G.MASS + (R * R) / G.INERTIA));
     const dirX = slipX > 0 ? -1 : 1;
     nvx += dirX * jt / G.MASS;
   }

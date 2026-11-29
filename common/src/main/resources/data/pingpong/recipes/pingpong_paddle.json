@@ -1,0 +1,22 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern": [
+		"WPW",
+		" S ",
+		" S "
+	],
+	"key": {
+		"W": {
+			"tag": "minecraft:wool"
+		},
+		"P": {
+			"tag": "minecraft:planks"
+		},
+		"S": {
+			"item": "minecraft:stick"
+		}
+	},
+	"result": {
+		"item": "pingpong:pingpong_paddle"
+	}
+}

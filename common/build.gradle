@@ -1,0 +1,12 @@
+architectury {
+	common(rootProject.enabled_platforms.split(','))
+}
+
+loom {
+	// 保持通用模块纯净，不绑定单一加载器运行期依赖
+}
+
+dependencies {
+	// 仅提供 Mixin / Loader 注解等编译期通用基础设施；业务代码中不直接依赖 Fabric API
+	modImplementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+}

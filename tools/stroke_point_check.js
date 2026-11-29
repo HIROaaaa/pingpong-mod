@@ -23,8 +23,8 @@ const BACKHAND_ARC_RADIUS = 0.28;
 const BACKHAND_BACK = 0.12;
 const IN_TABLE_REACH = 0.25;
 const IN_TABLE_DISTANCE = 1.15;
-const TABLE_HALF_ALONG = 1.5;
-const TABLE_HALF_ACROSS = 1.0;
+const TABLE_HALF_ALONG = 2.5;
+const TABLE_HALF_ACROSS = 1.5;
 
 /** 镜像 TableGeometry.paddlePoint（以眼睛为原点、forward = +x、side = +y） */
 function paddleOffset(hand, windUp, inTable) {
@@ -107,7 +107,7 @@ check('③ 正手引拍幅度明显大于反手（用户要求 12）', fhBack > 
 
 console.log('\n=== 台内判定（需求 19）===');
 console.log('  玩家位置(相对台心)     到台缘距离   台内?   击球点前伸');
-for (const [px, pz] of [[0, 0], [2.0, 0], [2.4, 0], [2.6, 0], [3.0, 0], [1.8, 1.6]]) {
+for (const [px, pz] of [[0, 0], [3.0, 0], [3.4, 0], [3.6, 0], [4.0, 0], [2.8, 2.1]]) {
   const dx = Math.abs(px);
   const dz = Math.abs(pz);
   const outside = Math.hypot(Math.max(0, dx - TABLE_HALF_ALONG), Math.max(0, dz - TABLE_HALF_ACROSS));
@@ -119,8 +119,8 @@ for (const [px, pz] of [[0, 0], [2.0, 0], [2.4, 0], [2.6, 0], [3.0, 0], [1.8, 1.
     `${o.forward.toFixed(3)}`
   );
 }
-check('⑤ 贴着台缘（0.43 格）算台内、伸手 0.25 格', inTable(2.2, 0) && !inTable(3.0, 0),
-  `(2.2,0) 台内=${inTable(2.2, 0)}，(3.0,0) 台内=${inTable(3.0, 0)}`);
+check('⑤ 贴着台缘（0.70 格）算台内、伸手 0.25 格', inTable(3.2, 0) && !inTable(4.0, 0),
+  `(3.2,0) 台内=${inTable(3.2, 0)}，(4.0,0) 台内=${inTable(4.0, 0)}`);
 check('⑥ 台内时击球点比台外更靠球台', paddleOffset('FOREHAND', 0, true).forward > paddleOffset('FOREHAND', 0, false).forward,
   `${paddleOffset('FOREHAND', 0, false).forward.toFixed(3)} → ${paddleOffset('FOREHAND', 0, true).forward.toFixed(3)}`);
 

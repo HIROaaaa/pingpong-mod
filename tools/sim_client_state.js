@@ -8,7 +8,7 @@
  * 用「数据」回答到底是状态机有 bug，还是问题出在 Minecraft 那侧的 API/渲染。
  *
  * 与 Java 源文件的对应关系（改源码时同步这里，否则仿真会骗人）：
- *   onScroll / startSwing / switchHand / toggleBallCam / startCharge / endCharge
+ *   onScroll / startSwing / switchHand / toggleAutoHand / startCharge / endCharge
  *   consumePoseDirty / markSynced / isPoseOutOfSync
  *   tick / savePose / onSlotChanged / updateSlot / reset
  *   PlayerHand.readyTilt / readySideTilt / flip
@@ -21,7 +21,7 @@
 // 常量：抄自 PingPongClientState
 // ------------------------------------------------------------------
 const SCROLL_STEP = 0.25;
-const SWING_TICKS = 8;
+const SWING_TICKS = 9;
 const CHARGE_MIN_TICKS = 1;
 const CHARGE_FULL_TICKS = 16;
 
@@ -30,8 +30,8 @@ const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
 
 /** PlayerHand 的准备姿势 */
 const READY = {
-  FOREHAND: { tilt: -0.25, side: 0.15 },
-  BACKHAND: { tilt: -0.35, side: -0.30 },
+  FOREHAND: { tilt: 0.25, side: 0.15 },
+  BACKHAND: { tilt: 0.25, side: -0.25 },
 };
 
 /** 克隆一份「干净」的客户端状态，方便每个场景独立跑 */
@@ -41,7 +41,7 @@ function newState() {
     sideTilt: 0,
     hand: 'FOREHAND',
     swingTicks: 0,
-    ballCam: false,
+    autoHandMode: false,
     chargeTicks: 0,
     POSES: new Map(),
     poseDirty: false,
@@ -56,13 +56,13 @@ function newState() {
 // PingPongClientState 的移植
 // ------------------------------------------------------------------
 
-/** MouseMixin 回调：滚轮调拍形 */
+/** MouseMixin 回调：直接滚轮调侧偏，Alt+滚轮调拍面俯仰（镜像最新 PingPongClientState.onScroll） */
 function onScroll(s, vertical, alt) {
   const delta = Math.sign(vertical) * SCROLL_STEP;
   if (alt) {
-    s.sideTilt = clamp(s.sideTilt + delta, -1, 1);
-  } else {
     s.tilt = clamp(s.tilt + delta, -1, 1);
+  } else {
+    s.sideTilt = clamp(s.sideTilt + delta, -1, 1);
   }
   s.poseDirty = true;
 }
@@ -226,9 +226,9 @@ function clientTick(s, mc, net, actions = []) {
   // delta = signum(vertical) * 0.25，而 GLFW 里「向上滚」vertical 为正，
   // 所以 scrollUp 传入 vertical = -1（效果：tilt 变小 = 后仰），scrollDown 传入 +1（前倾）。
   for (const a of actions) {
-    if (!a.startsWith('scroll')) continue;
+    if (!a.toLowerCase().includes('scroll')) continue;
     const vertical = a.endsWith('Down') ? 1 : -1;
-    onScroll(s, vertical, a.includes('alt'));
+    onScroll(s, vertical, a.toLowerCase().includes('alt'));
   }
   // 正反手切换在 tick 之后统一处理（PingPongClient 里 handleKeyBindings 排在 PingPongClientState.tick 之后）
   for (const a of actions) {
@@ -261,17 +261,19 @@ function fmt(v) {
   return Number.isFinite(v) ? v.toFixed(3) : String(v);
 }
 
-console.log('=== 场景 A：滚轮能改拍形（基线）===');
+console.log('=== 场景 A：直接滚轮调侧偏，Alt+滚轮调俯仰（基线）===');
 {
   const s = newState();
   const net = newNet();
   const mc = { hasPlayer: true, mainHandIsPaddle: true, selectedSlot: 0, attackKeyPressed: false };
   clientTick(s, mc, net); // 进世界第一 tick：从准备姿势起步
-  const before = s.tilt;
-  runTicks(s, mc, net, 1, ['scrollUp']);
-  console.log(`  起始 ${fmt(before)} → 滚一格后 ${fmt(s.tilt)}`);
-  // 上滚 = 后仰 = tilt 更负（MouseMixin 注释：滚轮上 → 后仰），所以是减 SCROLL_STEP
-  check('滚轮上=后仰（tilt-0.25）', s.tilt, clamp(before - SCROLL_STEP, -1, 1));
+  const beforeTilt = s.tilt;
+  const beforeSide = s.sideTilt;
+  runTicks(s, mc, net, 1, ['altScrollUp']);
+  runTicks(s, mc, net, 1, ['scrollDown']);
+  console.log(`  俯仰 ${fmt(beforeTilt)} → Alt+上滚 ${fmt(s.tilt)}；侧偏 ${fmt(beforeSide)} → 直接下滚 ${fmt(s.sideTilt)}`);
+  check('Alt+滚轮上=后仰（tilt-0.25）', s.tilt, clamp(beforeTilt - SCROLL_STEP, -1, 1));
+  check('直接滚轮下=右偏（sideTilt+0.25）', s.sideTilt, clamp(beforeSide + SCROLL_STEP, -1, 1));
 }
 
 console.log('\n=== 场景 B：切走槽位再切回来，然后滚轮（用户报的 bug）===');
@@ -281,7 +283,7 @@ console.log('\n=== 场景 B：切走槽位再切回来，然后滚轮（用户�
   const mc = { hasPlayer: true, mainHandIsPaddle: true, selectedSlot: 0, attackKeyPressed: false };
 
   clientTick(s, mc, net); // 拿到球拍槽位 0 的准备姿势
-  runTicks(s, mc, net, 2, ['scrollUp']); // 先上调两格（后仰，tilt -0.25 → -0.75）
+  runTicks(s, mc, net, 2, ['altScrollUp']); // 先上调两格（后仰，tilt -0.25 → -0.75）
   const beforeLeave = s.tilt;
   console.log(`  切走前 tilt=${fmt(beforeLeave)}`);
 
@@ -297,7 +299,7 @@ console.log('\n=== 场景 B：切走槽位再切回来，然后滚轮（用户�
   const afterReturn = s.tilt;
   console.log(`  切回后 tilt=${fmt(afterReturn)}`);
 
-  clientTick(s, mc, net, ['scrollUp']);
+  clientTick(s, mc, net, ['altScrollUp']);
   console.log(`  切回后再滚一格 tilt=${fmt(s.tilt)}`);
   check('切回后滚轮仍然生效（应比切回时 -0.25，即更后仰）', s.tilt, clamp(afterReturn - SCROLL_STEP, -1, 1));
   check('切回时恢复了离开前的值', afterReturn, beforeLeave);
@@ -309,7 +311,7 @@ console.log('\n=== 场景 C：滚到极限后再切走切回（怀疑点：夹�
   const net = newNet();
   const mc = { hasPlayer: true, mainHandIsPaddle: true, selectedSlot: 0, attackKeyPressed: false };
   clientTick(s, mc, net);
-  runTicks(s, mc, net, 8, ['scrollUp']); // 上滚 = 后仰，滚满到 -1
+  runTicks(s, mc, net, 8, ['altScrollUp']); // 上滚 = 后仰，滚满到 -1
   console.log(`  滚满后 tilt=${fmt(s.tilt)}`);
   mc.mainHandIsPaddle = false;
   mc.selectedSlot = 2;
@@ -318,7 +320,7 @@ console.log('\n=== 场景 C：滚到极限后再切走切回（怀疑点：夹�
   mc.mainHandIsPaddle = true;
   runTicks(s, mc, net, 3);
   console.log(`  切回后 tilt=${fmt(s.tilt)}（−1 是后仰极限）`);
-  clientTick(s, mc, net, ['scrollDown']);
+  clientTick(s, mc, net, ['altScrollDown']);
   console.log(`  反向滚一格 tilt=${fmt(s.tilt)}`);
   check('极限值反向滚应生效', s.tilt, -1 + SCROLL_STEP);
 }
@@ -332,7 +334,7 @@ console.log('\n=== 场景 D：服务端回包打断本地值？（markSynced 与
   // 手工制造「服务端认为的值 ≠ 客户端本地值」：直接把服务端改成别的值
   net.server.tilt = 0.5;
   net.server.sideTilt = 0.5;
-  runTicks(s, mc, net, 3, ['scrollUp']);
+  runTicks(s, mc, net, 3, ['altScrollUp']);
   console.log(`  本地 tilt=${fmt(s.tilt)} 服务端=${fmt(net.server.tilt)} synced=${fmt(s.syncedTilt)}`);
   // 本地值应为 ready(-0.25) 连滚 3 格向上（后仰）= -1.0 且已到下限；
   // 若被服务端旧值 0.5 覆盖，这里会变成 0.5。
@@ -348,11 +350,10 @@ console.log('\n=== 场景 E：切正反手后再滚轮 ===');
   const mc = { hasPlayer: true, mainHandIsPaddle: true, selectedSlot: 0, attackKeyPressed: false };
   clientTick(s, mc, net);
   clientTick(s, mc, net, ['switchHand']);
-  console.log(`  切反手后 tilt=${fmt(s.tilt)} side=${fmt(s.sideTilt)}（应为 -0.35 / -0.30）`);
-  clientTick(s, mc, net, ['scrollDown']);
+  console.log(`  切反手后 tilt=${fmt(s.tilt)} side=${fmt(s.sideTilt)}（应为 ${READY.BACKHAND.tilt} / ${READY.BACKHAND.side}）`);
+  clientTick(s, mc, net, ['altScrollDown']);
   console.log(`  再滚一格 tilt=${fmt(s.tilt)}`);
-  // 切手后 tilt = -0.35；下滚 = 前倾 = +0.25 → -0.10
-  check('切手后滚轮生效', s.tilt, -0.35 + SCROLL_STEP);
+  check('切手后滚轮生效', s.tilt, READY.BACKHAND.tilt + SCROLL_STEP);
 }
 
 console.log('\n=== 场景 F：滚轮与滚轮之间夹着切槽位（模拟玩家快速切物品）===');
@@ -364,7 +365,7 @@ console.log('\n=== 场景 F：滚轮与滚轮之间夹着切槽位（模拟玩�
   let angle = s.tilt;
   for (let round = 0; round < 4; round++) {
     // 每轮滚一格（向上=后仰）后立刻切走再切回
-    clientTick(s, mc, net, ['scrollUp']);
+    clientTick(s, mc, net, ['altScrollUp']);
     angle = clamp(angle - SCROLL_STEP, -1, 1);
     mc.mainHandIsPaddle = false;
     mc.selectedSlot = 1;

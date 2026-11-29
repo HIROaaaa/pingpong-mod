@@ -1,0 +1,44 @@
+{
+	"schemaVersion": 1,
+	"id": "pingpong",
+	"version": "${version}",
+	"name": "Ping Pong",
+	"description": "Minecraft 乒乓球：球拍物品 + 服务端权威物理的乒乓球实体（马格努斯效应、上旋/下旋/侧旋）。",
+	"authors": [
+		"whale"
+	],
+	"contact": {},
+	"license": "MIT",
+	"icon": "assets/pingpong/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.whale.pingpong.fabric.PingPongFabric"
+		],
+		"client": [
+			"com.whale.pingpong.fabric.PingPongFabricClient"
+		],
+		"little_maid_extension": [
+			"com.whale.pingpong.compat.maid.MaidPingPongExtension"
+		],
+		"modmenu": [
+			"com.whale.pingpong.fabric.compat.modmenu.PingPongModMenuIntegration"
+		]
+	},
+	"mixins": [
+		"pingpong.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.15.0",
+		"fabric-api": "*",
+		"minecraft": "~1.20.1",
+		"java": ">=17"
+	},
+	"recommends": {
+		"player-animator": ">=1.0.2-rc1",
+		"bendy-lib": ">=4.0.0"
+	},
+	"suggests": {
+		"touhou_little_maid": "*"
+	}
+}

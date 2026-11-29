@@ -1,112 +1,57 @@
 plugins {
-	// 固定版本：1.6.12 兼容 Gradle 8.7；若升级到 Gradle 8.8+ 可换成 1.7-SNAPSHOT
-	id 'fabric-loom' version '1.6.12'
-	id 'maven-publish'
+	id 'architectury-plugin' version '3.4.164'
+	id 'dev.architectury.loom' version '1.6.422' apply false
 }
 
-version = project.mod_version
-group = project.maven_group
-
-base {
-	archivesName = project.archives_base_name
+architectury {
+	minecraft = rootProject.minecraft_version
 }
 
-repositories {
-	mavenCentral()
+allprojects {
+	version = rootProject.mod_version
+	group = rootProject.maven_group
 }
 
-loom {
-	runs {
-		server {
-			// 开发环境起服务端时不开 GUI 窗口，控制台也能正常接收命令
-			programArgs "--nogui"
-		}
-		client {
-			/*
-			 * 开发客户端直接进测试世界。
-			 *
-			 * 【为什么加】动作/模型这类改动**只有看才能验证**，而"改完发版→让用户重启游戏→问效果"
-			 * 一轮好几分钟，还出现过用户跑的还是旧 jar 而白跑的情况。
-			 * 让 runClient 直接进世界，本鲸娘就能自己截图检查，不拿用户当试错的仪器。
-			 *
-			 * 自动检查开关用系统属性传入（`gradle runClient -Dpingpong.autocheck=1`）：
-			 * 打开后进世界 → 自动开创造物品栏（触发物品渲染）→ 自动截图到 run/screenshots。
-			 */
-			programArgs "--quickPlaySingleplayer", "新的世界"
-		}
+subprojects {
+	apply plugin: 'dev.architectury.loom'
+	apply plugin: 'architectury-plugin'
+	apply plugin: 'maven-publish'
+
+	base {
+		archivesName = "${rootProject.archives_base_name}-${project.name}"
+	}
+
+	repositories {
+		mavenCentral()
+		maven { url = 'https://maven.fabricmc.net/' }
+		maven { url = 'https://maven.architectury.dev/' }
+		maven { url = 'https://maven.minecraftforge.net/' }
+	}
+
+	dependencies {
+		minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+		mappings "net.fabricmc:yarn:${rootProject.yarn_mappings}:v2"
+	}
+
+	tasks.withType(JavaCompile).configureEach {
+		it.options.release = 8
+		it.options.encoding = 'UTF-8'
+	}
+
+	java {
+		withSourcesJar()
+		sourceCompatibility = JavaVersion.VERSION_1_8
+		targetCompatibility = JavaVersion.VERSION_1_8
 	}
 }
 
-// 【五期 M6：顺滑动作】playerAnimator 提供玩家骨骼动画 API（肩/躯干/手臂旋转）。
-//
-// 【为什么不用 maven 坐标】实测本机网络下 Modrinth 的 maven 端点一律 404：
-// `https://api.modrinth.com/maven/maven/modrinth/playeranimator/<版本>/<版本>.jar`
-// —— 版本号写 `1.0.2-rc1+1.20`、`1.0.2-rc1+1.20-fabric`、URL 编码 `+`，以及
-// `maven-metadata.xml` 全都试过，一个都不通。所以不能用 `modImplementation "maven.modrinth:..."`。
-//
-// 【为什么不用提交进仓库的本地 jar】本仓库的 pre-commit 门禁**刻意禁止提交二进制包**
-// （只放行 gradle-wrapper.jar），这里也不该破例：第三方 jar 进 Git 会随仓库无限膨胀。
-//
-// 【所以：构建时下载到 build/ 下】下过一次就留着（离线构建也能用），仓库里只存 URL 与版本；
-// 玩家侧依旧是从 Modrinth 自行安装（普通 depends，非 Jar-in-Jar —— 用户拍板）。
-//
-// 【为什么是在**配置阶段**下载，而不是做成一个 task】实测：loom 在配置期就会对
-// `files(...)` 依赖算哈希，文件不存在直接抛
-// `UncheckedIOException: Failed to get file hash of …`，而"把下载任务挂在 compileJava 前面"
-// 救不了它（配置早于任何任务执行）。所以这里在脚本顶层同步下载 —— 代价是配置期有一次 IO，
-// 换来的是一次配好、之后永远命中本地缓存（文件已存在就跳过）。
-def playerAnimatorVersion = project.playeranimator_version
-def playerAnimatorDir = layout.buildDirectory.dir("libs-external").get().asFile
-def playerAnimatorJar = new File(playerAnimatorDir, "player-animation-lib-fabric-${playerAnimatorVersion}.jar")
-if (!playerAnimatorJar.exists() || playerAnimatorJar.length() < 100000L) {
-	playerAnimatorDir.mkdirs()
-	def url = "https://cdn.modrinth.com/data/gedNE4y2/versions/yDqYTUaf/" +
-			"player-animation-lib-fabric-${playerAnimatorVersion.replace('+', '%2B')}.jar"
-	logger.lifecycle("下载 playerAnimator（开发期依赖）：${url}")
-	playerAnimatorJar.withOutputStream { out ->
-		new URL(url).openStream().withStream { input -> out << input }
+tasks.register('collectReleaseJars', Copy) {
+	dependsOn ':fabric:remapJar', ':forge:remapJar'
+	from(project(':fabric').layout.buildDirectory.dir('libs')) {
+		include "pingpong-${rootProject.mod_version}-mc${rootProject.minecraft_version}-fabric.jar"
 	}
-	if (playerAnimatorJar.length() < 100000L) {
-		throw new GradleException("playerAnimator 下载失败或文件不完整：${playerAnimatorJar}")
+	from(project(':forge').layout.buildDirectory.dir('libs')) {
+		include "pingpong-${rootProject.mod_version}-mc${rootProject.minecraft_version}-forge.jar"
 	}
-}
-
-dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-	// 用 modImplementation（而非 compileOnly）：dev 环境 runClient 要真的加载它，
-	// 否则一调 API 就 NoClassDefFoundError，没法自测。
-	modImplementation files(playerAnimatorJar)
-}
-
-processResources {
-	inputs.property "version", project.version
-
-	filesMatching("fabric.mod.json") {
-		expand "version": project.version
-	}
-}
-
-tasks.withType(JavaCompile).configureEach {
-	// 【为什么是 8 而不是 17】M5 多版本：这份源码要同时能吃 1.20.1（JDK 17）与 1.16.5（Java 8）。
-	// - `options.release = 8` 不只是产 Java 8 字节码，它还会**按 Java 8 的 API 做检查** ——
-	//   误用 List.of / Files.readString 这类 Java 9+ API 会当场编译失败，比运行时才炸强得多。
-	// - 1.20.1 的 Fabric 生态本身要求 Java 17 运行时，但**不要求 mod 字节码是 17**：
-	//   JVM 向下兼容，Java 17 跑 Java 8 字节码完全没问题。
-	it.options.release = 8
-	it.options.encoding = "UTF-8"
-}
-
-java {
-	withSourcesJar()
-	sourceCompatibility = JavaVersion.VERSION_1_8
-	targetCompatibility = JavaVersion.VERSION_1_8
-}
-
-jar {
-	from("LICENSE") {
-		rename { "${it}_${project.base.archivesName.get()}" }
-	}
+	into layout.buildDirectory.dir('libs')
 }

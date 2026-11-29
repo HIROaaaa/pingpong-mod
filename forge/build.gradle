@@ -1,0 +1,102 @@
+architectury {
+	platformSetupLoomIde()
+	forge()
+}
+
+loom {
+	forge {
+		mixinConfig 'pingpong.mixins.json'
+	}
+}
+
+configurations {
+	common
+	shadowCommon
+	compileClasspath.extendsFrom common
+	runtimeClasspath.extendsFrom common
+	developmentForge.extendsFrom common
+}
+
+sourceSets {
+	main {
+		java {
+			srcDir rootProject.file('compat-maid/src/main/java')
+		}
+	}
+}
+
+def extDir = rootProject.layout.buildDirectory.dir('libs-external').get().asFile
+
+def playerAnimatorVersion = rootProject.playeranimator_version
+def paForgeJar = new File(extDir, "player-animation-lib-forge-${playerAnimatorVersion}.jar")
+if (!paForgeJar.exists() || paForgeJar.length() < 100000L) {
+	extDir.mkdirs()
+	def url = "https://cdn.modrinth.com/data/gedNE4y2/versions/xe2EVE6q/" +
+			"player-animation-lib-forge-${playerAnimatorVersion.replace('+', '%2B')}.jar"
+	logger.lifecycle("下载 playerAnimator Forge（编译期可选联动）：${url}")
+	paForgeJar.withOutputStream { out -> new URL(url).openStream().withStream { input -> out << input } }
+}
+
+def tlmForgeVersion = rootProject.tlm_forge_version
+def tlmForgeJar = new File(extDir, "touhoulittlemaid-${tlmForgeVersion}.jar")
+if (!tlmForgeJar.exists() || tlmForgeJar.length() < 1000000L) {
+	extDir.mkdirs()
+	def url = "https://cdn.modrinth.com/data/R0bDWFAW/versions/g1SKoGQJ/" +
+			"touhoulittlemaid-${tlmForgeVersion.replace('+', '%2B')}.jar"
+	logger.lifecycle("下载 Touhou Little Maid Forge（编译期可选联动）：${url}")
+	tlmForgeJar.withOutputStream { out -> new URL(url).openStream().withStream { input -> out << input } }
+}
+
+dependencies {
+	forge "net.minecraftforge:forge:${rootProject.forge_version}"
+
+	common(project(path: ':common', configuration: 'namedElements')) { transitive = false }
+	shadowCommon(project(path: ':common', configuration: 'transformProductionForge')) { transitive = false }
+
+	modCompileOnly files(paForgeJar)
+	modCompileOnly files(tlmForgeJar)
+}
+
+processResources {
+	inputs.property 'version', project.version
+	filesMatching('META-INF/mods.toml') {
+		expand 'version': project.version
+	}
+}
+
+jar {
+	dependsOn configurations.shadowCommon
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	from {
+		configurations.shadowCommon.collect { zipTree(it) }
+	}
+	from(rootProject.file('LICENSE')) {
+		rename { "${it}_${rootProject.archives_base_name}" }
+	}
+	manifest {
+		attributes(
+				'Specification-Title': 'pingpong',
+				'Specification-Vendor': 'whale',
+				'Specification-Version': '1',
+				'Implementation-Title': rootProject.archives_base_name,
+				'Implementation-Version': project.version,
+				'Implementation-Vendor': 'whale'
+		)
+	}
+}
+
+// Forge 1.20.1 API（如 ConfigScreenHandler.ConfigScreenFactory）使用 Java 17 record，需以 Java 17 目标编译
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 17
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_17
+	targetCompatibility = JavaVersion.VERSION_17
+}
+
+remapJar {
+	inputFile.set jar.archiveFile
+	dependsOn jar
+	archiveFileName = "${rootProject.archives_base_name}-${rootProject.mod_version}-mc${rootProject.minecraft_version}-forge.jar"
+}

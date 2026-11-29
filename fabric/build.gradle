@@ -1,0 +1,110 @@
+architectury {
+	platformSetupLoomIde()
+	fabric()
+}
+
+configurations {
+	common
+	shadowCommon
+	compileClasspath.extendsFrom common
+	runtimeClasspath.extendsFrom common
+	developmentFabric.extendsFrom common
+}
+
+sourceSets {
+	main {
+		java {
+			srcDir rootProject.file('compat-maid/src/main/java')
+		}
+	}
+}
+
+def extDir = rootProject.layout.buildDirectory.dir('libs-external').get().asFile
+
+def playerAnimatorVersion = rootProject.playeranimator_version
+def playerAnimatorJar = new File(extDir, "player-animation-lib-fabric-${playerAnimatorVersion}.jar")
+if (!playerAnimatorJar.exists() || playerAnimatorJar.length() < 100000L) {
+	extDir.mkdirs()
+	def url = "https://cdn.modrinth.com/data/gedNE4y2/versions/yDqYTUaf/" +
+			"player-animation-lib-fabric-${playerAnimatorVersion.replace('+', '%2B')}.jar"
+	logger.lifecycle("下载 playerAnimator Fabric（编译期可选联动）：${url}")
+	playerAnimatorJar.withOutputStream { out -> new URL(url).openStream().withStream { input -> out << input } }
+}
+
+def orihimeVersion = rootProject.orihime_version
+def orihimeJar = new File(extDir, "touhoulittlemaid-fabric-${orihimeVersion}.jar")
+if (!orihimeJar.exists() || orihimeJar.length() < 1000000L) {
+	extDir.mkdirs()
+	def url = "https://cdn.modrinth.com/data/Tv58SCnQ/versions/Hctz4WYm/" +
+			"touhoulittlemaid-fabric-${orihimeVersion.replace('+', '%2B')}.jar"
+	logger.lifecycle("下载 Touhou Little Maid Orihime（编译期可选联动）：${url}")
+	orihimeJar.withOutputStream { out -> new URL(url).openStream().withStream { input -> out << input } }
+}
+
+def orihimeCompileJar = new File(extDir, "touhoulittlemaid-fabric-${orihimeVersion}-compile.jar")
+if (!orihimeCompileJar.exists() || orihimeCompileJar.length() < 500000L) {
+	def zin = new java.util.zip.ZipInputStream(new FileInputStream(orihimeJar))
+	def zout = new java.util.zip.ZipOutputStream(new FileOutputStream(orihimeCompileJar))
+	def entry
+	while ((entry = zin.nextEntry) != null) {
+		if (entry.name.startsWith('META-INF/jars/') || entry.name.endsWith('.SF') || entry.name.endsWith('.RSA')) {
+			continue
+		}
+		zout.putNextEntry(new java.util.zip.ZipEntry(entry.name))
+		if (entry.name == 'META-INF/MANIFEST.MF') {
+			def text = new String(zin.readAllBytes(), 'UTF-8')
+					.replaceAll('Fabric-Loom-Version:.*', 'Fabric-Loom-Version: 1.6.422')
+					.replaceAll('Fabric-Gradle-Version:.*', 'Fabric-Gradle-Version: 8.7')
+			zout.write(text.getBytes('UTF-8'))
+		} else {
+			zin.transferTo(zout)
+		}
+		zout.closeEntry()
+	}
+	zin.close()
+	zout.close()
+}
+
+def modmenuJar = new File(extDir, 'modmenu-7.2.2.jar')
+if (!modmenuJar.exists() || modmenuJar.length() < 100000L) {
+	extDir.mkdirs()
+	def url = 'https://cdn.modrinth.com/data/mOgUt4GM/versions/lEkperf6/modmenu-7.2.2.jar'
+	logger.lifecycle("下载 ModMenu（编译期可选联动）：${url}")
+	modmenuJar.withOutputStream { out -> new URL(url).openStream().withStream { input -> out << input } }
+}
+
+dependencies {
+	modImplementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${rootProject.fabric_version}"
+
+	common(project(path: ':common', configuration: 'namedElements')) { transitive = false }
+	shadowCommon(project(path: ':common', configuration: 'transformProductionFabric')) { transitive = false }
+
+	modCompileOnly files(playerAnimatorJar)
+	modCompileOnly files(orihimeCompileJar)
+	modCompileOnly files(modmenuJar)
+}
+
+processResources {
+	inputs.property 'version', project.version
+	filesMatching('fabric.mod.json') {
+		expand 'version': project.version
+	}
+}
+
+jar {
+	dependsOn configurations.shadowCommon
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	from {
+		configurations.shadowCommon.collect { zipTree(it) }
+	}
+	from(rootProject.file('LICENSE')) {
+		rename { "${it}_${rootProject.archives_base_name}" }
+	}
+}
+
+remapJar {
+	inputFile.set jar.archiveFile
+	dependsOn jar
+	archiveFileName = "${rootProject.archives_base_name}-${rootProject.mod_version}-mc${rootProject.minecraft_version}-fabric.jar"
+}

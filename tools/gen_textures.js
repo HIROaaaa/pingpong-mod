@@ -155,7 +155,33 @@ function ball() {
   return c;
 }
 
-/** 胶皮纹理：底色 + 细颗粒点，做出涩涩的橡胶感 */
+/** 3D 球体表面 UV 贴图 32x32：暖白亚光球面 + 赤道一圈赛事橙线 + 细腻球面微明暗（无透明边角） */
+function ballSphereTexture() {
+  const w = 32, h = 32;
+  const c = new Canvas(w);
+  for (let y = 0; y < h; y++) {
+    const v = (y + 0.5) / h;
+    const lat = (v - 0.5) * Math.PI; // -pi/2 .. +pi/2
+    const seam = Math.abs(v - 0.5) < 0.055;
+    const band = Math.abs(v - 0.5) < 0.095;
+    const poleFade = 0.94 + 0.06 * Math.cos(lat);
+    for (let x = 0; x < w; x++) {
+      if (seam) {
+        c.set(x, y, [232, 118, 36, 255]);
+      } else if (band) {
+        c.set(x, y, [242, 224, 200, 255]);
+      } else {
+        const grain = ((x + y) % 4 === 0) ? 2 : 0;
+        const r = Math.min(255, Math.round(248 * poleFade) - grain);
+        const g = Math.min(255, Math.round(247 * poleFade) - grain);
+        const b = Math.min(255, Math.round(240 * poleFade) - grain);
+        c.set(x, y, [r, g, b, 255]);
+      }
+    }
+  }
+  return c;
+}
+/** 3D 球体贴图上方占位复用；下方保留胶皮纹理生成器 */
 function rubberPatch(base, dot) {
   const c = new Canvas(16);
   c.rect(0, 0, 15, 15, base);
@@ -218,8 +244,8 @@ function paddleAtlas() {
   const c = new Canvas(32);
   c.blit(rubberPatch(RUBBER, RUBBER_DARK), 0, 0);              // 左上 16×16 正面红胶皮
   c.blit(rubberPatch([28, 28, 30], [52, 52, 56]), 16, 0);      // 右上 16×16 反面黑胶皮
-  c.blit(woodPatch(WOOD, WOOD_DARK, WOOD_LIGHT), 0, 16);       // 左下 16×16 木芯（柄）
-  c.blit(woodPatch(WOOD_DARK, [66, 44, 22], WOOD), 16, 16);    // 右下 16×16 木芯（侧面）
+  c.blit(woodPatch(WOOD, WOOD_DARK, WOOD_LIGHT), 0, 16);       // 左下 16×16 木质握柄
+  c.blit(woodPatch([208, 166, 108], [168, 126, 74], [230, 196, 144]), 16, 16); // 右下 16×16 中层浅木底板材质
   return c;
 }
 
@@ -386,9 +412,9 @@ const blockDir = path.join(root, 'textures', 'block');
 const itemDir = path.join(root, 'textures', 'item');
 
 ball().save(path.join(itemDir, 'pingpong_ball.png'));
-ball().save(path.join(root, 'textures', 'entity', 'pingpong_ball.png'));
-// 【2026-09-23】用户要求球拍改回 2D 图标：不再用四象限图集，直接输出 16×16 的球拍图
-paddleItemIcon().save(path.join(itemDir, 'pingpong_paddle.png'));
+ballSphereTexture().save(path.join(root, 'textures', 'entity', 'pingpong_ball.png'));
+// 【3D 球拍贴图集】32×32 四象限（红胶皮 / 黑胶皮 / 木芯 / 木侧），供 PaddleBakedModel 与 pingpong_paddle.json 使用
+paddleAtlas().save(path.join(itemDir, 'pingpong_paddle.png'));
 tableIcon().save(path.join(itemDir, 'pingpong_table.png'));
 tableTop().save(path.join(blockDir, 'table_top.png'));
 woodPatch(WOOD_DARK, [66, 44, 22], WOOD).save(path.join(blockDir, 'table_leg.png'));

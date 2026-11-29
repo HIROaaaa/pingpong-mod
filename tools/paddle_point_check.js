@@ -16,7 +16,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const ARM_POSE = 'src/main/java/com/whale/pingpong/util/ArmPose.java';
+const ARM_POSE = fs.existsSync(path.join(ROOT, 'common/src/main/java/com/whale/pingpong/util/ArmPose.java'))
+  ? 'common/src/main/java/com/whale/pingpong/util/ArmPose.java'
+  : 'src/main/java/com/whale/pingpong/util/ArmPose.java';
 const src = fs.readFileSync(path.join(ROOT, ARM_POSE), 'utf8');
 
 function constOf(name, type = 'double') {
@@ -104,7 +106,7 @@ function paddleOffset(angles) {
   const y = h.y * Math.cos(bodyP) - h.z * Math.sin(bodyP);
   const z = h.y * Math.sin(bodyP) + h.z * Math.cos(bodyP);
   const pitchTotal = ((angles.pitch + angles.bodyPitch) * Math.PI) / 180;
-  const outY = -ARM.PADDLE_LENGTH * Math.sin(pitchTotal);
+  const outY = ARM.PADDLE_LENGTH * Math.sin(pitchTotal);
   const outZ = ARM.PADDLE_LENGTH * Math.cos(pitchTotal);
   // 游戏坐标：前方 = -z
   return { forward: -(z + outZ), up: -(y + outY) };
@@ -145,18 +147,15 @@ for (const key of Object.keys(BRANCH)) {
   // 用户要求反手拉球改成「从胸前开始往正下方拉」，即**引拍在身前上方、前挥往下扫** ——
   // 与正手"从下往上兜"方向相反。所以反手改成方向断言，不再套用"引拍在后"。
   if (key === 'LOOP_BACKHAND') {
-    // 【2026-09-22 定稿断言】用户两次纠正后确认的动作：「往下引拍，然后松开蓄力往上打出去」。
-    // 几何扫描（tools/_backhand_scan.mjs）证明：pitch −30（= 待机）就是球拍可达的**最低点**，
-    // 再往下没有余地。所以引拍落在这个最低区间即可，"往下"的观感由**前挥的大幅上扫**给出。
     const ready = rows[`${key}|待机`];
-    check('反手拉球 引拍停在最低区间（球拍压到身前下方）',
-      Math.abs(windup.up - ready.up) < 0.05 && windup.forward > 0.1,
-      `待机 up=${f(ready.up)} → 引拍 up=${f(windup.up)}（最低点）`);
-    check('反手拉球 前挥往上挥出（引拍→前挥明显升高）', forward.up > windup.up + 0.4,
+    check('反手拉球 蓄力越多手臂越朝下压低（引拍明显低于待机）',
+      windup.up < ready.up - 0.15,
+      `待机 up=${f(ready.up)} → 引拍 up=${f(windup.up)}`);
+    check('反手拉球 前挥往上挥出（引拍→前挥明显升高）', forward.up > windup.up + 0.5,
       `引拍 up=${f(windup.up)} → 前挥 up=${f(forward.up)}`);
-    check('反手拉球 全程在身前（打得着球）',
-      windup.forward > 0.1 && forward.forward > 0.1,
-      `引拍 ${f(windup.forward)} / 前挥 ${f(forward.forward)}`);
+    check('反手拉球 挥拍在身前（打得着球）',
+      forward.forward > 0.1,
+      `前挥 ${f(forward.forward)}`);
   } else {
     check(`${key} 引拍时球拍在身后/更后（引拍成立）`, windup.forward < forward.forward,
       `引拍 ${f(windup.forward)} → 前挥 ${f(forward.forward)}`);

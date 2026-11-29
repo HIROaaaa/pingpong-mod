@@ -8,6 +8,183 @@
 
 ---
 
+## [1.0.0] - 2026-11-29
+
+正式发布 **Ping Pong 1.0.0**（MC 1.20.1 **Fabric + Forge** 双端统一架构版）：
+
+### 1. 跨加载器多模块架构（MC 1.20.1 Fabric + Forge）
+- 重构为 Architectury Loom 多模块工程（`common` / `compat-maid` / `fabric` / `forge`，零 `architectury-api` 运行时依赖）。
+- 新增 **Forge 1.20.1** 完整支持：方块/物品/实体/记分牌注册、复用一致 `PacketByteBuf` 协议的 `SimpleChannel` 网络层、Forge Mod List 设置界面、`ModelEvent.ModifyBakingResult` 3D 球拍烘焙模型、Embeddium/Rubidium 关节弯曲渲染兼容，以及 Forge 官方车万女仆（`touhou_little_maid 1.5.3`）`@LittleMaidExtension` 联动。
+- 可选联动降级机制：`player-animator` / `bendy-lib`、`touhou_little_maid`、`modmenu` 均改为可选推荐，缺少时优雅降级不闪退。
+
+### 2. 四项实战手感与兼容修复（合并入 1.0.0 正式基线）
+- **Sodium / Embeddium + bendy-lib 关节弯曲兼容与双持握姿态**：将 `ModelPartBendCompatMixin` 优先级修正为 `500`（排在 Sodium 1000 之前拦截），并为「有钠/Embeddium」与「无钠」设计两套第三人称球拍握持坐标与手肘弯曲跟随。
+- **困难模式女仆必杀球速降至 75%**：`1.30 -> 0.975` 格/tick（`farMaxCap` 不再抬高困难上限），`tools/maid_smash_speed_check.js` 实测 `190/190` 全部上台。
+- **第一人称反手击球动作全面修正**：反手攻球/准备状态球拍向左旋转 90°；修正反手削球拍面翻转方向；反手拉球不再翻转露红面。
+- **辅助模式正反手自动切换修复**：移除蓄力/挥拍期间切手锁死，新增客户端实时切换与服务端同步回写、球台轴向对齐与来球速度轨迹预测，大幅提升正反手切换灵敏度。
+
+---
+
+## [1.9.18] - 2026-09-28
+
+用户两条要求：
+
+> 「1.困难模式女仆的必杀模式球速降低一些
+> 2.拿着球拍的时候不能有破坏方块的能力，不然可能会直接把乒乓球台撸掉」
+
+### 1. 困难档女仆必杀球速 1.52 → 1.30（-14.5%）
+
+**真因：原来的 `max(1.55, maxSpeedCap)` 让女仆传进来的上限完全失效。**
+必杀求解器 `solveGuaranteed3DSmash` 的候选速度档是
+`{1.52, 1.40, 1.28, 1.16, 1.02, 0.88, 0.72, 0.56, 0.42}`，每档都按 `min(档位, 上限)` 夹，
+所以**上限才是实际球速的天花板**；但求解器内部写着 `double maxSpd = Math.max(1.55, maxSpeedCap)` ——
+女仆传 1.30 会被抬回 1.55，"改了没反应"。
+
+| 项 | 改动 |
+| --- | --- |
+| `PingPongBallEntity.hitBySmash` | 新增 7 参重载，多一个 `minSmashSpeed`（速度地板）；原 6 参版本委托给它并传 `PLAYER_SMASH_MIN_SPEED = 1.55`，**玩家必杀手感不变** |
+| `solveGuaranteed3DSmash` | `max(1.55, maxSpeedCap)` → `max(max(0.35, minSmashSpeed), maxSpeedCap)` |
+| `MaidPingPongBehavior.smashSpeedCap(diff)` | 新增：困难 **1.30** / 疯狂 1.55 / 逆天 1.85，并把它同时当地板传下去（地板 == 上限 → 上限真正生效） |
+
+`tools/maid_smash_speed_check.js`（本次新增）实扫 `uBall 0.6~3.6 × 高度 0.1~1.2`：
+
+| 档位 | 平均球速 | 最快 | 落台 |
+| --- | --- | --- | --- |
+| 困难（改前） | 1.517 | 1.52 | 190/190 |
+| **困难（改后）** | **1.299** | **1.30** | **190/190** |
+| 疯狂（不变） | 1.517 | 1.52 | 190/190 |
+| 逆天（不变） | 1.514 | 1.52 | 191/191 |
+
+> 备注：档位表最高档就是 1.52，所以「疯狂」和「逆天」的必杀**球速其实一样**，逆天的优势在
+> 更高的上旋（6.2 vs 5.0）、更低的必杀门槛（`uBall 0.45` vs `1.10`）与更高释放率。
+> 要让逆天必杀真正更快，需要给档位表加一档（如 1.75）—— 这次没动，等确认。
+
+### 2. 手持球拍时禁止破坏方块
+
+**真因：只取消 `doAttack` 挡不住挖掘。** 原版挖方块分两段：
+`doAttack()` 只管"按下那一瞬间的第一次 `attackBlock`"，而**持续挖掘进度**是
+`MinecraftClient.handleBlockBreaking(true)` 每 tick 调
+`ClientPlayerInteractionManager.updateBlockBreakingProgress` 推的。
+拿球拍按住左键蓄力时，方块照样会被一点点挖掉 —— 对着球台就会把球台撸了。
+
+两层防护（客户端 + 服务端），签名都用 `javap` 在 1.20.1 yarn 上核对过：
+
+| 层 | 位置 | 作用 |
+| --- | --- | --- |
+| 客户端 | `MinecraftClientMixin#pingpong$blockBreaking` 注入 `handleBlockBreaking(boolean)` HEAD | 手持球拍时直接 cancel；`breaking == false` 的松手分支**放行**（否则挖掘状态与攻击冷却会卡住），并主动 `cancelBlockBreaking()` 清残留进度 → 连裂纹都不出现 |
+| 服务端 | `PingPongMod` 注册 `PlayerBlockBreakEvents.BEFORE` | 权威校验：创造模式、其它客户端、别的 Mod 的强制挖块一律挡掉（Fabric 的 mixin 打的是 `ServerPlayerInteractionManager.tryBreakBlock`，创造/生存都经过它）|
+
+判定改为 `PingPongPaddleItem.isHoldingAnyPaddle()`：**玩家球拍与女仆球拍都算**。
+
+### 其余
+
+- 新增诊断脚本 `tools/maid_smash_speed_check.js`；
+- 本版**未提交、未发布 Release**。
+
+### 1.9.18 追加修复（同一版本号，产物覆盖）
+
+> 用户实测两条：「球落地/出台后分数根本不涨」+「玩家的平滑弯曲动作渲染没了」。
+> 按用户要求**不升版本号**，直接覆盖 `pingpong-1.9.18.jar`，并同步到实例 mods 目录。
+
+#### ① 必杀把球打飞后不判胜负（真因：判分依赖落点附近有球台/记分牌）
+
+判分链路原来是：球落点 → `TableGeometry.findTable`（只搜 ±10 格）→
+`findActiveMatchNear`（只认球台中心 12 格内的记分牌）。
+**必杀球飞出十几格后两样都找不到** → 记分牌拿到 null → 这一分静默消失
+（球的回合结束逻辑本身是好的，所以球照样飞回来，看起来就是"没判"）。
+
+| 改法 | 内容 |
+| --- | --- |
+| 球记住裁判 | `PingPongBallEntity.matchBoardPos`：被记分赛参赛者击中时（球还紧贴球台）就把记分牌坐标记到球上，判分时直接用 —— **与球飞多远无关** |
+| 三级兜底 | `ScoreboardMatchRegistry.findJudgeBoard`：记住的记分牌 → 球台中心附近 → 球附近 → 同世界最近的一场进行中比赛（且与本球有关） |
+| 发球人闸门放宽 | 原来「发球人不是参赛者就直接丢弃」会误杀正常球（场上有别的女仆随手抛球时）；改为「发球人或最后击球人任一在参赛名单里」即算本场的球 |
+| 回球归属 | 新增 `resolveMatchServerEntityForBoard`：必杀球打飞后按记住的记分牌把球还给**当前发球人**，不再退化成"回给最近的玩家" |
+| 判分留痕 | 每次判分/丢弃都打 `[judge]` 日志，并写进记分牌 NBT；`/pingpong diag` 新增「记分牌」段落（状态/比分/侧符号/参赛者/最近判分） |
+
+#### ② 玩家的平滑弯曲动作渲染没了（真因：11/26 把动作交给了 playerAnimator 动画层）
+
+11/26 的一次重构把玩家动作改成「注册 playerAnimator `IAnimation` 层，由
+`get3DTransform` 驱动」，同时删掉了原来每帧直接写模型的 `apply(...)`
+（其中 `initBend`+`bend` 的关节弯曲是 1.9.16 已验证可用的路径）。
+现在**保留新版调好的姿态参数**，但渲染改回自己动手：
+
+- `PingPongModelPose` 新增 `applyToModel(...)` 与 `applyJointBend(...)`
+  （后者含关键一步：**首次必须 `initBend(part, Direction.DOWN)` 注册 "bend" mutator**，
+  少了它 `bend()` 调用成功但什么都不弯）；
+- `PlayerEntityModelMixin` 恢复为「推进状态 → 旋转加法 → 关节弯曲 → 外层皮肤 copyTransform」；
+- `PingPongClient` 不再注册 playerAnimator 的动画层（bendy/`IBendHelper` 仍由 playerAnimator 提供，
+  依赖不变）；
+- 每玩家一份姿态状态（`PingPongModelPose.stateFor(uuid)`），联机各算各的；
+- `/pingpong diag` 新增「关节弯曲调用 成功/失败 次数 + 最近错误」，静默失败不再靠猜。
+
+---
+
+## [1.9.17] - 2026-09-28
+
+**修复：女仆打近台球（台内短球）总是把球打出台。** 用户原话：「女仆的击球逻辑有点问题，女仆在打近台球的时候总是把球打出台」。
+
+### 根因（不是物理问题，是求解器「无解」后掉进盲打兜底）
+
+用新增的 `tools/maid_short_ball_check.js` 把女仆的出球求解器 `solveBallisticShot`
+与**服务端真实积分**（tickServer 的重力 + 马格努斯 + 阻力 + 自旋衰减）逐行镜像出来，
+在「球离网 0.25~2.6 格 × 球位 0~1.0 格高 × 5 难度 × 3 种击球」共 480 组上实测：
+
+| 难度 / 击球 | 修复前出台率 | 修复后出台率 |
+| --- | --- | --- |
+| NORMAL / 搓 | 60% | 0% |
+| NORMAL / 攻 | 20% | 0% |
+| LUNATIC / 攻 | 33% | 0% |
+| GODLIKE / 搓 | **100%** | 0% |
+| GODLIKE / 攻 | **85%** | 0% |
+| GODLIKE / 拉 | 60% | 0% |
+| **合计** | **43.1%（207/480）** | **0%** |
+
+**全部出台样本都是同一个原因**：求解器在近台区段**根本没找到可行解**，于是落到兜底的
+
+```java
+// 旧兜底：一条与球位完全无关的固定球
+new Vec3d(forward.x * cos(22°) * 0.41, sin(22°) * 0.41, forward.z * cos(22°) * 0.41)
+```
+
+这条 0.41 格/tick、22° 的球从端线外打是合法的，但从**台内 / 近台**打出去会飞 4.4~7.1 格
+（球台半长才 2.5 格）—— 所以「近台球必出台」。
+
+### 为什么近台区段无解（三条叠在一起）
+
+1. **速度搜索下限太高**：`SPEED_FALLBACK_SCALES` 只到 `0.58×`，而夹紧下限写死
+   `min(minSpeedFloor, 0.30)`。GODLIKE 的 `minSpd=0.62`、搓球的 `minSpd=0.29`
+   会让**所有倍率夹紧成同一个速度**（倍率表对搓球完全失效）——
+   而近台短球必须打得**轻**（物理上从台内打到对台只能 0.13~0.25 格/tick），
+   于是整段搜索里没有一个可行速度。
+2. **仰角上限不够**：低球贴着网过去需要 45°~70°，扫描只到 46°。
+3. 于是 `bestVel == null` → 盲打兜底 → 出台。
+
+### 改动（全部在 `compat/maid/MaidPingPongBehavior.java`）
+
+| 项 | 原来 | 现在 |
+| --- | --- | --- |
+| 速度倍率表 | 9 档，最低 0.58× | 16 档，最低 **0.14×** |
+| 搜索速度下限 | `min(minSpeedFloor, 0.30)` | 普通回合 **`SEARCH_MIN_SPEED = 0.13`**（必杀仍保持原下限，要的就是高速压制球） |
+| 仰角搜索上限 | 一律 46° | 球离网 < 1.35 格时 **72°**，其余仍 46°（常规回合开销不变） |
+| 兜底 | 固定 0.41 格/tick @ 22° 盲打 | **保证上台**：新增 `solveGuaranteedRallyShot()`，从慢到快、从平到陡找第一条真落在台内的轨迹；一条都没有才用 0.22 @ 38° 的轻高弧 |
+
+### 回归确认（同一脚本，端线外常规击球）
+
+女仆常规准备位（端线外 `uBall ≈ 3.35`）与中台（`uBall = 2.60`）共 30 组，
+**24 组速度 / 仰角 / 落点完全不变**（1.00× 那一档命中即跳出，不会进入慢速档）；
+另外 6 组是**顺带修好的旧 bug**，例如 GODLIKE 搓球从端线外原本是
+`0.41 格/tick → 落点 4.11 格（出台）`，现在 `0.30 @ 5° → 落点 0.84 格（上台）`。
+
+极限近网扫描（`uBall 0.25~0.40 × 高度 0~0.20 × 上/下/侧旋`，540 组）：**全部上台，0 出台**。
+
+### 其余
+
+- 新增诊断脚本 `tools/maid_short_ball_check.js`（现状 vs 修复后对照 + 极限近网扫描 + 端线外回归），
+  不启动游戏就能复现和复查这类问题；
+- 本版**未提交、未发布 Release**（按惯例等实测手感后再一起收口）。
+
+---
+
 ## [1.9.16] - 2026-09-23
 
 **拍面俯仰方向定稿**（按用户口述校准）。

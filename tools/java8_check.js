@@ -23,7 +23,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const SRC = path.join(ROOT, 'src/main/java');
+const SRC_DIRS = [
+  'common/src/main/java',
+  'compat-maid/src/main/java',
+  'fabric/src/main/java',
+  'forge/src/main/java',
+  'src/main/java',
+].map((p) => path.join(ROOT, p)).filter((p) => fs.existsSync(p));
 
 /** 规则：正则 + 说明 + 例外（某些匹配是误报） */
 const RULES = [
@@ -85,7 +91,7 @@ function walk(dir) {
   return out;
 }
 
-const files = walk(SRC);
+const files = SRC_DIRS.flatMap((dir) => walk(dir));
 const problems = [];
 
 for (const file of files) {
