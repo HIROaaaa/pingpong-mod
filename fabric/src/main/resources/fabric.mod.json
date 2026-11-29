@@ -18,9 +18,6 @@
 		"client": [
 			"com.whale.pingpong.fabric.PingPongFabricClient"
 		],
-		"little_maid_extension": [
-			"com.whale.pingpong.compat.maid.MaidPingPongExtension"
-		],
 		"modmenu": [
 			"com.whale.pingpong.fabric.compat.modmenu.PingPongModMenuIntegration"
 		]
@@ -31,14 +28,11 @@
 	"depends": {
 		"fabricloader": ">=0.15.0",
 		"fabric-api": "*",
-		"minecraft": "~1.20.1",
+		"minecraft": "~1.20.4",
 		"java": ">=17"
 	},
 	"recommends": {
-		"player-animator": ">=1.0.2-rc1",
-		"bendy-lib": ">=4.0.0"
-	},
-	"suggests": {
-		"touhou_little_maid": "*"
+		"player-animator": "*",
+		"bendy-lib": "*"
 	}
 }

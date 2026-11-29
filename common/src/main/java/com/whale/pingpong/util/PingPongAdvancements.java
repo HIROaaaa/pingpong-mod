@@ -1,7 +1,7 @@
 package com.whale.pingpong.util;
 
 import com.whale.pingpong.PingPongMod;
-import net.minecraft.advancement.Advancement;
+import net.minecraft.advancement.AdvancementEntry;
 import net.minecraft.advancement.AdvancementProgress;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -24,7 +24,7 @@ public final class PingPongAdvancements {
 			return;
 		}
 		Identifier id = PingPongMod.id(idPath);
-		Advancement advancement = server.getAdvancementLoader().get(id);
+		AdvancementEntry advancement = server.getAdvancementLoader().get(id);
 		if (advancement == null) {
 			return;
 		}

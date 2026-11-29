@@ -891,7 +891,7 @@ public class PingPongBallEntity extends Entity {
 
 	@Override
 	public void updateTrackedPositionAndAngles(double x, double y, double z, float yaw, float pitch,
-											   int interpolationSteps, boolean interpolate) {
+											   int interpolationSteps) {
 		this.setRotation(yaw, pitch);
 		if (this.getWorld().isClient) {
 			Vec3d incoming = new Vec3d(x, y, z);
@@ -909,7 +909,7 @@ public class PingPongBallEntity extends Entity {
 			}
 			return;
 		}
-		super.updateTrackedPositionAndAngles(x, y, z, yaw, pitch, interpolationSteps, interpolate);
+		super.updateTrackedPositionAndAngles(x, y, z, yaw, pitch, interpolationSteps);
 	}
 
 	/**

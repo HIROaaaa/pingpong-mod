@@ -219,6 +219,6 @@ public final class FabricPlatformHelper implements PlatformHelper {
 
 	@Override
 	public void initOptionalMaidCommon() {
-		com.whale.pingpong.compat.maid.MaidPingPongCompat.registerCommon(new FabricMaidBridge());
+		// MC 1.20.4 无车万女仆版本，自动降级跳过联动
 	}
 }

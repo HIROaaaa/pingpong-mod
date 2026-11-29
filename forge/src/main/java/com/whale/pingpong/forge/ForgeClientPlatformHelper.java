@@ -215,6 +215,6 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 
 	@Override
 	public void initOptionalMaidClient() {
-		com.whale.pingpong.compat.maid.MaidPingPongCompat.registerClient();
+		// MC 1.20.4 无车万女仆版本，自动降级跳过联动
 	}
 }

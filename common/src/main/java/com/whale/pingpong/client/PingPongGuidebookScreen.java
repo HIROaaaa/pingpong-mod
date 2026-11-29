@@ -110,15 +110,15 @@ public class PingPongGuidebookScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
-		if (amount < 0) {
+	public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+		if (verticalAmount < 0) {
 			setSpread(this.spread + 1);
 			return true;
-		} else if (amount > 0) {
+		} else if (verticalAmount > 0) {
 			setSpread(this.spread - 1);
 			return true;
 		}
-		return super.mouseScrolled(mouseX, mouseY, amount);
+		return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
 	}
 
 	@Override
@@ -154,7 +154,7 @@ public class PingPongGuidebookScreen extends Screen {
 
 	@Override
 	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-		this.renderBackground(context);
+		this.renderBackground(context, mouseX, mouseY, delta);
 		this.hoveredRecipeStack = ItemStack.EMPTY;
 		this.tocRegions.clear();
 
