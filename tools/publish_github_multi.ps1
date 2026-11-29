@@ -14,6 +14,15 @@ param(
 $ErrorActionPreference = 'Stop'
 $env:GIT_TERMINAL_PROMPT = '0'
 
+$jarList = @()
+foreach ($entry in $Jars) {
+	foreach ($part in ($entry -split ',')) {
+		$p = $part.Trim()
+		if ($p) { $jarList += $p }
+	}
+}
+$Jars = $jarList
+
 foreach ($j in $Jars) {
 	if (-not (Test-Path $j)) { throw "Jar not found: $j" }
 }
