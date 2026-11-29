@@ -1,0 +1,22 @@
+{
+	"parent": "pingpong:place_table",
+	"display": {
+		"icon": {
+			"id": "pingpong:scoreboard"
+		},
+		"title": {
+			"translate": "advancement.pingpong.win_match.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.win_match.desc"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"won": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

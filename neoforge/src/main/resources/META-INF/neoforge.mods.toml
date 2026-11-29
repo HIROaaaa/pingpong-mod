@@ -1,0 +1,35 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="pingpong"
+version="${version}"
+displayName="Ping Pong"
+authors="whale"
+logoFile="assets/pingpong/icon.png"
+description='''Minecraft 乒乓球：球拍物品 + 服务端权威物理的乒乓球实体（马格努斯效应、上旋/下旋/侧旋）以及正式 11 分制单双打记分牌。'''
+
+[[mixins]]
+config="pingpong.mixins.json"
+
+[[dependencies.pingpong]]
+modId="neoforge"
+type="required"
+versionRange="[21.1,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.pingpong]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.pingpong]]
+modId="playeranimator"
+type="optional"
+versionRange="[1.0,)"
+ordering="AFTER"
+side="CLIENT"

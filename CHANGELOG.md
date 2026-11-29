@@ -8,6 +8,17 @@
 
 ---
 
+## [1.0.0-mc1.21.1] - 2026-11-29
+
+发布 **Ping Pong 1.0.0（MC 1.21.1 Fabric + NeoForge 双端版）**：
+- 完整同步 `1.0.0` 全部核心玩法、服务端权威马格努斯物理引擎、11 分制单双打记分牌、乒乓图鉴、球馆建造核心、8 项进度成就及四项实战手感/兼容修复（Sodium/Embeddium 弯曲兼容 + 双持握姿态、第一人称反手修正、辅助正反手切换）。
+- 全面迁移至 **MC 1.21.1（Java 21）**：
+  - 新增 **NeoForge `21.1.172+`** 完整支持（`META-INF/neoforge.mods.toml`、`RegisterPayloadHandlersEvent`、`IMenuTypeExtension`、`RegisterGuiLayersEvent`、`IConfigScreenFactory`、`ModelEvent.ModifyBakingResult`），并通过 `javap` 核验全部 7 个 Mixin 已精确重映射为 Official Mojang 符号。
+  - **Fabric `0.116.18+1.21.1`** 与 NeoForge 共用单载荷 `PingPongRawPayload`（`CustomPayload` + `PacketCodec`），兼容 ModMenu `11.0.5`。
+  - 适配 1.21 数据组件与渲染变更：`DataComponentTypes.DYED_COLOR` + `data/minecraft/tags/item/dyeable.json`、`ItemColorProvider` ARGB 透明通道、`ModelPart.render(..., int color)`、`DataTracker.Builder`、`WrapperLookup`、`EntityAttributeModifier`（`Identifier` + `ADD_MULTIPLIED_TOTAL`）、`VertexConsumer` 与 37 份 1.21 单数目录数据包（`recipe/`、`loot_table/`、`advancement/`、`tags/item/`）。
+
+---
+
 ## [1.0.0-mc1.20.4] - 2026-11-29
 
 发布 **Ping Pong 1.0.0（MC 1.20.4 Fabric + Forge 双端版）**：

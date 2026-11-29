@@ -86,8 +86,8 @@ public class ScoreboardBlock extends BlockWithEntity {
 	}
 
 	@Override
-	public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
-							  Hand hand, BlockHitResult hit) {
+	protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
+								 BlockHitResult hit) {
 		if (!world.isClient && player instanceof net.minecraft.server.network.ServerPlayerEntity) {
 			BlockEntity be = world.getBlockEntity(pos);
 			if (be instanceof ScoreboardBlockEntity) {

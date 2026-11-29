@@ -38,7 +38,7 @@ public final class PingPongMod {
 
 	/** 统一构造 Identifier，避免到处写字符串。 */
 	public static Identifier id(String path) {
-		return new Identifier(MOD_ID, path);
+		return Identifier.of(MOD_ID, path);
 	}
 
 	/** 由各加载器主入口调用一次，顺序触发注册、网络、事件与可选联动。 */
@@ -110,7 +110,7 @@ public final class PingPongMod {
 		});
 	}
 
-	private static final UUID PADDLE_SPEED_MODIFIER_UUID = UUID.fromString("7d3f8e9a-41b2-4e85-9a21-6c45b0123401");
+	private static final Identifier PADDLE_SPEED_MODIFIER_ID = id("paddle_speed");
 
 	private static void updatePaddleSpeedModifier(ServerPlayerEntity player, int level) {
 		EntityAttributeInstance attr = player.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
@@ -119,23 +119,22 @@ public final class PingPongMod {
 		}
 		int clamped = Math.max(0, Math.min(4, level));
 		double targetAmount = clamped * 0.20;
-		EntityAttributeModifier existing = attr.getModifier(PADDLE_SPEED_MODIFIER_UUID);
+		EntityAttributeModifier existing = attr.getModifier(PADDLE_SPEED_MODIFIER_ID);
 		if (clamped == 0) {
 			if (existing != null) {
-				attr.removeModifier(PADDLE_SPEED_MODIFIER_UUID);
+				attr.removeModifier(PADDLE_SPEED_MODIFIER_ID);
 			}
 			return;
 		}
-		if (existing != null && Math.abs(existing.getValue() - targetAmount) < 1.0e-6) {
+		if (existing != null && Math.abs(existing.value() - targetAmount) < 1.0e-6) {
 			return;
 		}
 		if (existing != null) {
-			attr.removeModifier(PADDLE_SPEED_MODIFIER_UUID);
+			attr.removeModifier(PADDLE_SPEED_MODIFIER_ID);
 		}
 		attr.addTemporaryModifier(new EntityAttributeModifier(
-				PADDLE_SPEED_MODIFIER_UUID,
-				"PingPong paddle speed",
+				PADDLE_SPEED_MODIFIER_ID,
 				targetAmount,
-				EntityAttributeModifier.Operation.MULTIPLY_TOTAL));
+				EntityAttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
 	}
 }

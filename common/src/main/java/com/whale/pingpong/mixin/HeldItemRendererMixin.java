@@ -102,7 +102,7 @@ public class HeldItemRendererMixin {
 		this.pingpong$pushedInRenderItem = true;
 
 		MinecraftClient mc = MinecraftClient.getInstance();
-		float tickDelta = firstPerson ? this.pingpong$firstPersonTickDelta : mc.getTickDelta();
+		float tickDelta = firstPerson ? this.pingpong$firstPersonTickDelta : mc.getRenderTickCounter().getTickDelta(false);
 		ClientPlayerEntity self = mc.player;
 		boolean isSelf = entity == self;
 

@@ -44,7 +44,7 @@ public class PingPongBallItem extends Item {
 	}
 
 	@Override
-	public int getMaxUseTime(ItemStack stack) {
+	public int getMaxUseTime(ItemStack stack, net.minecraft.entity.LivingEntity user) {
 		// 上限给足，让玩家能一直举着球调整位置
 		return 72000;
 	}
@@ -76,7 +76,7 @@ public class PingPongBallItem extends Item {
 		}
 		// 【Java 8 兼容】显式强转代替 instanceof 模式匹配
 		PlayerEntity player = (PlayerEntity) user;
-		int usedTicks = this.getMaxUseTime(stack) - remainingUseTicks;
+		int usedTicks = this.getMaxUseTime(stack, user) - remainingUseTicks;
 		double speed = tossSpeedFor(usedTicks);
 
 		if (!world.isClient) {

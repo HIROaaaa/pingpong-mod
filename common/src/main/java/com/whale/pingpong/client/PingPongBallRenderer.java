@@ -47,8 +47,6 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) (spin.y * spinPhase * 6.0)));
 
 		MatrixStack.Entry entry = matrices.peek();
-		Matrix4f posMat = entry.getPositionMatrix();
-		Matrix3f normMat = entry.getNormalMatrix();
 		VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntitySolid(TEXTURE));
 
 		for (int lat = 0; lat < LAT_RINGS; lat++) {
@@ -83,10 +81,10 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 				float ny01 = cos0;
 				float nz01 = sin0 * (float) Math.sin(phi1);
 
-				emitSphereVertex(vc, posMat, normMat, nx00, ny00, nz00, u0, v0, light);
-				emitSphereVertex(vc, posMat, normMat, nx10, ny10, nz10, u0, v1, light);
-				emitSphereVertex(vc, posMat, normMat, nx11, ny11, nz11, u1, v1, light);
-				emitSphereVertex(vc, posMat, normMat, nx01, ny01, nz01, u1, v0, light);
+				emitSphereVertex(vc, entry, nx00, ny00, nz00, u0, v0, light);
+				emitSphereVertex(vc, entry, nx10, ny10, nz10, u0, v1, light);
+				emitSphereVertex(vc, entry, nx11, ny11, nz11, u1, v1, light);
+				emitSphereVertex(vc, entry, nx01, ny01, nz01, u1, v0, light);
 			}
 		}
 
@@ -94,15 +92,14 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 		super.render(entity, yaw, tickDelta, matrices, vertexConsumers, light);
 	}
 
-	private static void emitSphereVertex(VertexConsumer vc, Matrix4f posMat, Matrix3f normMat,
+	private static void emitSphereVertex(VertexConsumer vc, MatrixStack.Entry entry,
 										 float nx, float ny, float nz, float u, float v, int light) {
-		vc.vertex(posMat, nx * VISUAL_RADIUS, ny * VISUAL_RADIUS, nz * VISUAL_RADIUS)
+		vc.vertex(entry, nx * VISUAL_RADIUS, ny * VISUAL_RADIUS, nz * VISUAL_RADIUS)
 				.color(255, 255, 255, 255)
 				.texture(u, v)
 				.overlay(OverlayTexture.DEFAULT_UV)
 				.light(light)
-				.normal(normMat, nx, ny, nz)
-				.next();
+				.normal(entry, nx, ny, nz);
 	}
 
 	@Override

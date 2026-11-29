@@ -66,7 +66,7 @@ public final class PingPongClient {
 		registerKeyBindings(clientHelper);
 		clientHelper.registerItemColor(
 				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof PingPongPaddleItem
-						? ((PingPongPaddleItem) stack.getItem()).getColor(stack)
+						? (0xFF000000 | ((PingPongPaddleItem) stack.getItem()).getColor(stack))
 						: -1,
 				ModItems.PINGPONG_PADDLE);
 

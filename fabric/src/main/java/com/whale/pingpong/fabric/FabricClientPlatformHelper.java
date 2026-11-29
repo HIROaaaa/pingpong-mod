@@ -2,7 +2,9 @@ package com.whale.pingpong.fabric;
 
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.whale.pingpong.net.PingPongRawPayload;
 import com.whale.pingpong.platform.ClientPlatformHelper;
+import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -10,7 +12,6 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.BlockEntityRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
@@ -25,6 +26,7 @@ import net.minecraft.client.gui.screen.ingame.HandledScreens;
 import net.minecraft.client.gui.screen.ingame.ScreenHandlerProvider;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.block.entity.BlockEntityRendererFactories;
 import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
 import net.minecraft.client.render.entity.EntityRendererFactory;
 import net.minecraft.entity.Entity;
@@ -35,17 +37,36 @@ import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.util.Identifier;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/** Fabric 1.20.1 客户端平台服务实现。 */
+/** Fabric 1.21.1 客户端平台服务实现。 */
 public final class FabricClientPlatformHelper implements ClientPlatformHelper {
+
+	private static final Map<Identifier, Consumer<PacketByteBuf>> S2C_HANDLERS = new ConcurrentHashMap<>();
+	private static boolean receiverRegistered;
 
 	@Override
 	public void registerS2C(Identifier channel, Consumer<PacketByteBuf> handler) {
-		ClientPlayNetworking.registerGlobalReceiver(channel, (client, netHandler, buf, sender) ->
-				handler.accept(buf));
+		FabricPlatformHelper.ensurePayloadsRegistered();
+		S2C_HANDLERS.put(channel, handler);
+		if (!receiverRegistered) {
+			receiverRegistered = true;
+			ClientPlayNetworking.registerGlobalReceiver(PingPongRawPayload.ID, (payload, context) -> {
+				Consumer<PacketByteBuf> h = S2C_HANDLERS.get(payload.channel());
+				if (h != null) {
+					PacketByteBuf buf = new PacketByteBuf(Unpooled.wrappedBuffer(payload.data()));
+					try {
+						h.accept(buf);
+					} finally {
+						buf.release();
+					}
+				}
+			});
+		}
 	}
 
 	@Override
@@ -66,7 +87,7 @@ public final class FabricClientPlatformHelper implements ClientPlatformHelper {
 	@Override
 	public <T extends BlockEntity> void registerBlockEntityRenderer(BlockEntityType<T> type,
 																	BlockEntityRendererFactory<T> factory) {
-		BlockEntityRendererRegistry.register(type, factory);
+		BlockEntityRendererFactories.register(type, factory);
 	}
 
 	@Override
@@ -82,7 +103,8 @@ public final class FabricClientPlatformHelper implements ClientPlatformHelper {
 
 	@Override
 	public void registerHudRender(BiConsumer<DrawContext, Float> handler) {
-		HudRenderCallback.EVENT.register(handler::accept);
+		HudRenderCallback.EVENT.register((graphics, tickCounter) ->
+				handler.accept(graphics, tickCounter.getTickDelta(false)));
 	}
 
 	@Override
@@ -120,6 +142,6 @@ public final class FabricClientPlatformHelper implements ClientPlatformHelper {
 
 	@Override
 	public void initOptionalMaidClient() {
-		// MC 1.20.4 无车万女仆版本，自动降级跳过联动
+		// 可选联动在 1.21.1 默认按需扩展，缺省自动降级跳过
 	}
 }

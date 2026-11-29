@@ -45,7 +45,7 @@ public class PlayerEntityModelMixin {
 		PingPongModelPose.noteMixinHit();
 
 		PingPongModelPose.PoseState st = PingPongModelPose.stateFor(player.getUuid());
-		PingPongModelPose.updateAndStep(st, player, MinecraftClient.getInstance().getTickDelta());
+		PingPongModelPose.updateAndStep(st, player, MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false));
 		PlayerEntityModel<?> model = (PlayerEntityModel<?>) (Object) this;
 		if (st.isRest()) {
 			if (PingPongModelPose.clearModelBendsIfNeeded(st,

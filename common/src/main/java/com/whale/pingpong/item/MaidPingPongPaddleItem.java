@@ -1,11 +1,10 @@
 package com.whale.pingpong.item;
 
-import net.minecraft.client.item.TooltipContext;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.tooltip.TooltipType;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
-import net.minecraft.world.World;
 
 import java.util.List;
 
@@ -20,7 +19,7 @@ public class MaidPingPongPaddleItem extends Item {
 	}
 
 	@Override
-	public void appendTooltip(ItemStack stack, World world, List<Text> tooltip, TooltipContext context) {
+	public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
 		tooltip.add(Text.translatable("item.pingpong.maid_pingpong_paddle.tip1").formatted(Formatting.LIGHT_PURPLE));
 		tooltip.add(Text.translatable("item.pingpong.maid_pingpong_paddle.tip2").formatted(Formatting.GRAY));
 	}

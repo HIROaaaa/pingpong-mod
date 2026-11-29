@@ -1,9 +1,9 @@
 package com.whale.pingpong.item;
 
-import net.minecraft.client.item.TooltipContext;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.tooltip.TooltipType;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
@@ -31,7 +31,7 @@ public class PingPongGuidebookItem extends Item {
 	}
 
 	@Override
-	public void appendTooltip(ItemStack stack, World world, List<Text> tooltip, TooltipContext context) {
+	public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
 		tooltip.add(Text.translatable("item.pingpong.pingpong_guidebook.tooltip").formatted(Formatting.GRAY));
 		tooltip.add(Text.translatable("item.pingpong.pingpong_guidebook.hint").formatted(Formatting.GOLD));
 	}

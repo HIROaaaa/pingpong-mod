@@ -1,6 +1,6 @@
 plugins {
 	id 'architectury-plugin' version '3.4.164'
-	id 'dev.architectury.loom' version '1.6.422' apply false
+	id 'dev.architectury.loom' version '1.10.455' apply false
 }
 
 architectury {
@@ -25,34 +25,37 @@ subprojects {
 		mavenCentral()
 		maven { url = 'https://maven.fabricmc.net/' }
 		maven { url = 'https://maven.architectury.dev/' }
-		maven { url = 'https://maven.minecraftforge.net/' }
+		maven { url = 'https://maven.neoforged.net/releases/' }
 		maven { url = 'https://maven.terraformersmc.com/releases/' }
 	}
 
 	dependencies {
 		minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
-		mappings "net.fabricmc:yarn:${rootProject.yarn_mappings}:v2"
+		mappings loom.layered {
+			it.mappings("net.fabricmc:yarn:${rootProject.yarn_mappings}:v2")
+			it.mappings("dev.architectury:yarn-mappings-patch-neoforge:1.21+build.6")
+		}
 	}
 
 	tasks.withType(JavaCompile).configureEach {
-		it.options.release = 17
+		it.options.release = 21
 		it.options.encoding = 'UTF-8'
 	}
 
 	java {
 		withSourcesJar()
-		sourceCompatibility = JavaVersion.VERSION_17
-		targetCompatibility = JavaVersion.VERSION_17
+		sourceCompatibility = JavaVersion.VERSION_21
+		targetCompatibility = JavaVersion.VERSION_21
 	}
 }
 
 tasks.register('collectReleaseJars', Copy) {
-	dependsOn ':fabric:remapJar', ':forge:remapJar'
+	dependsOn ':fabric:remapJar', ':neoforge:remapJar'
 	from(project(':fabric').layout.buildDirectory.dir('libs')) {
 		include "pingpong-${rootProject.mod_version}-mc${rootProject.minecraft_version}-fabric.jar"
 	}
-	from(project(':forge').layout.buildDirectory.dir('libs')) {
-		include "pingpong-${rootProject.mod_version}-mc${rootProject.minecraft_version}-forge.jar"
+	from(project(':neoforge').layout.buildDirectory.dir('libs')) {
+		include "pingpong-${rootProject.mod_version}-mc${rootProject.minecraft_version}-neoforge.jar"
 	}
 	into layout.buildDirectory.dir('libs')
 }

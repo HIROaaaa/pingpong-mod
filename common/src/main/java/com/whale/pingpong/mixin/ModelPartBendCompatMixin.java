@@ -45,13 +45,12 @@ public abstract class ModelPartBendCompatMixin {
 	public abstract void rotate(MatrixStack matrices);
 
 	@Inject(
-			method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;IIFFFF)V",
+			method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;III)V",
 			at = @At("HEAD"),
 			cancellable = true
 	)
 	private void pingpong$renderBentWithSodium(MatrixStack matrices, VertexConsumer vertices,
-											   int light, int overlay,
-											   float red, float green, float blue, float alpha,
+											   int light, int overlay, int color,
 											   CallbackInfo ci) {
 		if (!this.visible) {
 			return;
@@ -68,11 +67,11 @@ public abstract class ModelPartBendCompatMixin {
 		if (!this.hidden) {
 			MatrixStack.Entry entry = matrices.peek();
 			for (int i = 0, n = this.cuboids.size(); i < n; i++) {
-				this.cuboids.get(i).renderCuboid(entry, vertices, light, overlay, red, green, blue, alpha);
+				this.cuboids.get(i).renderCuboid(entry, vertices, light, overlay, color);
 			}
 		}
 		for (ModelPart child : this.children.values()) {
-			child.render(matrices, vertices, light, overlay, red, green, blue, alpha);
+			child.render(matrices, vertices, light, overlay, color);
 		}
 		matrices.pop();
 		ci.cancel();

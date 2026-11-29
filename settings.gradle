@@ -9,6 +9,10 @@ pluginManagement {
 			url = 'https://maven.architectury.dev/'
 		}
 		maven {
+			name = 'NeoForged'
+			url = 'https://maven.neoforged.net/releases/'
+		}
+		maven {
 			name = 'Forge'
 			url = 'https://maven.minecraftforge.net/'
 		}
@@ -21,4 +25,4 @@ rootProject.name = 'pingpong'
 
 include 'common'
 include 'fabric'
-include 'forge'
+include 'neoforge'

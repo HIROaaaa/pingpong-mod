@@ -426,24 +426,15 @@ public class PingPongBallEntity extends Entity {
 	// 数据同步
 	// ==================================================================
 
-	/**
-	 * 生成包：服务端追踪器（EntityTrackerEntry）会调用它把实体推给客户端。
-	 * 球没有额外的生成数据（自旋走 TrackedData），用原版通用生成包即可。
-	 */
 	@Override
-	public net.minecraft.network.packet.Packet<net.minecraft.network.listener.ClientPlayPacketListener> createSpawnPacket() {
-		return new net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket(this);
-	}
-
-	@Override
-	protected void initDataTracker() {
-		this.dataTracker.startTracking(SPIN_X, 0.0F);
-		this.dataTracker.startTracking(SPIN_Y, 0.0F);
-		this.dataTracker.startTracking(SPIN_Z, 0.0F);
-		this.dataTracker.startTracking(RETURNING, false);
-		this.dataTracker.startTracking(AWAITING_SERVE, false);
-		this.dataTracker.startTracking(POINT_ENDED, false);
-		this.dataTracker.startTracking(SMASH_SHOT, false);
+	protected void initDataTracker(DataTracker.Builder builder) {
+		builder.add(SPIN_X, 0.0F);
+		builder.add(SPIN_Y, 0.0F);
+		builder.add(SPIN_Z, 0.0F);
+		builder.add(RETURNING, false);
+		builder.add(AWAITING_SERVE, false);
+		builder.add(POINT_ENDED, false);
+		builder.add(SMASH_SHOT, false);
 	}
 
 	/** 读取自旋：客户端读同步值，服务端读权威值。 */

@@ -3,8 +3,9 @@ package com.whale.pingpong.item;
 import com.whale.pingpong.entity.PingPongBallEntity;
 import com.whale.pingpong.util.PlayerHand;
 import com.whale.pingpong.util.TableGeometry;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.DyedColorComponent;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.DyeableItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemUsageContext;
@@ -35,7 +36,7 @@ import java.util.List;
  * 球由「乒乓球」物品单独上抛（见 {@link PingPongBallItem}），玩家自己调拍形去击球 ——
  * 这是用户明确要求的交互，不要在这里加「便利」的自动发球。
  */
-public class PingPongPaddleItem extends Item implements DyeableItem {
+public class PingPongPaddleItem extends Item {
 
 	/** 默认经典乒乓球拍红胶皮颜色 */
 	public static final int DEFAULT_RUBBER_COLOR = 0xB22222;
@@ -46,13 +47,13 @@ public class PingPongPaddleItem extends Item implements DyeableItem {
 		super(settings);
 	}
 
-	@Override
 	public int getColor(ItemStack stack) {
-		net.minecraft.nbt.NbtCompound display = stack.getSubNbt(DISPLAY_KEY);
-		if (display != null && display.contains(COLOR_KEY, 99)) {
-			return display.getInt(COLOR_KEY);
-		}
-		return DEFAULT_RUBBER_COLOR;
+		DyedColorComponent dyed = stack.get(DataComponentTypes.DYED_COLOR);
+		return dyed != null ? dyed.rgb() : DEFAULT_RUBBER_COLOR;
+	}
+
+	public void setColor(ItemStack stack, int rgb) {
+		stack.set(DataComponentTypes.DYED_COLOR, new DyedColorComponent(rgb & 0xFFFFFF, true));
 	}
 
 	/** 构造指定胶皮颜色的球拍堆叠（创造模式物品栏与球馆装备箱复用）。 */
