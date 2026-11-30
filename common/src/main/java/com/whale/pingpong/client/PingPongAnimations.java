@@ -233,11 +233,22 @@ public final class PingPongAnimations {
 			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(14.0F * snap * strokeSign * handSign));
 		}
 
-		// 4. 抵消 pingpong_paddle_v7.json 的 thirdperson display 偏移与固定旋转，确保拍柄中段稳稳落在拳心
+		// 4. 抵消 pingpong_paddle_v7.json 的 thirdperson display 偏移与固定旋转，并绕拍柄底部做 180° 翻转，
+		//    使拍头自然朝前上方立起、且第三人称红/黑胶皮内外朝向与第一人称保持一致，同时确保拍柄稳稳落在拳心
+		final float handleButtPivotY = 0.55F * (0.06F - 0.5F);
 		matrices.translate(0.0F, 0.1890625F, 0.0F);
 		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(90.0F * handSign));
 		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-90.0F * handSign));
 		matrices.translate(-1.8F / 16.0F * handSign, 0.0F, 2.52F / 16.0F);
+		matrices.translate(0.0F, 2.0F / 16.0F, 0.5F / 16.0F);
+		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-55.0F * handSign));
+		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(35.0F * handSign));
+		matrices.translate(0.0F, handleButtPivotY, 0.0F);
+		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(180.0F));
+		matrices.translate(0.0F, -handleButtPivotY, 0.0F);
+		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-35.0F * handSign));
+		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(55.0F * handSign));
+		matrices.translate(0.0F, -2.0F / 16.0F, -0.5F / 16.0F);
 	}
 
 	/** 兼容无 handBlend 的旧调用。 */

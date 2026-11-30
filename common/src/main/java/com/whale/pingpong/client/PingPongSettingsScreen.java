@@ -76,13 +76,19 @@ public class PingPongSettingsScreen extends Screen {
 	}
 
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-		this.renderBackground(context, mouseX, mouseY, delta);
+	public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+		super.renderBackground(context, mouseX, mouseY, delta);
 		int cx = this.width / 2;
 		int top = this.height / 2 - 90;
 		context.fill(cx - 132, top - 8, cx + 132, top + 170, 0xCC161A22);
 		context.drawBorder(cx - 132, top - 8, 264, 178, 0xFF4F5A6E);
-		context.drawCenteredTextWithShadow(this.textRenderer, this.title, cx, top, 0xFFFFFF);
+	}
+
+	@Override
+	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
 		super.render(context, mouseX, mouseY, delta);
+		int cx = this.width / 2;
+		int top = this.height / 2 - 90;
+		context.drawCenteredTextWithShadow(this.textRenderer, this.title, cx, top, 0xFFFFFF);
 	}
 }
