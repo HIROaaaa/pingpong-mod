@@ -71,6 +71,32 @@ public interface PlatformHelper {
 
 	<T extends ScreenHandler> ScreenHandlerType<T> registerScreenHandlerType(String path, ScreenHandlerType<T> value);
 
+	default void registerItem(String path, Supplier<Item> factory, Consumer<Item> setter) {
+		setter.accept(registerItem(path, factory.get()));
+	}
+
+	default void registerBlock(String path, Supplier<Block> factory, Consumer<Block> setter) {
+		setter.accept(registerBlock(path, factory.get()));
+	}
+
+	default <T extends EntityType<?>> void registerEntityType(String path, Supplier<T> factory, Consumer<T> setter) {
+		setter.accept(registerEntityType(path, factory.get()));
+	}
+
+	default <T extends BlockEntity> void registerBlockEntityType(String path, Supplier<BlockEntityType<T>> factory,
+																   Consumer<BlockEntityType<T>> setter) {
+		setter.accept(registerBlockEntityType(path, factory.get()));
+	}
+
+	default void registerItemGroup(String path, Supplier<ItemGroup> factory, Consumer<ItemGroup> setter) {
+		setter.accept(registerItemGroup(path, factory.get()));
+	}
+
+	default <T extends ScreenHandler> void registerScreenHandlerType(String path, Supplier<ScreenHandlerType<T>> factory,
+																	 Consumer<ScreenHandlerType<T>> setter) {
+		setter.accept(registerScreenHandlerType(path, factory.get()));
+	}
+
 	<T extends Entity> EntityType<T> createEntityType(EntityType.EntityFactory<T> factory,
 													  SpawnGroup group,
 													  float width, float height,

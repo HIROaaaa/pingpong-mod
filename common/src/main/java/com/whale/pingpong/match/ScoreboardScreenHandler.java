@@ -15,11 +15,16 @@ import net.minecraft.util.math.BlockPos;
  */
 public class ScoreboardScreenHandler extends ScreenHandler {
 
-	public static final ScreenHandlerType<ScoreboardScreenHandler> TYPE = Registrar.screenHandlerType(
-			"scoreboard",
-			PingPongServices.PLATFORM.createExtendedScreenHandlerType(
-					(syncId, inv, buf) -> new ScoreboardScreenHandler(syncId, inv, buf.readBlockPos())
-			));
+	public static ScreenHandlerType<ScoreboardScreenHandler> TYPE;
+
+	public static void register() {
+		Registrar.screenHandlerType(
+				"scoreboard",
+				() -> PingPongServices.PLATFORM.createExtendedScreenHandlerType(
+						(syncId, inv, buf) -> new ScoreboardScreenHandler(syncId, inv, buf.readBlockPos())
+				),
+				v -> TYPE = v);
+	}
 
 	private final BlockPos boardPos;
 

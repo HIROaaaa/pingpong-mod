@@ -8,6 +8,23 @@
 
 ---
 
+## [1.0.1] - 2026-11-30
+
+跨版本兼容与模型表现全面修复版（MC `1.20.1` / `1.20.4` / `1.21.1` / `1.21.4` 全 8 端统一更新）：
+
+### 修复内容
+- **第三人称球拍朝向与第一人称对齐**：基于 `pingpong_paddle_v7.json` 实机 `thirdperson` 参数还原基准并在拍柄→拍头轴（Y 轴）旋转 180°，使红/黑胶皮内外朝向与第一人称一致、左/右手握持对称且挥拍手型不变。
+- **Forge / NeoForge 延迟注册修复**：`ModItems`、`ModBlocks`、`ModEntities`、`ModItemGroups`、`ScoreboardScreenHandler` 全量改为 `Supplier`/`Consumer` 延迟注册，彻底解决 `1.20.1 Forge`、`1.20.4 Forge`、`1.21.1 NeoForge`、`1.21.4 NeoForge` 启动时 `Registry is already frozen` 崩溃。
+- **MC 1.20.4+ / 1.21.x 移植渲染与界面修复**：
+  - `PaddleBakedModel` 的 `Sprite.getFrameU/V(...)` 改为 `0..1` 归一化 UV 坐标，修复球拍贴图乱码问题。
+  - 修复 `PingPongGuidebookScreen`、`PingPongSettingsScreen`、`PingPongAutoSettingsScreen`、`ScoreboardScreen` 的背景绘制顺序，避免打开图鉴与设置界面时触发全屏背景模糊遮盖 UI。
+- **MC 1.21.4 专项适配修复**：
+  - `HeldItemRendererMixin` 改用 `@Redirect(method = "swingArm", ...)` 拦截 `applySwingOffset`，解决 Fabric 与 NeoForge 启动 Mixin 注入失败崩溃。
+  - `assets/pingpong/items/pingpong_paddle.json` 默认染料颜色 `default` 补全不透明 Alpha（`-5103070` / `0xFFB22222`），修复未染色球拍红胶皮面完全透明的问题。
+  - 移除 1.21.4 `PlayerEntityModelMixin` 对子骨骼 `rightSleeve`、`leftSleeve`、`jacket`、`rightPants`、`leftPants` 与 `hat` 的重复变换，修复持拍时玩家 3D 皮肤外层偏移问题。
+
+---
+
 ## [1.0.0] - 2026-11-29
 
 正式发布 **Ping Pong 1.0.0**（MC 1.20.1 **Fabric + Forge** 双端统一架构版）：

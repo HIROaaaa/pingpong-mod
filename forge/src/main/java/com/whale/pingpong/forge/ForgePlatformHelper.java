@@ -68,11 +68,13 @@ public final class ForgePlatformHelper implements PlatformHelper {
 
 	private static final class Entry<T> {
 		final Identifier id;
-		final T value;
+		final Supplier<T> factory;
+		final Consumer<T> setter;
 
-		Entry(Identifier id, T value) {
+		Entry(Identifier id, Supplier<T> factory, Consumer<T> setter) {
 			this.id = id;
-			this.value = value;
+			this.factory = factory;
+			this.setter = setter;
 		}
 	}
 
@@ -119,7 +121,9 @@ public final class ForgePlatformHelper implements PlatformHelper {
 		}
 		for (int i = 0; i < entries.size(); i++) {
 			final Entry<T> entry = entries.get(i);
-			event.register(key, entry.id, () -> entry.value);
+			final T value = entry.factory.get();
+			entry.setter.accept(value);
+			event.register(key, entry.id, () -> value);
 		}
 	}
 
@@ -222,38 +226,75 @@ public final class ForgePlatformHelper implements PlatformHelper {
 
 	@Override
 	public Item registerItem(String path, Item value) {
-		ITEMS.add(new Entry<Item>(PingPongMod.id(path), value));
+		ITEMS.add(new Entry<Item>(PingPongMod.id(path), () -> value, v -> { }));
 		return value;
+	}
+
+	@Override
+	public void registerItem(String path, Supplier<Item> factory, Consumer<Item> setter) {
+		ITEMS.add(new Entry<Item>(PingPongMod.id(path), factory, setter));
 	}
 
 	@Override
 	public Block registerBlock(String path, Block value) {
-		BLOCKS.add(new Entry<Block>(PingPongMod.id(path), value));
+		BLOCKS.add(new Entry<Block>(PingPongMod.id(path), () -> value, v -> { }));
 		return value;
+	}
+
+	@Override
+	public void registerBlock(String path, Supplier<Block> factory, Consumer<Block> setter) {
+		BLOCKS.add(new Entry<Block>(PingPongMod.id(path), factory, setter));
 	}
 
 	@Override
 	public <T extends EntityType<?>> T registerEntityType(String path, T value) {
-		ENTITY_TYPES.add(new Entry<EntityType<?>>(PingPongMod.id(path), value));
+		ENTITY_TYPES.add(new Entry<EntityType<?>>(PingPongMod.id(path), () -> value, v -> { }));
 		return value;
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public <T extends EntityType<?>> void registerEntityType(String path, Supplier<T> factory, Consumer<T> setter) {
+		ENTITY_TYPES.add(new Entry<EntityType<?>>(PingPongMod.id(path), factory::get, v -> setter.accept((T) v)));
 	}
 
 	@Override
 	public <T extends BlockEntity> BlockEntityType<T> registerBlockEntityType(String path, BlockEntityType<T> value) {
-		BLOCK_ENTITY_TYPES.add(new Entry<BlockEntityType<?>>(PingPongMod.id(path), value));
+		BLOCK_ENTITY_TYPES.add(new Entry<BlockEntityType<?>>(PingPongMod.id(path), () -> value, v -> { }));
 		return value;
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public <T extends BlockEntity> void registerBlockEntityType(String path, Supplier<BlockEntityType<T>> factory,
+																   Consumer<BlockEntityType<T>> setter) {
+		BLOCK_ENTITY_TYPES.add(new Entry<BlockEntityType<?>>(PingPongMod.id(path), factory::get,
+				v -> setter.accept((BlockEntityType<T>) v)));
 	}
 
 	@Override
 	public ItemGroup registerItemGroup(String path, ItemGroup value) {
-		ITEM_GROUPS.add(new Entry<ItemGroup>(PingPongMod.id(path), value));
+		ITEM_GROUPS.add(new Entry<ItemGroup>(PingPongMod.id(path), () -> value, v -> { }));
 		return value;
 	}
 
 	@Override
+	public void registerItemGroup(String path, Supplier<ItemGroup> factory, Consumer<ItemGroup> setter) {
+		ITEM_GROUPS.add(new Entry<ItemGroup>(PingPongMod.id(path), factory, setter));
+	}
+
+	@Override
 	public <T extends ScreenHandler> ScreenHandlerType<T> registerScreenHandlerType(String path, ScreenHandlerType<T> value) {
-		SCREEN_HANDLERS.add(new Entry<ScreenHandlerType<?>>(PingPongMod.id(path), value));
+		SCREEN_HANDLERS.add(new Entry<ScreenHandlerType<?>>(PingPongMod.id(path), () -> value, v -> { }));
 		return value;
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public <T extends ScreenHandler> void registerScreenHandlerType(String path, Supplier<ScreenHandlerType<T>> factory,
+																	 Consumer<ScreenHandlerType<T>> setter) {
+		SCREEN_HANDLERS.add(new Entry<ScreenHandlerType<?>>(PingPongMod.id(path), factory::get,
+				v -> setter.accept((ScreenHandlerType<T>) v)));
 	}
 
 	@Override

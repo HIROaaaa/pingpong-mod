@@ -24,6 +24,7 @@ import net.minecraft.util.Identifier;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * 客户端平台服务接口（仅客户端调用，由 Fabric / Forge / NeoForge 各自通过 SPI 实现）。
@@ -39,17 +40,39 @@ public interface ClientPlatformHelper {
 
 	void registerBlockCutout(Block block);
 
+	default void registerBlockCutout(Supplier<Block> block) {
+		registerBlockCutout(block.get());
+	}
+
 	void registerKeyBinding(KeyBinding key);
 
 	<T extends Entity> void registerEntityRenderer(EntityType<T> type, EntityRendererFactory<T> factory);
 
+	default <T extends Entity> void registerEntityRenderer(Supplier<EntityType<T>> type, EntityRendererFactory<T> factory) {
+		registerEntityRenderer(type.get(), factory);
+	}
+
 	<T extends BlockEntity> void registerBlockEntityRenderer(BlockEntityType<T> type,
 															 BlockEntityRendererFactory<T> factory);
 
+	default <T extends BlockEntity> void registerBlockEntityRenderer(Supplier<BlockEntityType<T>> type,
+																	 BlockEntityRendererFactory<T> factory) {
+		registerBlockEntityRenderer(type.get(), factory);
+	}
+
 	void registerItemColor(ItemColorProvider provider, Item... items);
+
+	default void registerItemColor(ItemColorProvider provider, Supplier<Item> item) {
+		registerItemColor(provider, item.get());
+	}
 
 	<M extends ScreenHandler, U extends Screen & ScreenHandlerProvider<M>> void registerHandledScreen(
 			ScreenHandlerType<M> type, ScreenFactory<M, U> factory);
+
+	default <M extends ScreenHandler, U extends Screen & ScreenHandlerProvider<M>> void registerHandledScreen(
+			Supplier<ScreenHandlerType<M>> type, ScreenFactory<M, U> factory) {
+		registerHandledScreen(type.get(), factory);
+	}
 
 	void registerHudRender(BiConsumer<DrawContext, Float> handler);
 

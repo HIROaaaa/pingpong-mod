@@ -233,7 +233,9 @@ public final class PingPongAnimations {
 			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(14.0F * snap * strokeSign * handSign));
 		}
 
-		// 4. 抵消 pingpong_paddle_v7.json 的 thirdperson display 偏移与固定旋转，确保拍柄中段稳稳落在拳心
+		// 4. 在原版第三人称基准的基础上先绕拍柄→拍头轴（Y 轴）旋转 180°，再抵消 pingpong_paddle_v7.json
+		//    的 thirdperson display 偏移与固定旋转，使红/黑胶皮内外朝向与第一人称一致且拍柄中段稳稳落在拳心
+		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
 		matrices.translate(0.0F, 0.1890625F, 0.0F);
 		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(90.0F * handSign));
 		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-90.0F * handSign));

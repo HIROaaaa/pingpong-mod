@@ -53,12 +53,12 @@ public final class PingPongClient {
 		initialized = true;
 		ClientPlatformHelper clientHelper = PingPongServices.client();
 
-		clientHelper.registerEntityRenderer(ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
-		clientHelper.registerBlockEntityRenderer(ModBlocks.SCOREBOARD_BLOCK_ENTITY, ScoreboardBlockEntityRenderer::new);
-		clientHelper.registerHandledScreen(com.whale.pingpong.match.ScoreboardScreenHandler.TYPE, ScoreboardScreen::new);
+		clientHelper.registerEntityRenderer(() -> ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
+		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.SCOREBOARD_BLOCK_ENTITY, ScoreboardBlockEntityRenderer::new);
+		clientHelper.registerHandledScreen(() -> com.whale.pingpong.match.ScoreboardScreenHandler.TYPE, ScoreboardScreen::new);
 
 		// 球网贴图带透明孔，必须走 cutout 渲染层，否则会画成一块实心白板
-		clientHelper.registerBlockCutout(ModBlocks.PINGPONG_TABLE);
+		clientHelper.registerBlockCutout(() -> ModBlocks.PINGPONG_TABLE);
 
 		ModNetworking.registerClient();
 		PingPongHud.register();
@@ -68,7 +68,7 @@ public final class PingPongClient {
 				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof PingPongPaddleItem
 						? ((PingPongPaddleItem) stack.getItem()).getColor(stack)
 						: -1,
-				ModItems.PINGPONG_PADDLE);
+				() -> ModItems.PINGPONG_PADDLE);
 
 		// 启动时探测 bendy-lib 与前臂辅助部件
 		PingPongModelPose.probeBendSupport();
