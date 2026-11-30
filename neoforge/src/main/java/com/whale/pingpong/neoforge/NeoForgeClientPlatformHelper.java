@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** NeoForge 1.21.4 客户端平台服务实现。 */
 public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper {
@@ -53,7 +54,7 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 	private static final Identifier PADDLE_ITEM_ID = PingPongMod.id("pingpong_paddle");
 	private static final Identifier MAID_PADDLE_ITEM_ID = PingPongMod.id("maid_pingpong_paddle");
 
-	private static final List<Block> CUTOUT_BLOCKS = new ArrayList<>();
+	private static final List<Supplier<Block>> CUTOUT_BLOCKS = new ArrayList<>();
 	private static final List<KeyBinding> KEY_BINDINGS = new ArrayList<>();
 	private static final List<Consumer<EntityRenderersEvent.RegisterRenderers>> RENDERER_CALLBACKS = new ArrayList<>();
 	private static final List<Consumer<RegisterMenuScreensEvent>> SCREEN_CALLBACKS = new ArrayList<>();
@@ -78,8 +79,8 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 	@SuppressWarnings("deprecation")
 	private static void onClientSetup(FMLClientSetupEvent event) {
 		event.enqueueWork(() -> {
-			for (Block block : CUTOUT_BLOCKS) {
-				RenderLayers.setRenderLayer(block, RenderLayer.getCutout());
+			for (Supplier<Block> block : CUTOUT_BLOCKS) {
+				RenderLayers.setRenderLayer(block.get(), RenderLayer.getCutout());
 			}
 		});
 	}
@@ -148,6 +149,11 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 
 	@Override
 	public void registerBlockCutout(Block block) {
+		CUTOUT_BLOCKS.add(() -> block);
+	}
+
+	@Override
+	public void registerBlockCutout(Supplier<Block> block) {
 		CUTOUT_BLOCKS.add(block);
 	}
 
@@ -162,15 +168,32 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 	}
 
 	@Override
+	public <T extends Entity> void registerEntityRenderer(Supplier<EntityType<T>> type, EntityRendererFactory<T> factory) {
+		RENDERER_CALLBACKS.add(event -> event.registerEntityRenderer(type.get(), factory));
+	}
+
+	@Override
 	public <T extends BlockEntity> void registerBlockEntityRenderer(BlockEntityType<T> type,
 																	BlockEntityRendererFactory<T> factory) {
 		RENDERER_CALLBACKS.add(event -> event.registerBlockEntityRenderer(type, factory));
 	}
 
 	@Override
+	public <T extends BlockEntity> void registerBlockEntityRenderer(Supplier<BlockEntityType<T>> type,
+																	BlockEntityRendererFactory<T> factory) {
+		RENDERER_CALLBACKS.add(event -> event.registerBlockEntityRenderer(type.get(), factory));
+	}
+
+	@Override
 	public <M extends ScreenHandler, U extends Screen & ScreenHandlerProvider<M>> void registerHandledScreen(
 			ScreenHandlerType<M> type, ScreenFactory<M, U> factory) {
 		SCREEN_CALLBACKS.add(event -> event.register(type, factory::create));
+	}
+
+	@Override
+	public <M extends ScreenHandler, U extends Screen & ScreenHandlerProvider<M>> void registerHandledScreen(
+			Supplier<ScreenHandlerType<M>> type, ScreenFactory<M, U> factory) {
+		SCREEN_CALLBACKS.add(event -> event.register(type.get(), factory::create));
 	}
 
 	@Override

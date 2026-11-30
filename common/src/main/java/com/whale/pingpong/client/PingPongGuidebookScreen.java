@@ -153,12 +153,16 @@ public class PingPongGuidebookScreen extends Screen {
 	}
 
 	@Override
+	public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+		super.renderBackground(context, mouseX, mouseY, delta);
+		drawBookFrame(context);
+	}
+
+	@Override
 	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-		this.renderBackground(context, mouseX, mouseY, delta);
+		super.render(context, mouseX, mouseY, delta);
 		this.hoveredRecipeStack = ItemStack.EMPTY;
 		this.tocRegions.clear();
-
-		drawBookFrame(context);
 
 		int leftX = this.x0 + 20;
 		int rightX = this.x0 + 164;
@@ -192,8 +196,6 @@ public class PingPongGuidebookScreen extends Screen {
 		String rightNum = String.valueOf(this.spread * 2 + 2);
 		context.drawText(this.textRenderer, leftNum, this.x0 + 78, this.y0 + BOOK_H - 21, COL_SUB_INK, false);
 		context.drawText(this.textRenderer, rightNum, this.x0 + BOOK_W - 84, this.y0 + BOOK_H - 21, COL_SUB_INK, false);
-
-		super.render(context, mouseX, mouseY, delta);
 
 		if (!this.hoveredRecipeStack.isEmpty()) {
 			context.drawItemTooltip(this.textRenderer, this.hoveredRecipeStack, mouseX, mouseY);

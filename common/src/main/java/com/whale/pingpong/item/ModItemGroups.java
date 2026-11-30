@@ -13,39 +13,41 @@ import net.minecraft.text.Text;
 public final class ModItemGroups {
 
 	/** 页签本体。所有物品按「球拍 → 球 → 球台」的顺序摆放。 */
-	public static final ItemGroup PINGPONG = Registrar.itemGroup(
-			"pingpong",
-			PingPongServices.PLATFORM.createItemGroup(
-					() -> new ItemStack(ModItems.PINGPONG_PADDLE),
-					Text.translatable("itemGroup.pingpong.pingpong"),
-					entries -> {
-						entries.add(ModItems.PINGPONG_PADDLE);
-						entries.add(PingPongPaddleItem.dyedStack(0x2563EB));
-						entries.add(PingPongPaddleItem.dyedStack(0x16A34A));
-						entries.add(PingPongPaddleItem.dyedStack(0xF59E0B));
-						entries.add(PingPongPaddleItem.dyedStack(0x9333EA));
-						entries.add(PingPongPaddleItem.dyedStack(0xEC4899));
-						entries.add(PingPongPaddleItem.dyedStack(0x06B6D4));
-						entries.add(ModItems.MAID_PINGPONG_PADDLE);
-						entries.add(ModItems.PINGPONG_BALL);
-						entries.add(ModBlocks.PINGPONG_TABLE.asItem());
-						entries.add(ModBlocks.SCOREBOARD_ITEM);
-						entries.add(ModBlocks.BLUE_COURT_FLOOR);
-						entries.add(ModBlocks.CYAN_COURT_FLOOR);
-						entries.add(ModBlocks.WHITE_COURT_FLOOR);
-						entries.add(ModBlocks.RED_COURT_FLOOR);
-						entries.add(ModBlocks.GREEN_COURT_FLOOR);
-						entries.add(ModBlocks.ORANGE_COURT_FLOOR);
-						entries.add(ModItems.PINGPONG_HALL_BUILDER);
-						entries.add(ModItems.PINGPONG_GUIDEBOOK);
-					}
-			)
-	);
+	public static ItemGroup PINGPONG;
 
 	private ModItemGroups() {
 	}
 
-	/** 触发静态初始化（注册发生在字段初始化时）。必须在物品注册之后调用。 */
+	/** 注册创造模式物品栏。必须在物品注册之后调用。 */
 	public static void register() {
+		Registrar.itemGroup(
+				"pingpong",
+				() -> PingPongServices.PLATFORM.createItemGroup(
+						() -> new ItemStack(ModItems.PINGPONG_PADDLE),
+						Text.translatable("itemGroup.pingpong.pingpong"),
+						entries -> {
+							entries.add(ModItems.PINGPONG_PADDLE);
+							entries.add(PingPongPaddleItem.dyedStack(0x2563EB));
+							entries.add(PingPongPaddleItem.dyedStack(0x16A34A));
+							entries.add(PingPongPaddleItem.dyedStack(0xF59E0B));
+							entries.add(PingPongPaddleItem.dyedStack(0x9333EA));
+							entries.add(PingPongPaddleItem.dyedStack(0xEC4899));
+							entries.add(PingPongPaddleItem.dyedStack(0x06B6D4));
+							entries.add(ModItems.MAID_PINGPONG_PADDLE);
+							entries.add(ModItems.PINGPONG_BALL);
+							entries.add(ModBlocks.PINGPONG_TABLE.asItem());
+							entries.add(ModBlocks.SCOREBOARD_ITEM);
+							entries.add(ModBlocks.BLUE_COURT_FLOOR);
+							entries.add(ModBlocks.CYAN_COURT_FLOOR);
+							entries.add(ModBlocks.WHITE_COURT_FLOOR);
+							entries.add(ModBlocks.RED_COURT_FLOOR);
+							entries.add(ModBlocks.GREEN_COURT_FLOOR);
+							entries.add(ModBlocks.ORANGE_COURT_FLOOR);
+							entries.add(ModItems.PINGPONG_HALL_BUILDER);
+							entries.add(ModItems.PINGPONG_GUIDEBOOK);
+						}
+				),
+				v -> PINGPONG = v
+		);
 	}
 }
