@@ -64,9 +64,9 @@ public class HeldItemRendererMixin {
 		this.pingpong$isPaddleInFirstPerson = false;
 	}
 
-	/** 持拍时屏蔽原版的剑砍式 swingOffset，避免它和乒乓球挥拍动作打架。 */
+	/** 持拍时屏蔽原版的剑砍式 swingOffset，避免它和乒乓球挥拍动作打架（1.21.4 由 swingArm 内部调用 applySwingOffset）。 */
 	@Redirect(
-			method = "renderFirstPersonItem",
+			method = "swingArm",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/item/HeldItemRenderer;applySwingOffset(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/util/Arm;F)V")
 	)
 	private void pingpong$suppressVanillaSwing(HeldItemRenderer instance, MatrixStack matrices,
