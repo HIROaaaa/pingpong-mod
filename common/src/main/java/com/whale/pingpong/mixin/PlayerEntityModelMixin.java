@@ -34,26 +34,15 @@ public class PlayerEntityModelMixin {
 		PingPongModelPose.updateAndStep(st, player, mc.getRenderTickCounter().getTickDelta(false));
 		PlayerEntityModel model = (PlayerEntityModel) (Object) this;
 		if (st.isRest()) {
-			if (PingPongModelPose.clearModelBendsIfNeeded(st,
-					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg)) {
-				model.rightSleeve.copyTransform(model.rightArm);
-				model.leftSleeve.copyTransform(model.leftArm);
-				model.jacket.copyTransform(model.body);
-				model.rightPants.copyTransform(model.rightLeg);
-				model.leftPants.copyTransform(model.leftLeg);
-			}
+			PingPongModelPose.clearModelBendsIfNeeded(st,
+					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg);
 			return;
 		}
 
 		boolean leftMain = player.getMainArm() == Arm.LEFT;
+		// MC 1.21.4 中 rightSleeve/leftSleeve/jacket/pants/hat 已作为对应主骨骼的子节点，无需再 copyTransform 或额外累加 hat
 		PingPongModelPose.applyToModel(st,
-				model.rightArm, model.leftArm, model.body, model.head, model.hat,
+				model.rightArm, model.leftArm, model.body, model.head, null,
 				model.rightLeg, model.leftLeg, leftMain);
-
-		model.rightSleeve.copyTransform(model.rightArm);
-		model.leftSleeve.copyTransform(model.leftArm);
-		model.jacket.copyTransform(model.body);
-		model.rightPants.copyTransform(model.rightLeg);
-		model.leftPants.copyTransform(model.leftLeg);
 	}
 }
