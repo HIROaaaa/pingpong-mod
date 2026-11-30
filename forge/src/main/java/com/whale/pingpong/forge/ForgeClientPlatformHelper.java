@@ -47,6 +47,7 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** Forge 1.20.1 客户端平台服务实现。 */
 public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
@@ -54,7 +55,7 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	private static final ModelIdentifier PADDLE_MODEL = new ModelIdentifier("pingpong", "pingpong_paddle", "inventory");
 	private static final ModelIdentifier MAID_PADDLE_MODEL = new ModelIdentifier("pingpong", "maid_pingpong_paddle", "inventory");
 
-	private static final List<Block> CUTOUT_BLOCKS = new ArrayList<Block>();
+	private static final List<Supplier<Block>> CUTOUT_BLOCKS = new ArrayList<Supplier<Block>>();
 	private static final List<KeyBinding> KEY_BINDINGS = new ArrayList<KeyBinding>();
 	private static final List<Consumer<EntityRenderersEvent.RegisterRenderers>> RENDERER_CALLBACKS =
 			new ArrayList<Consumer<EntityRenderersEvent.RegisterRenderers>>();
@@ -83,7 +84,7 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	private static void onClientSetup(FMLClientSetupEvent event) {
 		event.enqueueWork(() -> {
 			for (int i = 0; i < CUTOUT_BLOCKS.size(); i++) {
-				RenderLayers.setRenderLayer(CUTOUT_BLOCKS.get(i), RenderLayer.getCutout());
+				RenderLayers.setRenderLayer(CUTOUT_BLOCKS.get(i).get(), RenderLayer.getCutout());
 			}
 			for (int i = 0; i < CLIENT_SETUP_CALLBACKS.size(); i++) {
 				CLIENT_SETUP_CALLBACKS.get(i).run();
@@ -141,6 +142,11 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 
 	@Override
 	public void registerBlockCutout(Block block) {
+		CUTOUT_BLOCKS.add(() -> block);
+	}
+
+	@Override
+	public void registerBlockCutout(Supplier<Block> block) {
 		CUTOUT_BLOCKS.add(block);
 	}
 
@@ -155,9 +161,20 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	}
 
 	@Override
+	public <T extends Entity> void registerEntityRenderer(Supplier<EntityType<T>> type, EntityRendererFactory<T> factory) {
+		RENDERER_CALLBACKS.add(event -> event.registerEntityRenderer(type.get(), factory));
+	}
+
+	@Override
 	public <T extends BlockEntity> void registerBlockEntityRenderer(BlockEntityType<T> type,
 																	BlockEntityRendererFactory<T> factory) {
 		RENDERER_CALLBACKS.add(event -> event.registerBlockEntityRenderer(type, factory));
+	}
+
+	@Override
+	public <T extends BlockEntity> void registerBlockEntityRenderer(Supplier<BlockEntityType<T>> type,
+																	BlockEntityRendererFactory<T> factory) {
+		RENDERER_CALLBACKS.add(event -> event.registerBlockEntityRenderer(type.get(), factory));
 	}
 
 	@Override
@@ -166,9 +183,20 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	}
 
 	@Override
+	public void registerItemColor(ItemColorProvider provider, Supplier<Item> item) {
+		ITEM_COLOR_CALLBACKS.add(event -> event.register(provider, item.get()));
+	}
+
+	@Override
 	public <M extends ScreenHandler, U extends Screen & ScreenHandlerProvider<M>> void registerHandledScreen(
 			ScreenHandlerType<M> type, ScreenFactory<M, U> factory) {
 		CLIENT_SETUP_CALLBACKS.add(() -> HandledScreens.register(type, factory::create));
+	}
+
+	@Override
+	public <M extends ScreenHandler, U extends Screen & ScreenHandlerProvider<M>> void registerHandledScreen(
+			Supplier<ScreenHandlerType<M>> type, ScreenFactory<M, U> factory) {
+		CLIENT_SETUP_CALLBACKS.add(() -> HandledScreens.register(type.get(), factory::create));
 	}
 
 	@Override

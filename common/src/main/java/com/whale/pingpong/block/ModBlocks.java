@@ -13,38 +13,31 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
 import net.minecraft.sound.BlockSoundGroup;
 
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
 /** 方块注册表。 */
 public final class ModBlocks {
 
 	/** 乒乓球台：3×5 格多方块整桌结构。 */
-	public static final Block PINGPONG_TABLE = new PingPongTableBlock(
-			AbstractBlock.Settings.create()
-					.strength(1.0F)
-					.sounds(BlockSoundGroup.WOOD)
-					.nonOpaque());
+	public static Block PINGPONG_TABLE;
 
-	public static final Item PINGPONG_TABLE_ITEM = new BlockItem(PINGPONG_TABLE, new Item.Settings());
+	public static Item PINGPONG_TABLE_ITEM;
 
 	/** 乒乓球记分牌：支持双方准备开启 11 分制比赛。 */
-	public static final Block SCOREBOARD = new ScoreboardBlock(
-			AbstractBlock.Settings.create()
-					.strength(1.0F)
-					.sounds(BlockSoundGroup.WOOD)
-					.nonOpaque());
+	public static Block SCOREBOARD;
 
-	public static final Item SCOREBOARD_ITEM = new BlockItem(SCOREBOARD, new Item.Settings());
+	public static Item SCOREBOARD_ITEM;
 
 	/** 自发光赛事级 PVC 运动地胶方块（亮度 15，兼顾原版与光影下赛场地面均光照明）。 */
-	public static final Block BLUE_COURT_FLOOR = createCourtFloor(MapColor.BLUE);
-	public static final Block CYAN_COURT_FLOOR = createCourtFloor(MapColor.CYAN);
-	public static final Block WHITE_COURT_FLOOR = createCourtFloor(MapColor.WHITE);
-	public static final Block RED_COURT_FLOOR = createCourtFloor(MapColor.RED);
-	public static final Block GREEN_COURT_FLOOR = createCourtFloor(MapColor.GREEN);
-	public static final Block ORANGE_COURT_FLOOR = createCourtFloor(MapColor.ORANGE);
+	public static Block BLUE_COURT_FLOOR;
+	public static Block CYAN_COURT_FLOOR;
+	public static Block WHITE_COURT_FLOOR;
+	public static Block RED_COURT_FLOOR;
+	public static Block GREEN_COURT_FLOOR;
+	public static Block ORANGE_COURT_FLOOR;
 
-	public static final BlockEntityType<ScoreboardBlockEntity> SCOREBOARD_BLOCK_ENTITY =
-			Registrar.blockEntityType("scoreboard",
-					PingPongServices.PLATFORM.createBlockEntityType(ScoreboardBlockEntity::new, SCOREBOARD));
+	public static BlockEntityType<ScoreboardBlockEntity> SCOREBOARD_BLOCK_ENTITY;
 
 	private ModBlocks() {
 	}
@@ -57,24 +50,42 @@ public final class ModBlocks {
 				.luminance(state -> 15));
 	}
 
-	private static void registerBlockAndItem(String name, Block block) {
-		Registrar.block(name, block);
-		Registrar.item(name, new BlockItem(block, new Item.Settings()));
+	private static void registerBlockAndItem(String name, Supplier<Block> blockFactory,
+											 Consumer<Block> setter, Supplier<Block> blockGetter) {
+		Registrar.block(name, blockFactory, setter);
+		Registrar.item(name, () -> new BlockItem(blockGetter.get(), new Item.Settings()), item -> { });
 	}
 
 	public static void register() {
-		// 注册走 Registrar（M5 版本适配层）
-		Registrar.block("pingpong_table", PINGPONG_TABLE);
-		Registrar.item("pingpong_table", PINGPONG_TABLE_ITEM);
-		Registrar.block("scoreboard", SCOREBOARD);
-		Registrar.item("scoreboard", SCOREBOARD_ITEM);
-		registerBlockAndItem("blue_court_floor", BLUE_COURT_FLOOR);
-		registerBlockAndItem("cyan_court_floor", CYAN_COURT_FLOOR);
-		registerBlockAndItem("white_court_floor", WHITE_COURT_FLOOR);
-		registerBlockAndItem("red_court_floor", RED_COURT_FLOOR);
-		registerBlockAndItem("green_court_floor", GREEN_COURT_FLOOR);
-		registerBlockAndItem("orange_court_floor", ORANGE_COURT_FLOOR);
-		// 触发 ScreenHandlerType 静态注册
-		ScoreboardScreenHandler.TYPE.getClass();
+		Registrar.block("pingpong_table", () -> new PingPongTableBlock(
+				AbstractBlock.Settings.create()
+						.strength(1.0F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> PINGPONG_TABLE = v);
+		Registrar.item("pingpong_table", () -> new BlockItem(PINGPONG_TABLE, new Item.Settings()),
+				v -> PINGPONG_TABLE_ITEM = v);
+		Registrar.block("scoreboard", () -> new ScoreboardBlock(
+				AbstractBlock.Settings.create()
+						.strength(1.0F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> SCOREBOARD = v);
+		Registrar.item("scoreboard", () -> new BlockItem(SCOREBOARD, new Item.Settings()),
+				v -> SCOREBOARD_ITEM = v);
+		registerBlockAndItem("blue_court_floor", () -> createCourtFloor(MapColor.BLUE),
+				v -> BLUE_COURT_FLOOR = v, () -> BLUE_COURT_FLOOR);
+		registerBlockAndItem("cyan_court_floor", () -> createCourtFloor(MapColor.CYAN),
+				v -> CYAN_COURT_FLOOR = v, () -> CYAN_COURT_FLOOR);
+		registerBlockAndItem("white_court_floor", () -> createCourtFloor(MapColor.WHITE),
+				v -> WHITE_COURT_FLOOR = v, () -> WHITE_COURT_FLOOR);
+		registerBlockAndItem("red_court_floor", () -> createCourtFloor(MapColor.RED),
+				v -> RED_COURT_FLOOR = v, () -> RED_COURT_FLOOR);
+		registerBlockAndItem("green_court_floor", () -> createCourtFloor(MapColor.GREEN),
+				v -> GREEN_COURT_FLOOR = v, () -> GREEN_COURT_FLOOR);
+		registerBlockAndItem("orange_court_floor", () -> createCourtFloor(MapColor.ORANGE),
+				v -> ORANGE_COURT_FLOOR = v, () -> ORANGE_COURT_FLOOR);
+		Registrar.blockEntityType("scoreboard",
+				() -> PingPongServices.PLATFORM.createBlockEntityType(ScoreboardBlockEntity::new, SCOREBOARD),
+				v -> SCOREBOARD_BLOCK_ENTITY = v);
+		ScoreboardScreenHandler.register();
 	}
 }

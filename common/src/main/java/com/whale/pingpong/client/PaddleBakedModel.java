@@ -258,11 +258,11 @@ public final class PaddleBakedModel implements BakedModel {
 			packedNormal = nbx | (nby << 8) | (nbz << 16);
 		}
 
-		// 轻微内缩 UV 采样中心避免跨象限邻近像素渗色
-		float u0 = sprite.getFrameU(uv[0] + 0.1F);
-		float v0 = sprite.getFrameV(uv[1] + 0.1F);
-		float u1 = sprite.getFrameU(uv[2] - 0.1F);
-		float v1 = sprite.getFrameV(uv[3] - 0.1F);
+		// 轻微内缩 UV 采样中心避免跨象限邻近像素渗色（1.20.2+ getFrameU/V 接收 0~1 归一化坐标）
+		float u0 = sprite.getFrameU((uv[0] + 0.1F) / 16.0F);
+		float v0 = sprite.getFrameV((uv[1] + 0.1F) / 16.0F);
+		float u1 = sprite.getFrameU((uv[2] - 0.1F) / 16.0F);
+		float v1 = sprite.getFrameV((uv[3] - 0.1F) / 16.0F);
 
 		int[] data = new int[32];
 		packVertex(data, 0, vx0, vy0, vz0, u0, v0, packedNormal);
