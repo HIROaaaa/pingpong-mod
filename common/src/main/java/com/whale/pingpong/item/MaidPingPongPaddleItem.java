@@ -23,4 +23,13 @@ public class MaidPingPongPaddleItem extends Item {
 		tooltip.add(Text.translatable("item.pingpong.maid_pingpong_paddle.tip1").formatted(Formatting.LIGHT_PURPLE));
 		tooltip.add(Text.translatable("item.pingpong.maid_pingpong_paddle.tip2").formatted(Formatting.GRAY));
 	}
+
+	public static boolean isAnyMaidPaddle(ItemStack stack) {
+		return stack != null && !stack.isEmpty()
+				&& (stack.isOf(ModItems.MAID_PINGPONG_PADDLE) || stack.isOf(ModItems.GIANT_MAID_PINGPONG_PADDLE));
+	}
+
+	public static boolean isGiantMaidPaddle(ItemStack stack) {
+		return stack != null && !stack.isEmpty() && stack.isOf(ModItems.GIANT_MAID_PINGPONG_PADDLE);
+	}
 }

@@ -6,6 +6,7 @@ import com.github.tartaricacid.touhoulittlemaid.util.SoundUtil;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
 import com.whale.pingpong.PingPongMod;
+import com.whale.pingpong.item.MaidPingPongPaddleItem;
 import com.whale.pingpong.item.ModItems;
 import net.minecraft.entity.ai.brain.task.Task;
 import net.minecraft.entity.player.PlayerEntity;
@@ -45,7 +46,7 @@ public class MaidPingPongTask implements IMaidTask {
 	@Override
 	public List<Pair<String, Predicate<EntityMaid>>> getConditionDescription(EntityMaid maid) {
 		return Lists.newArrayList(
-				Pair.of("hold_maid_paddle", MaidPingPongCompat::isHoldingMaidPaddle)
+				Pair.of("hold_maid_paddle", m -> m != null && MaidPingPongPaddleItem.isAnyMaidPaddle(m.getMainHandStack()))
 		);
 	}
 

@@ -132,5 +132,7 @@ public interface PlatformHelper {
 
 	void registerEndServerTick(Consumer<MinecraftServer> handler);
 
+	void registerServerCommand(Consumer<com.mojang.brigadier.CommandDispatcher<net.minecraft.server.command.ServerCommandSource>> registrar);
+
 	void initOptionalMaidCommon();
 }

@@ -68,6 +68,61 @@ public final class PingPongPhysics {
 	@Deprecated
 	public static final double SPIN_BOUNCE_RETAIN = 0.85;
 
+	/** 按场地尺度自动切换的物理参数集（标准 3×5 台 vs 19×31 巨型台）。 */
+	public static final class PhysicsScale {
+		public static final PhysicsScale STANDARD = new PhysicsScale(
+				BALL_RADIUS, GRAVITY, DRAG_LINEAR, DRAG_QUADRATIC, MAGNUS_COEFFICIENT, SPIN_DECAY);
+		public static final PhysicsScale GIANT = new PhysicsScale(
+				0.36, 0.018, 0.004, 0.003, 0.0045, 0.992);
+
+		private final double ballRadius;
+		private final double inertia;
+		private final double gravity;
+		private final double dragLinear;
+		private final double dragQuadratic;
+		private final double magnusCoefficient;
+		private final double spinDecay;
+
+		public PhysicsScale(double ballRadius, double gravity, double dragLinear, double dragQuadratic,
+							double magnusCoefficient, double spinDecay) {
+			this.ballRadius = ballRadius;
+			this.inertia = (2.0 / 3.0) * MASS * ballRadius * ballRadius;
+			this.gravity = gravity;
+			this.dragLinear = dragLinear;
+			this.dragQuadratic = dragQuadratic;
+			this.magnusCoefficient = magnusCoefficient;
+			this.spinDecay = spinDecay;
+		}
+
+		public double ballRadius() {
+			return this.ballRadius;
+		}
+
+		public double inertia() {
+			return this.inertia;
+		}
+
+		public double gravity() {
+			return this.gravity;
+		}
+
+		public double dragLinear() {
+			return this.dragLinear;
+		}
+
+		public double dragQuadratic() {
+			return this.dragQuadratic;
+		}
+
+		public double magnusCoefficient() {
+			return this.magnusCoefficient;
+		}
+
+		public double spinDecay() {
+			return this.spinDecay;
+		}
+	}
+
 	private PingPongPhysics() {
 	}
 
@@ -135,20 +190,35 @@ public final class PingPongPhysics {
 	 * 侧旋球（自旋轴朝行进方向倾斜）→ 横向加速 → 香蕉球。
 	 */
 	public static Vec3d magnusAcceleration(Vec3d velocity, Vec3d spin) {
-		return spin.crossProduct(velocity).multiply(MAGNUS_COEFFICIENT);
+		return magnusAcceleration(velocity, spin, PhysicsScale.STANDARD);
+	}
+
+	public static Vec3d magnusAcceleration(Vec3d velocity, Vec3d spin, PhysicsScale scale) {
+		PhysicsScale s = scale != null ? scale : PhysicsScale.STANDARD;
+		return spin.crossProduct(velocity).multiply(s.magnusCoefficient());
 	}
 
 	/** 空气阻力：线性 + 二次项，二次项让高速球掉得更快（更接近真实乒乓）。 */
 	public static Vec3d applyAirDrag(Vec3d velocity) {
+		return applyAirDrag(velocity, PhysicsScale.STANDARD);
+	}
+
+	public static Vec3d applyAirDrag(Vec3d velocity, PhysicsScale scale) {
+		PhysicsScale s = scale != null ? scale : PhysicsScale.STANDARD;
 		double speed = velocity.length();
-		double factor = 1.0 - (DRAG_LINEAR + DRAG_QUADRATIC * speed);
+		double factor = 1.0 - (s.dragLinear() + s.dragQuadratic() * speed);
 		// 下限保护：即使数值极端也不允许反向
 		return velocity.multiply(MathHelper.clamp(factor, 0.75, 1.0));
 	}
 
 	/** 自旋衰减 + 夹紧。 */
 	public static Vec3d decaySpin(Vec3d spin) {
-		return clampSpin(spin.multiply(SPIN_DECAY));
+		return decaySpin(spin, PhysicsScale.STANDARD);
+	}
+
+	public static Vec3d decaySpin(Vec3d spin, PhysicsScale scale) {
+		PhysicsScale s = scale != null ? scale : PhysicsScale.STANDARD;
+		return clampSpin(spin.multiply(s.spinDecay()));
 	}
 
 	/** 把自旋长度限制在 MAX_SPIN 内（方向不变）。 */
@@ -195,6 +265,13 @@ public final class PingPongPhysics {
 	 * @param surface 碰撞面材质，决定 e 与 μ。球台 e=0.90 弹得高，草地 e=0.75 一般，球网 e=0.22 吃球。
 	 */
 	public static BounceResult bounce(Vec3d velocity, Vec3d spin, Vec3d surfaceNormal, Surface surface) {
+		return bounce(velocity, spin, surfaceNormal, surface, PhysicsScale.STANDARD);
+	}
+
+	public static BounceResult bounce(Vec3d velocity, Vec3d spin, Vec3d surfaceNormal, Surface surface, PhysicsScale scale) {
+		PhysicsScale sc = scale != null ? scale : PhysicsScale.STANDARD;
+		double r = sc.ballRadius();
+		double inertia = sc.inertia();
 		Vec3d n = surfaceNormal.normalize();
 		double normalSpeed = velocity.dotProduct(n);
 		if (normalSpeed > 0.0) {
@@ -207,7 +284,7 @@ public final class PingPongPhysics {
 		Vec3d newVelocity = velocity.add(n.multiply(normalImpulse / MASS));
 
 		// --- 2. 接触点速度（球心速度 + 自旋带来的线速度） ---
-		Vec3d contactOffset = n.multiply(-BALL_RADIUS);              // r：球心 → 接触点
+		Vec3d contactOffset = n.multiply(-r);              // r：球心 → 接触点
 		Vec3d contactVelocity = velocity.add(spin.crossProduct(contactOffset));
 		Vec3d contactTangent = contactVelocity.subtract(n.multiply(contactVelocity.dotProduct(n)));
 		double slipSpeed = contactTangent.length();
@@ -217,13 +294,13 @@ public final class PingPongPhysics {
 			// --- 3. 切向摩擦冲量 ---
 			Vec3d tangentDir = contactTangent.multiply(-1.0 / slipSpeed); // 摩擦方向：反向于滑动
 			// 恰好让接触点停止滑动所需冲量：|u_t| / (1/m + r²/I)
-			double stoppingImpulse = slipSpeed / (1.0 / MASS + (BALL_RADIUS * BALL_RADIUS) / INERTIA);
+			double stoppingImpulse = slipSpeed / (1.0 / MASS + (r * r) / inertia);
 			double tangentImpulse = Math.min(surface.friction() * Math.abs(normalImpulse), stoppingImpulse);
 			Vec3d impulse = tangentDir.multiply(tangentImpulse);
 
 			// --- 4. 冲量作用于线速度与角速度 ---
 			newVelocity = newVelocity.add(impulse.multiply(1.0 / MASS));
-			newSpin = spin.add(contactOffset.crossProduct(impulse).multiply(1.0 / INERTIA));
+			newSpin = spin.add(contactOffset.crossProduct(impulse).multiply(1.0 / inertia));
 		}
 
 		newSpin = clampSpin(newSpin.multiply(surface.spinRetain()));

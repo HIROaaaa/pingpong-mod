@@ -54,6 +54,7 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 
 	private static final ModelIdentifier PADDLE_MODEL = ModelIdentifier.ofInventoryVariant(PingPongMod.id("pingpong_paddle"));
 	private static final ModelIdentifier MAID_PADDLE_MODEL = ModelIdentifier.ofInventoryVariant(PingPongMod.id("maid_pingpong_paddle"));
+	private static final ModelIdentifier GIANT_MAID_PADDLE_MODEL = ModelIdentifier.ofInventoryVariant(PingPongMod.id("giant_maid_pingpong_paddle"));
 
 	private static final List<Supplier<Block>> CUTOUT_BLOCKS = new ArrayList<>();
 	private static final List<KeyBinding> KEY_BINDINGS = new ArrayList<>();
@@ -135,6 +136,12 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		if (maidPaddle != null) {
 			models.put(MAID_PADDLE_MODEL, new PaddleBakedModel(maidPaddle, false));
 			PingPongMod.LOGGER.info("[pingpong] NeoForge 女仆球拍模型已替换为 3D 烘焙模型（maid_pingpong_paddle）");
+		}
+		BakedModel giantMaidPaddle = models.get(GIANT_MAID_PADDLE_MODEL);
+		if (giantMaidPaddle != null) {
+			models.put(GIANT_MAID_PADDLE_MODEL, new PaddleBakedModel(
+					giantMaidPaddle, false, com.whale.pingpong.item.GiantMaidPingPongPaddleItem.MODEL_SCALE));
+			PingPongMod.LOGGER.info("[pingpong] NeoForge 大型女仆球拍模型已替换为 2.8x 3D 烘焙模型（giant_maid_pingpong_paddle）");
 		}
 	}
 

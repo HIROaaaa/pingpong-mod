@@ -48,19 +48,30 @@ public final class PaddleBakedModel implements BakedModel {
 	private static final float[] UV_WOOD = {0.0F, 8.0F, 8.0F, 16.0F};
 	private static final float[] UV_WOOD_SIDE = {8.0F, 8.0F, 16.0F, 16.0F};
 
+	/** FL 喇叭柄主握区缩放锚点（模型像素），确保放大后手掌依然严丝合缝握在手柄上且拍面朝外上延展不插地 */
+	private static final float SCALE_ANCHOR_X = 8.0F;
+	private static final float SCALE_ANCHOR_Y = 2.8F;
+	private static final float SCALE_ANCHOR_Z = 8.0F;
+
 	private final BakedModel original;
 	private final Sprite sprite;
 	private final boolean tintableRubber;
+	private final float modelScale;
 	private volatile List<BakedQuad> cachedQuads;
 
 	public PaddleBakedModel(BakedModel original) {
-		this(original, true);
+		this(original, true, 1.0F);
 	}
 
 	public PaddleBakedModel(BakedModel original, boolean tintableRubber) {
+		this(original, tintableRubber, 1.0F);
+	}
+
+	public PaddleBakedModel(BakedModel original, boolean tintableRubber, float modelScale) {
 		this.original = original;
 		this.sprite = original.getParticleSprite();
 		this.tintableRubber = tintableRubber;
+		this.modelScale = modelScale > 0.01F ? modelScale : 1.0F;
 	}
 
 	@Override
@@ -223,6 +234,21 @@ public final class PaddleBakedModel implements BakedModel {
 						  float x2, float y2, float z2,
 						  float x3, float y3, float z3,
 						  int tintIndex) {
+		float s = this.modelScale;
+		if (Math.abs(s - 1.0F) > 1.0e-4F) {
+			x0 = SCALE_ANCHOR_X + (x0 - SCALE_ANCHOR_X) * s;
+			y0 = SCALE_ANCHOR_Y + (y0 - SCALE_ANCHOR_Y) * s;
+			z0 = SCALE_ANCHOR_Z + (z0 - SCALE_ANCHOR_Z) * s;
+			x1 = SCALE_ANCHOR_X + (x1 - SCALE_ANCHOR_X) * s;
+			y1 = SCALE_ANCHOR_Y + (y1 - SCALE_ANCHOR_Y) * s;
+			z1 = SCALE_ANCHOR_Z + (z1 - SCALE_ANCHOR_Z) * s;
+			x2 = SCALE_ANCHOR_X + (x2 - SCALE_ANCHOR_X) * s;
+			y2 = SCALE_ANCHOR_Y + (y2 - SCALE_ANCHOR_Y) * s;
+			z2 = SCALE_ANCHOR_Z + (z2 - SCALE_ANCHOR_Z) * s;
+			x3 = SCALE_ANCHOR_X + (x3 - SCALE_ANCHOR_X) * s;
+			y3 = SCALE_ANCHOR_Y + (y3 - SCALE_ANCHOR_Y) * s;
+			z3 = SCALE_ANCHOR_Z + (z3 - SCALE_ANCHOR_Z) * s;
+		}
 		float vx0 = x0 * PX;
 		float vy0 = y0 * PX;
 		float vz0 = z0 * PX;

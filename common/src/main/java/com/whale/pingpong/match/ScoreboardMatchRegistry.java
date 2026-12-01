@@ -19,6 +19,7 @@ import java.util.function.Predicate;
 public final class ScoreboardMatchRegistry {
 
 	private static final double MAX_BIND_DISTANCE_SQ = 12.0 * 12.0;
+	private static final double GIANT_BIND_DISTANCE_SQ = 44.0 * 44.0;
 
 	private static final Set<ScoreboardBlockEntity> SERVER_BOARDS = ConcurrentHashMap.newKeySet();
 	private static final Set<ScoreboardBlockEntity> CLIENT_BOARDS = ConcurrentHashMap.newKeySet();
@@ -98,6 +99,8 @@ public final class ScoreboardMatchRegistry {
 			return null;
 		}
 		Set<ScoreboardBlockEntity> set = world.isClient ? CLIENT_BOARDS : SERVER_BOARDS;
+		boolean giantArea = TableGeometry.findGiantTableNear(world, pos, 32.0) != null;
+		double maxDistSq = giantArea ? GIANT_BIND_DISTANCE_SQ : MAX_BIND_DISTANCE_SQ;
 		ScoreboardBlockEntity bestPlaying = null;
 		double bestPlayingDist = Double.MAX_VALUE;
 		ScoreboardBlockEntity bestAny = null;
@@ -108,7 +111,7 @@ public final class ScoreboardMatchRegistry {
 				continue;
 			}
 			double dSq = Vec3d.ofCenter(board.getPos()).squaredDistanceTo(pos);
-			if (dSq > MAX_BIND_DISTANCE_SQ) {
+			if (dSq > maxDistSq) {
 				continue;
 			}
 			if (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
@@ -259,6 +262,17 @@ public final class ScoreboardMatchRegistry {
 		if (board == null || !board.isParticipant(player.getUuid())) {
 			return true;
 		}
+		if (board.isNoRulesMode()) {
+			int mySide = board.assignedSideSign(player.getUuid());
+			if (mySide != 0 && mySide != board.sideSignOfServer()) {
+				player.sendMessage(
+						net.minecraft.text.Text.translatable("message.pingpong.scoreboard.not_your_serve",
+								board.getCurrentServerName()).formatted(net.minecraft.util.Formatting.RED),
+						true);
+				return false;
+			}
+			return true;
+		}
 		UUID expected = board.getCurrentServerUuid();
 		if (expected != null && !expected.equals(player.getUuid())) {
 			player.sendMessage(
@@ -300,15 +314,10 @@ public final class ScoreboardMatchRegistry {
 		BlockPos tablePos = TableGeometry.findTable(world, ballPos);
 		Vec3d ref = tablePos != null ? TableGeometry.centerOf(world, tablePos) : ballPos;
 		ScoreboardBlockEntity board = findActiveMatchNear(world, ref);
-		if (board == null || board.getCurrentServerUuid() == null) {
+		if (board == null) {
 			return null;
 		}
-		net.minecraft.entity.Entity entity = ((net.minecraft.server.world.ServerWorld) world)
-				.getEntity(board.getCurrentServerUuid());
-		if (entity instanceof net.minecraft.entity.LivingEntity && entity.isAlive()) {
-			return (net.minecraft.entity.LivingEntity) entity;
-		}
-		return null;
+		return board.resolveCurrentServerEntity((net.minecraft.server.world.ServerWorld) world);
 	}
 
 	/**
@@ -331,15 +340,10 @@ public final class ScoreboardMatchRegistry {
 			return null;
 		}
 		ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
-		if (board.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING || board.getCurrentServerUuid() == null) {
+		if (board.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
 			return null;
 		}
-		net.minecraft.entity.Entity entity = ((net.minecraft.server.world.ServerWorld) ball.getWorld())
-				.getEntity(board.getCurrentServerUuid());
-		if (entity instanceof net.minecraft.entity.LivingEntity && entity.isAlive()) {
-			return (net.minecraft.entity.LivingEntity) entity;
-		}
-		return null;
+		return board.resolveCurrentServerEntity((net.minecraft.server.world.ServerWorld) ball.getWorld());
 	}
 
 	/** 自由双打（未开记分牌时）记录回合结束并按每 2 分轮换发球顺位（0..3：负1→正1→负2→正2）。 */
@@ -361,7 +365,7 @@ public final class ScoreboardMatchRegistry {
 			net.minecraft.util.math.Box nearBox = net.minecraft.util.math.Box.of(Vec3d.ofCenter(origin), 16.0, 8.0, 16.0);
 			int paddleHolders = world.getEntitiesByClass(net.minecraft.entity.LivingEntity.class, nearBox,
 					e -> e.isAlive() && (e.getMainHandStack().getItem() instanceof com.whale.pingpong.item.PingPongPaddleItem
-							|| e.getMainHandStack().isOf(com.whale.pingpong.item.ModItems.MAID_PINGPONG_PADDLE))).size();
+							|| com.whale.pingpong.item.MaidPingPongPaddleItem.isAnyMaidPaddle(e.getMainHandStack()))).size();
 			if (paddleHolders >= 3 && (st.points & 1) == 0) {
 				int turn = (st.points / 2) & 3;
 				String sideKey = (turn == 0 || turn == 2) ? "gui.pingpong.scoreboard.team_red" : "gui.pingpong.scoreboard.team_blue";
@@ -452,7 +456,10 @@ public final class ScoreboardMatchRegistry {
 			return;
 		}
 		net.minecraft.server.world.ServerWorld serverWorld = (net.minecraft.server.world.ServerWorld) world;
-		net.minecraft.util.math.Box box = net.minecraft.util.math.Box.of(center, 24.0, 10.0, 24.0);
+		TableGeometry.TableSpec giant = TableGeometry.findGiantTableNear(world, center, 28.0);
+		net.minecraft.util.math.Box box = giant != null
+				? net.minecraft.util.math.Box.of(giant.center, 72.0, 14.0, 72.0)
+				: net.minecraft.util.math.Box.of(center, 24.0, 10.0, 24.0);
 		for (net.minecraft.server.network.ServerPlayerEntity player : serverWorld.getEntitiesByClass(
 				net.minecraft.server.network.ServerPlayerEntity.class, box, p -> !p.isSpectator())) {
 			clearParticipantSmash(serverWorld, player.getUuid());

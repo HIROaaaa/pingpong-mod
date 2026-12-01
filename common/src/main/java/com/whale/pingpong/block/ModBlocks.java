@@ -24,6 +24,12 @@ public final class ModBlocks {
 
 	public static Item PINGPONG_TABLE_ITEM;
 
+	/** 巨型乒乓球台：19×31 格多方块结构与中心锚点、0.90 格球网。 */
+	public static Block GIANT_PINGPONG_TABLE;
+	public static Item GIANT_PINGPONG_TABLE_ITEM;
+	public static Block GIANT_PINGPONG_CORE;
+	public static Block GIANT_PINGPONG_NET;
+
 	/** 乒乓球记分牌：支持双方准备开启 11 分制比赛。 */
 	public static Block SCOREBOARD;
 
@@ -38,6 +44,7 @@ public final class ModBlocks {
 	public static Block ORANGE_COURT_FLOOR;
 
 	public static BlockEntityType<ScoreboardBlockEntity> SCOREBOARD_BLOCK_ENTITY;
+	public static BlockEntityType<GiantTableBlockEntity> GIANT_TABLE_BLOCK_ENTITY;
 
 	private ModBlocks() {
 	}
@@ -64,6 +71,23 @@ public final class ModBlocks {
 						.nonOpaque()), v -> PINGPONG_TABLE = v);
 		Registrar.item("pingpong_table", () -> new BlockItem(PINGPONG_TABLE, new Item.Settings()),
 				v -> PINGPONG_TABLE_ITEM = v);
+		Registrar.block("giant_pingpong_table", () -> new GiantPingPongTableBlock(
+				AbstractBlock.Settings.create()
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> GIANT_PINGPONG_TABLE = v);
+		Registrar.item("giant_pingpong_table", () -> new BlockItem(GIANT_PINGPONG_TABLE, new Item.Settings()),
+				v -> GIANT_PINGPONG_TABLE_ITEM = v);
+		Registrar.block("giant_pingpong_core", () -> new GiantPingPongCoreBlock(
+				AbstractBlock.Settings.create()
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> GIANT_PINGPONG_CORE = v);
+		Registrar.block("giant_pingpong_net", () -> new GiantPingPongNetBlock(
+				AbstractBlock.Settings.create()
+						.strength(0.5F)
+						.sounds(BlockSoundGroup.WOOL)
+						.nonOpaque()), v -> GIANT_PINGPONG_NET = v);
 		Registrar.block("scoreboard", () -> new ScoreboardBlock(
 				AbstractBlock.Settings.create()
 						.strength(1.0F)
@@ -86,6 +110,9 @@ public final class ModBlocks {
 		Registrar.blockEntityType("scoreboard",
 				() -> PingPongServices.PLATFORM.createBlockEntityType(ScoreboardBlockEntity::new, SCOREBOARD),
 				v -> SCOREBOARD_BLOCK_ENTITY = v);
+		Registrar.blockEntityType("giant_pingpong_table",
+				() -> PingPongServices.PLATFORM.createBlockEntityType(GiantTableBlockEntity::new, GIANT_PINGPONG_CORE),
+				v -> GIANT_TABLE_BLOCK_ENTITY = v);
 		ScoreboardScreenHandler.register();
 	}
 }

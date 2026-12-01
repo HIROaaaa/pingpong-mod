@@ -58,6 +58,7 @@ public final class PingPongMod {
 						ModItems.PINGPONG_PADDLE,
 						net.minecraft.block.cauldron.CauldronBehavior.CLEAN_DYEABLE_ITEM));
 		registerServerEvents();
+		com.whale.pingpong.server.PingPongArenaCommands.register();
 		if (PingPongServices.PLATFORM.isModLoaded("touhou_little_maid")) {
 			PingPongServices.PLATFORM.initOptionalMaidCommon();
 		}

@@ -37,8 +37,13 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 					   VertexConsumerProvider vertexConsumers, int light) {
 		matrices.push();
 
-		// 实体坐标原点在 0.20×0.20 碰撞箱底部，球心抬高 0.10 格对齐物理包络
-		matrices.translate(0.0, 0.10, 0.0);
+		float scale = entity.getBallScale();
+		float radius = VISUAL_RADIUS * scale;
+		this.shadowRadius = 0.09F * scale;
+		int renderLight = entity.isHighlightGlow() ? 0x00F000F0 : light;
+
+		// 实体坐标原点在碰撞箱底部，球心按当前缩放抬高对齐物理包络
+		matrices.translate(0.0, 0.10 * scale, 0.0);
 
 		Vec3d spin = entity.getSpin();
 		float spinPhase = entity.age + tickDelta;
@@ -81,10 +86,10 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 				float ny01 = cos0;
 				float nz01 = sin0 * (float) Math.sin(phi1);
 
-				emitSphereVertex(vc, entry, nx00, ny00, nz00, u0, v0, light);
-				emitSphereVertex(vc, entry, nx10, ny10, nz10, u0, v1, light);
-				emitSphereVertex(vc, entry, nx11, ny11, nz11, u1, v1, light);
-				emitSphereVertex(vc, entry, nx01, ny01, nz01, u1, v0, light);
+				emitSphereVertex(vc, entry, radius, nx00, ny00, nz00, u0, v0, renderLight);
+				emitSphereVertex(vc, entry, radius, nx10, ny10, nz10, u0, v1, renderLight);
+				emitSphereVertex(vc, entry, radius, nx11, ny11, nz11, u1, v1, renderLight);
+				emitSphereVertex(vc, entry, radius, nx01, ny01, nz01, u1, v0, renderLight);
 			}
 		}
 
@@ -92,9 +97,9 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 		super.render(entity, yaw, tickDelta, matrices, vertexConsumers, light);
 	}
 
-	private static void emitSphereVertex(VertexConsumer vc, MatrixStack.Entry entry,
+	private static void emitSphereVertex(VertexConsumer vc, MatrixStack.Entry entry, float radius,
 										 float nx, float ny, float nz, float u, float v, int light) {
-		vc.vertex(entry, nx * VISUAL_RADIUS, ny * VISUAL_RADIUS, nz * VISUAL_RADIUS)
+		vc.vertex(entry, nx * radius, ny * radius, nz * radius)
 				.color(255, 255, 255, 255)
 				.texture(u, v)
 				.overlay(OverlayTexture.DEFAULT_UV)
