@@ -98,6 +98,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private int noRulesCountB;
 	private int noRulesServeCursorA;
 	private int noRulesServeCursorB;
+	/** 当前回合锁定好的无规则模式唯一发球人 UUID（发球完成前不再随查询轮转切换）。 */
+	private UUID noRulesLockedServerUuid;
 
 	private int scoreA;
 	private int scoreB;
@@ -255,6 +257,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		nbt.put("NoRulesPreviewB", writeStringList(this.noRulesPreviewB));
 		nbt.put("NoRulesPlayersA", writeUuidList(this.noRulesPlayersA));
 		nbt.put("NoRulesPlayersB", writeUuidList(this.noRulesPlayersB));
+		if (this.noRulesLockedServerUuid != null) {
+			nbt.putUuid("NoRulesLockedSrv", this.noRulesLockedServerUuid);
+		}
 		if (fullDiskSave) {
 			nbt.put("NoRulesTeamA", writeUuidList(this.noRulesTeamA));
 			nbt.put("NoRulesTeamB", writeUuidList(this.noRulesTeamB));
@@ -338,6 +343,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		readStringList(nbt, "NoRulesPreviewB", this.noRulesPreviewB);
 		readUuidList(nbt, "NoRulesPlayersA", this.noRulesPlayersA);
 		readUuidList(nbt, "NoRulesPlayersB", this.noRulesPlayersB);
+		this.noRulesLockedServerUuid = nbt.containsUuid("NoRulesLockedSrv") ? nbt.getUuid("NoRulesLockedSrv") : null;
 		if (nbt.contains("NoRulesTeamA")) {
 			readUuidList(nbt, "NoRulesTeamA", this.noRulesTeamA);
 			readUuidList(nbt, "NoRulesTeamB", this.noRulesTeamB);
@@ -732,13 +738,24 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	public UUID getCurrentServerUuid() {
 		if (this.isNoRulesMode()) {
-			List<UUID> team = getCurrentServerIndex() == 0 ? this.noRulesTeamA : this.noRulesTeamB;
-			if (team.isEmpty()) {
-				return null;
+			if (this.noRulesLockedServerUuid != null) {
+				if (this.world instanceof ServerWorld) {
+					LivingEntity locked = resolveLiving((ServerWorld) this.world, this.noRulesLockedServerUuid);
+					if (locked != null && locked.isAlive()) {
+						return this.noRulesLockedServerUuid;
+					}
+					lockNoRulesServer((ServerWorld) this.world, false);
+					return this.noRulesLockedServerUuid;
+				}
+				return this.noRulesLockedServerUuid;
 			}
 			List<UUID> players = getCurrentServerIndex() == 0 ? this.noRulesPlayersA : this.noRulesPlayersB;
 			if (!players.isEmpty()) {
 				return players.get(0);
+			}
+			List<UUID> team = getCurrentServerIndex() == 0 ? this.noRulesTeamA : this.noRulesTeamB;
+			if (team.isEmpty()) {
+				return null;
 			}
 			int cursor = getCurrentServerIndex() == 0 ? this.noRulesServeCursorA : this.noRulesServeCursorB;
 			return team.get(Math.floorMod(cursor, team.size()));
@@ -757,31 +774,68 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			UUID uid = getCurrentServerUuid();
 			return resolveLiving(world, uid);
 		}
+		if (this.noRulesLockedServerUuid != null) {
+			LivingEntity locked = resolveLiving(world, this.noRulesLockedServerUuid);
+			if (locked != null && locked.isAlive()) {
+				return locked;
+			}
+		}
+		return lockNoRulesServer(world, false);
+	}
+
+	/**
+	 * 一次性选定并锁定无规则模式下当前发球方的唯一发球实体，
+	 * 避免每次轮询或还球 tick 递增游标导致发球权和乒乓球在多个女仆间乱飞。
+	 */
+	private LivingEntity lockNoRulesServer(ServerWorld world, boolean advanceCursor) {
 		boolean srvA = getCurrentServerIndex() == 0;
 		List<UUID> players = srvA ? this.noRulesPlayersA : this.noRulesPlayersB;
-		for (int i = 0; i < players.size(); i++) {
-			LivingEntity e = resolveLiving(world, players.get(i));
-			if (e != null && e.isAlive()) {
-				return e;
+		if (world != null) {
+			for (int i = 0; i < players.size(); i++) {
+				LivingEntity e = resolveLiving(world, players.get(i));
+				if (e != null && e.isAlive()) {
+					this.noRulesLockedServerUuid = e.getUuid();
+					return e;
+				}
 			}
+		} else if (!players.isEmpty()) {
+			this.noRulesLockedServerUuid = players.get(0);
+			return null;
 		}
 		List<UUID> team = srvA ? this.noRulesTeamA : this.noRulesTeamB;
 		if (team.isEmpty()) {
+			this.noRulesLockedServerUuid = null;
 			return null;
 		}
 		int start = srvA ? this.noRulesServeCursorA : this.noRulesServeCursorB;
-		for (int step = 0; step < team.size(); step++) {
-			int idx = Math.floorMod(start + step, team.size());
-			LivingEntity e = resolveLiving(world, team.get(idx));
-			if (e != null && e.isAlive()) {
+		if (world == null) {
+			int idx = Math.floorMod(start, team.size());
+			this.noRulesLockedServerUuid = team.get(idx);
+			if (advanceCursor) {
 				if (srvA) {
 					this.noRulesServeCursorA = (idx + 1) % team.size();
 				} else {
 					this.noRulesServeCursorB = (idx + 1) % team.size();
 				}
+			}
+			return null;
+		}
+		for (int step = 0; step < team.size(); step++) {
+			int idx = Math.floorMod(start + step, team.size());
+			LivingEntity e = resolveLiving(world, team.get(idx));
+			if (e != null && e.isAlive()) {
+				this.noRulesLockedServerUuid = e.getUuid();
+				if (advanceCursor) {
+					if (srvA) {
+						this.noRulesServeCursorA = (idx + 1) % team.size();
+					} else {
+						this.noRulesServeCursorB = (idx + 1) % team.size();
+					}
+				}
 				return e;
 			}
 		}
+		this.noRulesLockedServerUuid = null;
 		return null;
 	}
 
@@ -965,6 +1019,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.noRulesPreviewB.clear();
 		this.noRulesCountA = 0;
 		this.noRulesCountB = 0;
+		this.noRulesServeCursorA = 0;
+		this.noRulesServeCursorB = 0;
+		this.noRulesLockedServerUuid = null;
 		this.readyA = false;
 		this.readyB = false;
 		rebuildNoRulesIndices();
@@ -1365,6 +1422,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.smashScoresA = 0;
 		this.smashScoresB = 0;
 		calibrateInitialSideSign();
+		if (this.isNoRulesMode() && this.world instanceof ServerWorld) {
+			this.noRulesServeCursorA = 0;
+			this.noRulesServeCursorB = 0;
+			lockNoRulesServer((ServerWorld) this.world, true);
+		}
 		clearParticipantsSmash();
 		this.statusNotice = "message.pingpong.scoreboard.started";
 		broadcastNearby(Text.translatable("message.pingpong.scoreboard.started",
@@ -1433,6 +1495,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.doublesServerUuid = null;
 		this.doublesReceiverUuid = null;
 		this.doublesExpectedHitterUuid = null;
+		this.noRulesLockedServerUuid = null;
 		this.rallyHits = 0;
 		this.maxRallyHits = 0;
 		this.lastShotSpeedBps = 0.0F;
@@ -1575,6 +1638,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 					this.doublesReceiverUuid = (this.gameInitialServer == 0) ? this.participantB : this.participantA;
 					this.doublesExpectedHitterUuid = this.doublesServerUuid;
 				}
+				if (this.isNoRulesMode()) {
+					lockNoRulesServer(serverWorld, true);
+				}
 				clearParticipantsSmash();
 				this.statusNotice = "message.pingpong.scoreboard.game_won";
 				playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 1.1F);
@@ -1606,6 +1672,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			}
 			if (this.doublesMode) {
 				this.doublesExpectedHitterUuid = this.doublesServerUuid;
+			}
+			if (this.isNoRulesMode()) {
+				lockNoRulesServer(serverWorld, true);
 			}
 			// 每一小局（每一分）结束都立即刷新双方必杀累计条
 			clearParticipantsSmash();

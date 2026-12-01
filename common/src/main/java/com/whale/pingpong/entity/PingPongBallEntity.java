@@ -299,6 +299,9 @@ public class PingPongBallEntity extends Entity {
 	private boolean clientPosInitialized;
 	/** 每次击球/弹台递增的版本号，供百名女仆共享轨迹预测缓存 O(1) 判定命中或失效。 */
 	private int motionRevision = 1;
+	/** 客户端最近一次应用权威运动包时的修订号与保护倒计时（防止延迟的旧位置包把刚击出的球拉回原地抖动）。 */
+	private int clientMotionRevision = 0;
+	private int clientMotionGraceTicks = 0;
 	/** 同队防连击锁：大乱斗下一方击中球后短窗口内阻断同侧其他女仆/玩家重复挥拍。 */
 	private long teamHitLockUntilTick = -1L;
 	private int teamHitLockSide = 0;
@@ -538,6 +541,33 @@ public class PingPongBallEntity extends Entity {
 		this.pushSpin();
 	}
 
+	/**
+	 * 客户端原子应用服务端发来的击球/弹跳运动状态（位置 + 速度 + 自旋 + 必杀标记 + 修订号），
+	 * 彻底消除高速必杀球回击瞬间因实体追踪位置包与自定义速度包异步导致的「球在拍前抖一下」现象。
+	 */
+	public void applyAuthoritativeMotion(double x, double y, double z,
+										 double vx, double vy, double vz,
+										 Vec3d spin, boolean smashShot, int revision) {
+		if (revision > 0 && revision < this.clientMotionRevision) {
+			return;
+		}
+		if (revision > this.clientMotionRevision) {
+			Vec3d authPos = new Vec3d(x, y, z);
+			this.setPosition(x, y, z);
+			this.prevX = x;
+			this.prevY = y;
+			this.prevZ = z;
+			this.clientTrackedPos = authPos;
+			this.hasClientTrackedPos = false;
+			this.clientPosInitialized = true;
+			this.clientMotionGraceTicks = 3;
+			this.clientMotionRevision = revision;
+		}
+		this.dataTracker.set(SMASH_SHOT, smashShot);
+		this.setVelocity(vx, vy, vz);
+		this.applyClientSpin(spin);
+	}
+
 	/** 把服务端自旋写进 TrackedData（变化时才写，省带宽）。 */
 	private void pushSpin() {
 		if (!this.spinDirty) {
@@ -624,8 +654,13 @@ public class PingPongBallEntity extends Entity {
 		return diff >= 0.0 ? 1 : -1;
 	}
 
-	/** 开始飞回：关闭方块碰撞穿模飞回主人手里，避免被球台卡住永远回不来。 */
+	/** 开始飞回：女仆/大乱斗等非玩家接发球场景直接静默回收并放回锁定发球人背包，彻底消除球体跨场乱飞穿帮。 */
 	private void startReturn() {
+		LivingEntity recipient = this.resolveReturnRecipient();
+		if (shouldUseSilentReturn(recipient)) {
+			this.finishReturnSilent(recipient);
+			return;
+		}
 		this.returnTicks = 0;
 		this.noClip = true;
 		this.setPhysicsVelocity(Vec3d.ZERO);
@@ -635,6 +670,31 @@ public class PingPongBallEntity extends Entity {
 		this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
 				net.minecraft.sound.SoundEvents.ENTITY_ITEM_PICKUP, net.minecraft.sound.SoundCategory.PLAYERS,
 				0.25F, 1.8F);
+	}
+
+	private boolean shouldUseSilentReturn(LivingEntity recipient) {
+		if (recipient == null) {
+			return this.trainingBall || this.maidOwnedBall || this.isGiantScale();
+		}
+		if (!(recipient instanceof PlayerEntity)) {
+			return true;
+		}
+		return this.maidOwnedBall || this.isGiantScale();
+	}
+
+	private void finishReturnSilent(LivingEntity recipient) {
+		if (!this.trainingBall && recipient != null) {
+			ItemStack stack = new ItemStack(com.whale.pingpong.item.ModItems.PINGPONG_BALL);
+			if (recipient instanceof ServerPlayerEntity) {
+				ServerPlayerEntity player = (ServerPlayerEntity) recipient;
+				if (!player.giveItemStack(stack)) {
+					player.dropItem(stack, false);
+				}
+			} else if (nonPlayerReturnHandler != null) {
+				nonPlayerReturnHandler.accept(recipient, stack);
+			}
+		}
+		this.discard();
 	}
 
 	/** 清理旧球时若属于尚未收回的玩家/女仆发球，先将物品退还给目标再移除实体。 */
@@ -872,12 +932,13 @@ public class PingPongBallEntity extends Entity {
 			return;
 		}
 
-		// --- 0.5 本回合已结束（落地 / 同侧连弹 / 死网）：停死不动，等满 1 秒（20 tick）立即高速收回 ---
+		// --- 0.5 本回合已结束（落地 / 同侧连弹 / 死网）：停死不动，等短暂展示后收回 ---
 		if (this.isPointEnded()) {
 			this.setPhysicsVelocity(Vec3d.ZERO);
 			this.setVelocity(Vec3d.ZERO);
 			this.pointEndTicks++;
-			if (this.pointEndTicks >= RETURN_DELAY_TICKS) {
+			int returnDelay = (this.isGiantScale() || this.maidOwnedBall) ? 10 : RETURN_DELAY_TICKS;
+			if (this.pointEndTicks >= returnDelay) {
 				this.startReturn();
 			}
 			return;
@@ -971,6 +1032,9 @@ public class PingPongBallEntity extends Entity {
 											   int interpolationSteps) {
 		this.setRotation(yaw, pitch);
 		if (this.getWorld().isClient) {
+			if (this.clientMotionGraceTicks > 0) {
+				return;
+			}
 			Vec3d incoming = new Vec3d(x, y, z);
 			if (!this.clientPosInitialized || this.age <= 1 || this.getPos().squaredDistanceTo(incoming) > 9.0) {
 				this.setPosition(x, y, z);
@@ -996,6 +1060,9 @@ public class PingPongBallEntity extends Entity {
 	 */
 	private void tickClient() {
 		this.clientPosInitialized = true;
+		if (this.clientMotionGraceTicks > 0) {
+			this.clientMotionGraceTicks--;
+		}
 		Vec3d curPos = this.getPos();
 
 		if (this.isPointEnded()) {
@@ -1045,15 +1112,18 @@ public class PingPongBallEntity extends Entity {
 
 		Vec3d predictedPos = curPos.add(nextVel);
 		if (this.hasClientTrackedPos) {
-			double errSq = predictedPos.squaredDistanceTo(this.clientTrackedPos);
-			if (errSq > 2.25) {
-				predictedPos = this.clientTrackedPos;
-			} else if (errSq > 0.025) {
-				// 刚发生弹台/擦网时加快收敛，防止球体视觉穿台
-				predictedPos = predictedPos.lerp(this.clientTrackedPos, 0.80);
-			} else {
-				// 常规空中飞行平滑吸收网络/线程相位误差
-				predictedPos = predictedPos.lerp(this.clientTrackedPos, 0.40);
+			double velLenSq = nextVel.lengthSquared();
+			double trackedAheadDot = this.clientTrackedPos.subtract(predictedPos).dotProduct(nextVel);
+			boolean trackedBehindMotion = velLenSq > 0.04 && trackedAheadDot < -0.25 * velLenSq;
+			if (!trackedBehindMotion) {
+				double errSq = predictedPos.squaredDistanceTo(this.clientTrackedPos);
+				if (errSq > 3.5) {
+					predictedPos = this.clientTrackedPos;
+				} else if (errSq > 0.03) {
+					predictedPos = predictedPos.lerp(this.clientTrackedPos, 0.55);
+				} else {
+					predictedPos = predictedPos.lerp(this.clientTrackedPos, 0.35);
+				}
 			}
 			this.hasClientTrackedPos = false;
 		}
@@ -1090,6 +1160,24 @@ public class PingPongBallEntity extends Entity {
 				if (normal != null) {
 					PingPongPhysics.PhysicsScale stepScale = this.currentPhysicsScale();
 					PingPongPhysics.Surface surface = this.surfaceFor(normal);
+					// 压线/薄台面最外缘优先按顶面有效弹跳判定，杜绝侧棱轻微刮擦误判为侧面/出界
+					if ((surface == PingPongPhysics.Surface.TABLE_SIDE || surface == PingPongPhysics.Surface.GROUND)
+							&& preMoveVelocity.y < -0.005) {
+						TableGeometry.TableSpec edgeSpec = TableGeometry.findTableSpec(this.getWorld(), this.getPos());
+						double edgeTol = this.hitboxHalf() + 0.18;
+						if (edgeSpec != null
+								&& this.getY() >= edgeSpec.center.y - 0.16
+								&& this.getY() <= edgeSpec.center.y + 0.12
+								&& edgeSpec.isWithinTableSurface(this.getPos(), edgeTol)) {
+							double relU = edgeSpec.alongX
+									? (this.getX() - edgeSpec.center.x)
+									: (this.getZ() - edgeSpec.center.z);
+							if (Math.abs(relU) > 0.25 || this.getY() <= edgeSpec.center.y + 0.06) {
+								normal = new Vec3d(0.0, 1.0, 0.0);
+								surface = PingPongPhysics.Surface.TABLE;
+							}
+						}
+					}
 					PingPongPhysics.BounceResult result =
 							PingPongPhysics.bounce(preMoveVelocity, this.getSpin(), normal, surface, stepScale);
 
@@ -1200,8 +1288,8 @@ public class PingPongBallEntity extends Entity {
 	}
 
 	private BlockPos findTableInFootprint(Vec3d probe) {
-		double r = this.hitboxHalf();
-		double[] offsets = {-r, r};
+		double r = this.hitboxHalf() + 0.18;
+		double[] offsets = {-r, 0.0, r};
 		for (double ox : offsets) {
 			for (double oz : offsets) {
 				BlockPos p = BlockPos.ofFloored(probe.x + ox, probe.y, probe.z + oz);

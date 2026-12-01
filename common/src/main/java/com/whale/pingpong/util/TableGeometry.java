@@ -102,6 +102,17 @@ public final class TableGeometry {
 			return Math.hypot(ox, oz);
 		}
 
+		/** 判定球体（含白线/台缘容差 extraMargin）是否在球台有效顶面投影范围之内。 */
+		public boolean isWithinTableSurface(Vec3d pos, double extraMargin) {
+			if (this.center == null || pos == null) {
+				return false;
+			}
+			double halfX = (this.alongX ? this.halfAlong : this.halfAcross) + Math.max(0.0, extraMargin);
+			double halfZ = (this.alongX ? this.halfAcross : this.halfAlong) + Math.max(0.0, extraMargin);
+			return Math.abs(pos.x - this.center.x) <= halfX
+					&& Math.abs(pos.z - this.center.z) <= halfZ;
+		}
+
 		public boolean containsBlock(BlockPos pos) {
 			if (!this.isGiant || this.anchor == null || pos == null) {
 				return false;

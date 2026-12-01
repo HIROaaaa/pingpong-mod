@@ -33,15 +33,18 @@ public final class ArenaBallPredictionCache {
 		public final UUID primaryAssignee;
 		public final UUID secondaryAssignee;
 		public final UUID tertiaryAssignee;
+		public final boolean allowOnTableRescue;
 
 		public Prediction(long stamp, long computedTick, Vec3d interceptPos,
-						  UUID primaryAssignee, UUID secondaryAssignee, UUID tertiaryAssignee) {
+						  UUID primaryAssignee, UUID secondaryAssignee, UUID tertiaryAssignee,
+						  boolean allowOnTableRescue) {
 			this.stamp = stamp;
 			this.computedTick = computedTick;
 			this.interceptPos = interceptPos;
 			this.primaryAssignee = primaryAssignee;
 			this.secondaryAssignee = secondaryAssignee;
 			this.tertiaryAssignee = tertiaryAssignee;
+			this.allowOnTableRescue = allowOnTableRescue;
 		}
 
 		public boolean isAssigned(UUID uuid) {
@@ -283,7 +286,8 @@ public final class ArenaBallPredictionCache {
 			best1 = fallbackMaid.getUuid();
 		}
 
-		Prediction created = new Prediction(stamp, now, interceptPos, best1, best2, best3);
+		boolean allowOnTableRescue = table.isGiant && interceptPos.y >= (table.center.y - 0.25);
+		Prediction created = new Prediction(stamp, now, interceptPos, best1, best2, best3, allowOnTableRescue);
 		CACHE.put(ball.getUuid(), created);
 		if (CACHE.size() > 64) {
 			pruneStale(now);
@@ -321,6 +325,9 @@ public final class ArenaBallPredictionCache {
 		boolean bounced = false;
 		double bounceU = p.subtract(table.center).dotProduct(maidAxis);
 		double bounceW = p.subtract(table.center).dotProduct(wAxis);
+		double riseU = bounceU;
+		double riseW = bounceW;
+		int ticksAfterBounce = 0;
 		int maxTicks = table.isGiant ? 120 : 65;
 
 		for (int t = 0; t < maxTicks; t++) {
@@ -329,6 +336,13 @@ public final class ArenaBallPredictionCache {
 			v = PingPongPhysics.applyAirDrag(v.add(acc), scale);
 			s = PingPongPhysics.decaySpin(s, scale);
 			p = p.add(v);
+			if (bounced) {
+				ticksAfterBounce++;
+				if (ticksAfterBounce <= 4) {
+					riseU = p.subtract(table.center).dotProduct(maidAxis);
+					riseW = p.subtract(table.center).dotProduct(wAxis);
+				}
+			}
 			if (p.y <= tableTopY && v.y < 0.0) {
 				double uHit = p.subtract(table.center).dotProduct(maidAxis);
 				double wHit = p.subtract(table.center).dotProduct(wAxis);
@@ -338,6 +352,9 @@ public final class ArenaBallPredictionCache {
 						bounced = true;
 						bounceU = uHit;
 						bounceW = wHit;
+						riseU = uHit;
+						riseW = wHit;
+						ticksAfterBounce = 0;
 					}
 					PingPongPhysics.BounceResult br = PingPongPhysics.bounce(
 							v, s, new Vec3d(0.0, 1.0, 0.0), PingPongPhysics.Surface.TABLE, scale);
@@ -366,20 +383,27 @@ public final class ArenaBallPredictionCache {
 		double predU = p.subtract(table.center).dotProduct(maidAxis);
 		double predW = p.subtract(table.center).dotProduct(wAxis);
 		double vuEnd = v.dotProduct(maidAxis);
-		double shortBounceCap = table.isGiant ? table.halfAlong * 0.56 : 1.55;
-		double shortPredCap = table.isGiant ? table.halfAlong * 0.85 : 2.25;
+		double shortBounceCap = table.isGiant ? table.halfAlong * 0.66 : 1.55;
+		double shortPredCap = table.isGiant ? table.halfAlong * 0.90 : 2.25;
 		boolean isShortBall = (bounced && bounceU < shortBounceCap && predU < shortPredCap)
-				|| (predU > 0.25 && predU < (shortPredCap - 0.20) && vuEnd < 0.18);
+				|| (predU > 0.25 && predU < (shortPredCap - 0.20) && vuEnd < 0.35);
 
 		if (isShortBall) {
 			double useW = bounced ? bounceW : predW;
 			double useU = bounced ? bounceU : predU;
-			if (Math.abs(useW) > (table.isGiant ? table.halfAcross * 0.62 : 0.82)
-					&& useU < (table.isGiant ? table.halfAlong * 0.72 : 1.85)) {
+			if (Math.abs(useW) > (table.isGiant ? table.halfAcross * 0.68 : 0.82)
+					&& useU < (table.isGiant ? table.halfAlong * 0.82 : 1.85)) {
 				double sideW = (useW >= 0.0 ? 1.0 : -1.0) * sidelineClearance;
 				double reachU = MathHelper.clamp(useU + 0.45, table.isGiant ? 2.5 : 0.95, minEndClearance);
 				Vec3d pt = table.center.add(maidAxis.multiply(reachU)).add(wAxis.multiply(sideW));
 				return new Vec3d(pt.x, groundY, pt.z);
+			}
+			if (table.isGiant && useU < table.halfAlong - 2.4 && Math.abs(useW) < table.halfAcross - 2.2) {
+				// 巨型球台台内短球且无法从台外够到：返回台面高度抢点，允许接球女仆临时跃上己方台面救球
+				double rescueU = MathHelper.clamp(bounced ? riseU + 0.55 : useU, 1.45, table.halfAlong - 0.75);
+				double rescueW = MathHelper.clamp(bounced ? riseW : useW, -(table.halfAcross - 0.60), table.halfAcross - 0.60);
+				Vec3d pt = table.center.add(maidAxis.multiply(rescueU)).add(wAxis.multiply(rescueW));
+				return new Vec3d(pt.x, tableTopY, pt.z);
 			}
 			double tightW = MathHelper.clamp(useW, -(table.halfAcross + 0.85), table.halfAcross + 0.85);
 			Vec3d pt = table.center.add(maidAxis.multiply(minEndClearance)).add(wAxis.multiply(tightW));
