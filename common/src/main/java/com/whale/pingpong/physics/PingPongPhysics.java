@@ -73,7 +73,7 @@ public final class PingPongPhysics {
 		public static final PhysicsScale STANDARD = new PhysicsScale(
 				BALL_RADIUS, GRAVITY, DRAG_LINEAR, DRAG_QUADRATIC, MAGNUS_COEFFICIENT, SPIN_DECAY);
 		public static final PhysicsScale GIANT = new PhysicsScale(
-				0.36, 0.018, 0.004, 0.003, 0.0045, 0.992);
+				0.36, 0.032, 0.003, 0.0018, 0.0055, 0.994);
 
 		private final double ballRadius;
 		private final double inertia;

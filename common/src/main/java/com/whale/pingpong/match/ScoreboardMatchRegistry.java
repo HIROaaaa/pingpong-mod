@@ -19,7 +19,7 @@ import java.util.function.Predicate;
 public final class ScoreboardMatchRegistry {
 
 	private static final double MAX_BIND_DISTANCE_SQ = 12.0 * 12.0;
-	private static final double GIANT_BIND_DISTANCE_SQ = 44.0 * 44.0;
+	private static final double GIANT_BIND_DISTANCE_SQ = 56.0 * 56.0;
 
 	private static final Set<ScoreboardBlockEntity> SERVER_BOARDS = ConcurrentHashMap.newKeySet();
 	private static final Set<ScoreboardBlockEntity> CLIENT_BOARDS = ConcurrentHashMap.newKeySet();
@@ -456,9 +456,9 @@ public final class ScoreboardMatchRegistry {
 			return;
 		}
 		net.minecraft.server.world.ServerWorld serverWorld = (net.minecraft.server.world.ServerWorld) world;
-		TableGeometry.TableSpec giant = TableGeometry.findGiantTableNear(world, center, 28.0);
+		TableGeometry.TableSpec giant = TableGeometry.findGiantTableNear(world, center, 42.0);
 		net.minecraft.util.math.Box box = giant != null
-				? net.minecraft.util.math.Box.of(giant.center, 72.0, 14.0, 72.0)
+				? net.minecraft.util.math.Box.of(giant.center, 96.0, 18.0, 96.0)
 				: net.minecraft.util.math.Box.of(center, 24.0, 10.0, 24.0);
 		for (net.minecraft.server.network.ServerPlayerEntity player : serverWorld.getEntitiesByClass(
 				net.minecraft.server.network.ServerPlayerEntity.class, box, p -> !p.isSpectator())) {

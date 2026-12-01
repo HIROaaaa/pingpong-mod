@@ -98,9 +98,9 @@ public final class MaidPingPongCompat {
 
 		PingPongArenaCommands.registerArenaMaidHandler(new PingPongArenaCommands.ArenaMaidHandler() {
 			@Override
-			public int spawn50v50(ServerWorld world, ServerPlayerEntity actor, TableGeometry.TableSpec table,
-								   ScoreboardBlockEntity board, MaidPingPongDifficulty difficulty) {
-				return spawnArenaTeams50v50(world, actor, table, board, difficulty);
+			public int spawnArenaTeams(ServerWorld world, ServerPlayerEntity actor, TableGeometry.TableSpec table,
+									   ScoreboardBlockEntity board, int perSide, MaidPingPongDifficulty difficulty) {
+				return MaidPingPongCompat.spawnArenaTeams(world, actor, table, board, perSide, difficulty);
 			}
 
 			@Override
@@ -149,15 +149,15 @@ public final class MaidPingPongCompat {
 		return maid != null && MaidPingPongPaddleItem.isAnyMaidPaddle(maid.getMainHandStack());
 	}
 
-	private static int spawnArenaTeams50v50(ServerWorld world, ServerPlayerEntity actor,
-											 TableGeometry.TableSpec table, ScoreboardBlockEntity board,
-											 MaidPingPongDifficulty difficulty) {
+	private static int spawnArenaTeams(ServerWorld world, ServerPlayerEntity actor,
+									   TableGeometry.TableSpec table, ScoreboardBlockEntity board,
+									   int perSide, MaidPingPongDifficulty difficulty) {
 		if (world == null || actor == null || table == null) {
 			return 0;
 		}
 		discardArenaMaids(world, table);
 		ArenaBallPredictionCache.clear();
-		double radius = table.isGiant ? 46.0 : 20.0;
+		double radius = table.isGiant ? 64.0 : 20.0;
 		List<PingPongBallEntity> staleBalls = world.getEntitiesByClass(
 				PingPongBallEntity.class,
 				Box.of(table.center, radius * 2.0, 24.0, radius * 2.0),
@@ -167,7 +167,7 @@ public final class MaidPingPongCompat {
 		}
 
 		MaidPingPongDifficulty chosenDiff = difficulty != null ? difficulty : MaidPingPongDifficulty.NORMAL;
-		int teamSize = 50;
+		int teamSize = MathHelper.clamp(perSide, 1, 50);
 		List<LivingEntity> teamA = new ArrayList<LivingEntity>(teamSize);
 		List<LivingEntity> teamB = new ArrayList<LivingEntity>(teamSize);
 
@@ -199,7 +199,7 @@ public final class MaidPingPongCompat {
 				maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
 				maid.getSchedulePos().setConfigured(true);
 				maid.getSchedulePos().setHomeModeEnable(maid, maidHomePos);
-				maid.setPositionTarget(maidHomePos, 48);
+				maid.setPositionTarget(maidHomePos, 64);
 				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.GIANT_MAID_PINGPONG_PADDLE));
 				maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.PINGPONG_BALL, 16));
 				ItemsUtil.giveItemToMaid(maid, new ItemStack(ModItems.PINGPONG_BALL, 16));
@@ -218,8 +218,8 @@ public final class MaidPingPongCompat {
 			board.setNoRulesRostersAndStart(world, teamA, teamB, -1, true);
 		}
 		PingPongMod.LOGGER.info(
-				"[pingpong] 50v50 spawn complete: teamA={} ({}), teamB={} ({}), diff={}, board={}, server={}",
-				teamA.size(), MODEL_WINE_FOX, teamB.size(), MODEL_SNOW_FOX, chosenDiff.name(),
+				"[pingpong] {}v{} spawn complete: teamA={} ({}), teamB={} ({}), diff={}, board={}, server={}",
+				teamSize, teamSize, teamA.size(), MODEL_WINE_FOX, teamB.size(), MODEL_SNOW_FOX, chosenDiff.name(),
 				board != null ? board.getPos().toShortString() : "none",
 				board != null ? board.getCurrentServerUuid() : "none");
 		return teamA.size() + teamB.size();
@@ -262,7 +262,7 @@ public final class MaidPingPongCompat {
 
 		Vec3d center = table != null ? table.center : (board != null ? Vec3d.ofCenter(board.getPos()) : null);
 		if (center != null) {
-			double radius = (table != null && table.isGiant) ? 54.0 : 28.0;
+			double radius = (table != null && table.isGiant) ? 72.0 : 28.0;
 			Vec3d uAxis = (table == null || table.alongX) ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
 			int sideA = board != null ? board.getSideSignA() : -1;
 			List<EntityMaid> nearby = world.getEntitiesByClass(
@@ -307,7 +307,7 @@ public final class MaidPingPongCompat {
 
 	private static String buildArenaDiagnostics(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board) {
 		Vec3d center = table != null ? table.center : (board != null ? Vec3d.ofCenter(board.getPos()) : Vec3d.ZERO);
-		double radius = (table != null && table.isGiant) ? 54.0 : 28.0;
+		double radius = (table != null && table.isGiant) ? 72.0 : 28.0;
 		List<EntityMaid> maids = world.getEntitiesByClass(
 				EntityMaid.class,
 				Box.of(center, radius * 2.0, 24.0, radius * 2.0),
@@ -373,7 +373,7 @@ public final class MaidPingPongCompat {
 	private static int discardArenaMaids(ServerWorld world, TableGeometry.TableSpec table) {
 		ArenaBallPredictionCache.clear();
 		Vec3d center = table != null ? table.center : Vec3d.ZERO;
-		double radius = (table != null && table.isGiant) ? 54.0 : 28.0;
+		double radius = (table != null && table.isGiant) ? 72.0 : 28.0;
 		List<EntityMaid> maids = world.getEntitiesByClass(
 				EntityMaid.class,
 				Box.of(center, radius * 2.0, 24.0, radius * 2.0),

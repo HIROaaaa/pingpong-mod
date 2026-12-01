@@ -1,6 +1,7 @@
 package com.whale.pingpong.server;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.whale.pingpong.compat.maid.MaidPingPongDifficulty;
 import com.whale.pingpong.entity.PingPongBallEntity;
@@ -29,8 +30,8 @@ public final class PingPongArenaCommands {
 
 	/** 可选女仆生成/清理/换肤/诊断桥接回调。 */
 	public interface ArenaMaidHandler {
-		int spawn50v50(ServerWorld world, ServerPlayerEntity actor, TableGeometry.TableSpec table,
-						ScoreboardBlockEntity board, MaidPingPongDifficulty difficulty);
+		int spawnArenaTeams(ServerWorld world, ServerPlayerEntity actor, TableGeometry.TableSpec table,
+							ScoreboardBlockEntity board, int perSide, MaidPingPongDifficulty difficulty);
 
 		int clearArenaMaids(ServerWorld world, TableGeometry.TableSpec table);
 
@@ -59,8 +60,8 @@ public final class PingPongArenaCommands {
 				.then(CommandManager.literal("arena")
 						.then(CommandManager.literal("bind")
 								.executes(ctx -> executeBind(ctx.getSource())))
-						.then(CommandManager.literal("spawn50v50")
-								.executes(ctx -> executeSpawn50v50(ctx.getSource(), "normal"))
+						.then(CommandManager.literal("spawn10v10")
+								.executes(ctx -> executeSpawn(ctx.getSource(), 10, "normal"))
 								.then(CommandManager.argument("difficulty", StringArgumentType.word())
 										.suggests((ctx, builder) -> {
 											for (String name : new String[]{"easy", "normal", "hard", "lunatic", "godlike"}) {
@@ -68,8 +69,35 @@ public final class PingPongArenaCommands {
 											}
 											return builder.buildFuture();
 										})
-										.executes(ctx -> executeSpawn50v50(
-												ctx.getSource(), StringArgumentType.getString(ctx, "difficulty")))))
+										.executes(ctx -> executeSpawn(
+												ctx.getSource(), 10, StringArgumentType.getString(ctx, "difficulty")))))
+						.then(CommandManager.literal("spawn")
+								.executes(ctx -> executeSpawn(ctx.getSource(), 10, "normal"))
+								.then(CommandManager.argument("perSide", IntegerArgumentType.integer(1, 50))
+										.executes(ctx -> executeSpawn(
+												ctx.getSource(), IntegerArgumentType.getInteger(ctx, "perSide"), "normal"))
+										.then(CommandManager.argument("difficulty", StringArgumentType.word())
+												.suggests((ctx, builder) -> {
+													for (String name : new String[]{"easy", "normal", "hard", "lunatic", "godlike"}) {
+														builder.suggest(name);
+													}
+													return builder.buildFuture();
+												})
+												.executes(ctx -> executeSpawn(
+														ctx.getSource(),
+														IntegerArgumentType.getInteger(ctx, "perSide"),
+														StringArgumentType.getString(ctx, "difficulty"))))))
+						.then(CommandManager.literal("spawn50v50")
+								.executes(ctx -> executeSpawn(ctx.getSource(), 50, "normal"))
+								.then(CommandManager.argument("difficulty", StringArgumentType.word())
+										.suggests((ctx, builder) -> {
+											for (String name : new String[]{"easy", "normal", "hard", "lunatic", "godlike"}) {
+												builder.suggest(name);
+											}
+											return builder.buildFuture();
+										})
+										.executes(ctx -> executeSpawn(
+												ctx.getSource(), 50, StringArgumentType.getString(ctx, "difficulty")))))
 						.then(CommandManager.literal("skin")
 								.then(CommandManager.argument("team", StringArgumentType.word())
 										.suggests((ctx, builder) -> {
@@ -118,7 +146,7 @@ public final class PingPongArenaCommands {
 		return 1;
 	}
 
-	private static int executeSpawn50v50(ServerCommandSource source, String diffArg) {
+	private static int executeSpawn(ServerCommandSource source, int perSide, String diffArg) {
 		ArenaMaidHandler handler = maidHandler;
 		if (handler == null) {
 			source.sendError(Text.translatable("message.pingpong.arena.maid_required"));
@@ -138,7 +166,7 @@ public final class PingPongArenaCommands {
 		}
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(world, table.center);
 		MaidPingPongDifficulty diff = parseDifficulty(diffArg);
-		int spawned = handler.spawn50v50(world, actor, table, board, diff);
+		int spawned = handler.spawnArenaTeams(world, actor, table, board, perSide, diff);
 		final MaidPingPongDifficulty usedDiff = diff;
 		source.sendFeedback(() -> Text.translatable("message.pingpong.arena.spawned",
 				spawned, usedDiff.label()).formatted(Formatting.GOLD), true);
@@ -154,7 +182,7 @@ public final class PingPongArenaCommands {
 		if (handler != null) {
 			removedMaids = handler.clearArenaMaids(world, table);
 		}
-		double radius = (table != null && table.isGiant) ? 46.0 : 20.0;
+		double radius = (table != null && table.isGiant) ? 72.0 : 20.0;
 		Box box = Box.of(center, radius * 2.0, 24.0, radius * 2.0);
 		List<PingPongBallEntity> balls = world.getEntitiesByClass(PingPongBallEntity.class, box, b -> true);
 		for (int i = 0; i < balls.size(); i++) {

@@ -1,0 +1,30 @@
+{
+	"textures": {
+		"particle": "pingpong:block/table_leg",
+		"leg": "pingpong:block/table_leg"
+	},
+	"elements": [
+		{
+			"from": [1.5, 9.5, 1.5],
+			"to": [14.5, 12.0, 14.5],
+			"faces": {
+				"down": { "uv": [0, 0, 13, 13], "texture": "#leg" },
+				"north": { "uv": [0, 0, 13, 2.5], "texture": "#leg" },
+				"south": { "uv": [0, 0, 13, 2.5], "texture": "#leg" },
+				"west": { "uv": [0, 0, 13, 2.5], "texture": "#leg" },
+				"east": { "uv": [0, 0, 13, 2.5], "texture": "#leg" }
+			}
+		},
+		{
+			"from": [3.0, 0.0, 3.0],
+			"to": [13.0, 9.5, 13.0],
+			"faces": {
+				"down": { "uv": [0, 0, 10, 10], "texture": "#leg", "cullface": "down" },
+				"north": { "uv": [0, 0, 10, 9.5], "texture": "#leg" },
+				"south": { "uv": [0, 0, 10, 9.5], "texture": "#leg" },
+				"west": { "uv": [0, 0, 10, 9.5], "texture": "#leg" },
+				"east": { "uv": [0, 0, 10, 9.5], "texture": "#leg" }
+			}
+		}
+	]
+}

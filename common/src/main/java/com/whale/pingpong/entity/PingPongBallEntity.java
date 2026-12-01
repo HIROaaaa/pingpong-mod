@@ -408,7 +408,7 @@ public class PingPongBallEntity extends Entity {
 		ball.setSpin(Vec3d.ZERO);
 		ball.setAwaitingServe(true);
 		ball.noSelfCollisionTicks = NO_SELF_COLLISION_TICKS;
-		if (!world.isClient && TableGeometry.findGiantTableNear(world, pos, 28.0) != null) {
+		if (!world.isClient && TableGeometry.findGiantTableNear(world, pos, 42.0) != null) {
 			ball.setGiantBallMode(true);
 		}
 		ball.bumpMotionRevision();
@@ -1083,7 +1083,7 @@ public class PingPongBallEntity extends Entity {
 			return;
 		}
 
-		int steps = MathHelper.clamp((int) Math.ceil(distance / MAX_STEP), 1, 32);
+		int steps = MathHelper.clamp((int) Math.ceil(distance / MAX_STEP), 1, 64);
 		Vec3d step = this.physicsVelocity.multiply(1.0 / steps);
 
 		for (int i = 0; i < steps; i++) {
@@ -1900,7 +1900,7 @@ public class PingPongBallEntity extends Entity {
 	}
 
 	private static final double[] SMASH_SPEED_TIERS = {1.52, 1.40, 1.28, 1.16, 1.02, 0.88, 0.72, 0.56, 0.42};
-	private static final double[] GIANT_SMASH_SPEED_TIERS = {2.75, 2.45, 2.15, 1.85, 1.55, 1.25};
+	private static final double[] GIANT_SMASH_SPEED_TIERS = {3.65, 3.30, 2.95, 2.60, 2.25, 1.85};
 	private static final double[] SMASH_YAW_OFFSETS_DEG = {0.0, -3.0, 3.0, -6.0, 6.0, -10.0, 10.0, -15.0, 15.0, -22.0, 22.0};
 
 	/** 玩家必杀的「速度地板」：低于它就不算必杀了，所以玩家路径不许把上限压到 1.55 以下。 */
@@ -2491,7 +2491,7 @@ public class PingPongBallEntity extends Entity {
 			this.lastPosSideHitterUuid = player.getUuid();
 		}
 		if (!this.getWorld().isClient) {
-			if (!this.isGiantScale() && TableGeometry.findGiantTableNear(this.getWorld(), this.getPos(), 28.0) != null) {
+			if (!this.isGiantScale() && TableGeometry.findGiantTableNear(this.getWorld(), this.getPos(), 42.0) != null) {
 				this.setGiantBallMode(true);
 			}
 			if (this.lastHitterSide != 0 && !wasServe) {

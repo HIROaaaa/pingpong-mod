@@ -19,6 +19,10 @@
 				]
 			},
 			"apply": { "model": "pingpong:block/giant_table_interior" }
+		},
+		{
+			"when": { "has_leg": "true" },
+			"apply": { "model": "pingpong:block/giant_table_leg" }
 		}
 	]
 }

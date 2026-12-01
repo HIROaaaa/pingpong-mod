@@ -31,16 +31,16 @@ import net.minecraft.world.World;
 import java.util.List;
 
 /**
- * 巨型乒乓球馆建造核心（45 宽 × 63 长 × 22 高）：
- * 内置 19×31 巨型乒乓球台与 0.90 格球网、发光 PVC 赛事地胶、四周防飞吸能围挡、
- * 22 格挑高广角天窗顶棚、预设「无规则模式」记分牌与大型球拍装备补给箱。
+ * 巨型乒乓球馆建造核心（65 宽 × 87 长 × 28 高）：
+ * 内置 19×31 镂空薄台面巨型乒乓球台与 0.90 格球网、发光 PVC 赛事地胶、
+ * 左右各 20+ 格、端线后各 25+ 格充裕飞奔缓冲区、28 格挑高广角天窗顶棚、预设「无规则模式」记分牌与补给箱。
  */
 public class GiantPingPongHallBuilderItem extends Item {
 
-	public static final int HALF_WIDTH = 22;
-	public static final int DEPTH = 63;
-	public static final int HEIGHT = 22;
-	public static final int CENTER_DEPTH = 32;
+	public static final int HALF_WIDTH = 32;
+	public static final int DEPTH = 87;
+	public static final int HEIGHT = 28;
+	public static final int CENTER_DEPTH = 44;
 
 	public GiantPingPongHallBuilderItem(Settings settings) {
 		super(settings);
@@ -120,7 +120,7 @@ public class GiantPingPongHallBuilderItem extends Item {
 		BlockState roofBeam = Blocks.QUARTZ_PILLAR.getDefaultState();
 		BlockState roofLight = Blocks.SEA_LANTERN.getDefaultState();
 
-		// 1. 地基、发光赛事地胶、内部挑空、外墙幕墙与 22 格高全透天窗顶棚（全程使用 NOTIFY_LISTENERS 避免级联卡顿）
+		// 1. 地基、发光赛事地胶、内部挑空、外墙幕墙与 28 格高全透天窗顶棚（全程使用 NOTIFY_LISTENERS 避免级联卡顿）
 		for (int d = 1; d <= DEPTH; d++) {
 			boolean isFront = d == 1;
 			boolean isBack = d == DEPTH;
@@ -129,9 +129,9 @@ public class GiantPingPongHallBuilderItem extends Item {
 
 				setFast(world, offset(base, forward, right, d, w, -1), baseStone);
 
-				boolean inArena = d >= 4 && d <= 60 && Math.abs(w) <= 19;
-				boolean arenaBorder = inArena && (d == 4 || d == 60 || Math.abs(w) == 19);
-				boolean underTable = d >= 17 && d <= 47 && Math.abs(w) <= 9;
+				boolean inArena = d >= 4 && d <= DEPTH - 3 && Math.abs(w) <= 29;
+				boolean arenaBorder = inArena && (d == 4 || d == DEPTH - 3 || Math.abs(w) == 29);
+				boolean underTable = d >= (CENTER_DEPTH - 15) && d <= (CENTER_DEPTH + 15) && Math.abs(w) <= 9;
 				boolean outerTrim = d == 2 || d == DEPTH - 1 || Math.abs(w) == HALF_WIDTH - 1;
 
 				BlockState floorState;
@@ -153,49 +153,49 @@ public class GiantPingPongHallBuilderItem extends Item {
 				}
 
 				// 吸能低弹围挡（赛场边界外圈，入口通道预留）
-				boolean barrierRing = (d == 3 || d == 61) && Math.abs(w) <= 20
-						|| Math.abs(w) == 20 && d >= 3 && d <= 61;
-				boolean entranceGap = d == 3 && Math.abs(w) <= 3;
+				boolean barrierRing = (d == 3 || d == DEPTH - 2) && Math.abs(w) <= 30
+						|| Math.abs(w) == 30 && d >= 3 && d <= DEPTH - 2;
+				boolean entranceGap = d == 3 && Math.abs(w) <= 4;
 				if (barrierRing && !entranceGap) {
 					setFast(world, offset(base, forward, right, d, w, 1), barrier);
 				}
 
 				// 四周幕墙与隔柱
 				if (isFront || isBack || isSide) {
-					boolean entrance = isFront && Math.abs(w) <= 3;
-					boolean cornerOrPost = (isFront || isBack) && (Math.abs(w) == HALF_WIDTH || Math.abs(w) % 11 == 0)
-							|| isSide && (d == 1 || d == DEPTH || (d - 1) % 10 == 0);
+					boolean entrance = isFront && Math.abs(w) <= 4;
+					boolean cornerOrPost = (isFront || isBack) && (Math.abs(w) == HALF_WIDTH || Math.abs(w) % 16 == 0)
+							|| isSide && (d == 1 || d == DEPTH || (d - 1) % 14 == 0);
 					for (int y = 1; y < HEIGHT; y++) {
-						if (entrance && y <= 5) {
+						if (entrance && y <= 6) {
 							continue;
 						}
-						BlockState ws = cornerOrPost ? pillar : (y <= 3 || y >= HEIGHT - 2 ? wallLower : wallUpper);
+						BlockState ws = cornerOrPost ? pillar : (y <= 4 || y >= HEIGHT - 2 ? wallLower : wallUpper);
 						setFast(world, offset(base, forward, right, d, w, y), ws);
 					}
 				}
 
-				// 22 格挑高天窗与均布照明条带（高空航拍无遮挡）
-				boolean beamLine = isFront || isBack || isSide || d == 16 || d == 32 || d == 48 || Math.abs(w) == 11;
+				// 28 格挑高天窗与均布照明条带（高空航拍无遮挡）
+				boolean beamLine = isFront || isBack || isSide || d == 15 || d == 29 || d == 44 || d == 59 || d == 73 || Math.abs(w) == 16;
 				boolean lightStrip = !isFront && !isBack && !isSide
-						&& ((d == 11 || d == 22 || d == 42 || d == 53) && Math.abs(w) <= 18
-						|| (Math.abs(w) == 15 && d >= 8 && d <= 56 && d % 4 == 0));
+						&& ((d == 10 || d == 22 || d == 36 || d == 52 || d == 66 || d == 78) && Math.abs(w) <= 27
+						|| (Math.abs(w) == 22 && d >= 8 && d <= 80 && d % 6 == 0));
 				BlockState roofState = lightStrip ? roofLight : (beamLine ? roofBeam : roofGlass);
 				setFast(world, offset(base, forward, right, d, w, HEIGHT), roofState);
 			}
 		}
 
 		// 2. 入口迎宾踏板
-		for (int w = -3; w <= 3; w++) {
+		for (int w = -4; w <= 4; w++) {
 			setFast(world, offset(base, forward, right, 0, w, 0), Blocks.SMOOTH_QUARTZ.getDefaultState());
 		}
 
-		// 3. 中央 19×31 巨型乒乓球台 + 0.90 格球网（d=17..47, w=-9..9）
+		// 3. 中央 19×31 巨型乒乓球台 + 0.90 格球网（d=29..59, w=-9..9）
 		boolean alongX = forward.getAxis() == Direction.Axis.X;
 		BlockPos tableCorePos = offset(base, forward, right, CENTER_DEPTH, 0, 1);
 		GiantPingPongTableBlock.placeWholeTable(world, tableCorePos, alongX, Block.NOTIFY_LISTENERS);
 
-		// 4. 场边预设「无规则大乱斗」记分牌（置于中线旁 w=12，远离跑动区且高空可见）
-		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH, 12, 1);
+		// 4. 场边预设「无规则大乱斗」记分牌（置于中线旁 w=16，远离跑动区且高空可见）
+		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH, 16, 1);
 		setFast(world, boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
 		BlockPos boardPos = boardStand.up();
 		world.setBlockState(boardPos, ModBlocks.SCOREBOARD.getDefaultState()

@@ -42,8 +42,12 @@ public class GiantPingPongTableBlock extends Block {
 	public static final IntProperty U_BAND = IntProperty.of("u_band", 0, 4);
 	/** 沿宽边分区：0=左侧线(v=0), 1=台内(1..17), 2=右侧线(v=18) */
 	public static final IntProperty V_BAND = IntProperty.of("v_band", 0, 2);
+	/** 仅四角与沿 31 格长边均匀分布的支撑位启用台腿，其余底部完全镂空。 */
+	public static final BooleanProperty HAS_LEG = BooleanProperty.of("has_leg");
 
-	private static final VoxelShape FULL_BLOCK_SHAPE = VoxelShapes.fullCube();
+	private static final VoxelShape TOP_SLAB_SHAPE = Block.createCuboidShape(0.0, 12.0, 0.0, 16.0, 16.0, 16.0);
+	private static final VoxelShape LEG_PILLAR_SHAPE = VoxelShapes.union(
+			TOP_SLAB_SHAPE, Block.createCuboidShape(2.0, 0.0, 2.0, 14.0, 12.0, 14.0));
 	private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
 	public GiantPingPongTableBlock(Settings settings) {
@@ -51,22 +55,41 @@ public class GiantPingPongTableBlock extends Block {
 		this.setDefaultState(this.stateManager.getDefaultState()
 				.with(ALONG_X, true)
 				.with(U_BAND, 2)
-				.with(V_BAND, 1));
+				.with(V_BAND, 1)
+				.with(HAS_LEG, false));
 	}
 
 	@Override
 	protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-		builder.add(ALONG_X, U_BAND, V_BAND);
+		builder.add(ALONG_X, U_BAND, V_BAND, HAS_LEG);
 	}
 
 	@Override
 	public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return FULL_BLOCK_SHAPE;
+		return state.contains(HAS_LEG) && state.get(HAS_LEG) ? LEG_PILLAR_SHAPE : TOP_SLAB_SHAPE;
 	}
 
 	@Override
 	public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return FULL_BLOCK_SHAPE;
+		return state.contains(HAS_LEG) && state.get(HAS_LEG) ? LEG_PILLAR_SHAPE : TOP_SLAB_SHAPE;
+	}
+
+	@Override
+	public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+		return VoxelShapes.empty();
+	}
+
+	@Override
+	public boolean isSideInvisible(BlockState state, BlockState adjacentState, Direction direction) {
+		if (direction.getAxis().isHorizontal() && isGiantTablePart(adjacentState)) {
+			return true;
+		}
+		return super.isSideInvisible(state, adjacentState, direction);
+	}
+
+	public static boolean hasLegFor(int u, int v) {
+		return (v == 0 || v == WIDTH - 1)
+				&& (u == 0 || u == 10 || u == 20 || u == LENGTH - 1);
 	}
 
 	public static int uBandFor(int u) {
@@ -128,7 +151,8 @@ public class GiantPingPongTableBlock extends Block {
 				world.setBlockState(p, targetBlock.getDefaultState()
 						.with(ALONG_X, alongX)
 						.with(U_BAND, ub)
-						.with(V_BAND, vb), setFlags);
+						.with(V_BAND, vb)
+						.with(HAS_LEG, hasLegFor(u, v)), setFlags);
 				if (u == CENTER_U) {
 					int post = v == 0 ? 1 : (v == WIDTH - 1 ? 2 : 0);
 					world.setBlockState(p.up(), ModBlocks.GIANT_PINGPONG_NET.getDefaultState()
