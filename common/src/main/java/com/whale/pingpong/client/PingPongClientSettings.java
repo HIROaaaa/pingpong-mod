@@ -3,7 +3,6 @@ package com.whale.pingpong.client;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.whale.pingpong.PingPongMod;
-import com.whale.pingpong.entity.PingPongBallEntity;
 import com.whale.pingpong.net.ModNetworking;
 import com.whale.pingpong.platform.PingPongServices;
 
@@ -23,7 +22,6 @@ public final class PingPongClientSettings {
 
 	public static final class Data {
 		public boolean serveMode = true;
-		public boolean ballTrailParticles = true;
 		public boolean autoHandSwitch = true;
 		public boolean autoTilt = true;
 		public boolean autoSideStrafe = true;
@@ -49,7 +47,6 @@ public final class PingPongClientSettings {
 		} else {
 			save();
 		}
-		applyVisual();
 	}
 
 	public static void save() {
@@ -61,11 +58,6 @@ public final class PingPongClientSettings {
 		} catch (Exception e) {
 			PingPongMod.LOGGER.warn("[pingpong] 保存客户端配置失败", e);
 		}
-		applyVisual();
-	}
-
-	public static void applyVisual() {
-		PingPongBallEntity.setClientTrailParticlesEnabled(data.ballTrailParticles);
 	}
 
 	public static void syncToServerIfConnected() {
@@ -88,15 +80,6 @@ public final class PingPongClientSettings {
 		data.serveMode = !data.serveMode;
 		save();
 		syncToServerIfConnected();
-	}
-
-	public static boolean isBallTrailParticles() {
-		return data.ballTrailParticles;
-	}
-
-	public static void toggleBallTrailParticles() {
-		data.ballTrailParticles = !data.ballTrailParticles;
-		save();
 	}
 
 	public static boolean isAutoHandSwitch() {

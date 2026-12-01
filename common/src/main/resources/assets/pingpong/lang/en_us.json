@@ -120,7 +120,6 @@
 	"key.pingpong.open_settings": "Open Ping Pong Settings (Default Ctrl+])",
 	"gui.pingpong.settings.title": "Ping Pong Mod Settings",
 	"gui.pingpong.settings.serve_mode": "Serve Mode: %s",
-	"gui.pingpong.settings.trail_particles": "Ball Trail Particles: %s",
 	"gui.pingpong.settings.paddle_speed": "Paddle Move Speed: %s",
 	"gui.pingpong.settings.speed_off": "Off (Vanilla)",
 	"gui.pingpong.settings.speed_lvl": "Level %d (Speed Effect)",
