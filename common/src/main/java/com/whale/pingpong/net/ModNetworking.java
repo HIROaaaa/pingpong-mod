@@ -142,14 +142,19 @@ public final class ModNetworking {
 
 		PingPongServices.client().registerS2C(MOTION_CHANNEL, buf -> {
 			int entityId = buf.readVarInt();
+			double px = buf.readDouble();
+			double py = buf.readDouble();
+			double pz = buf.readDouble();
 			double vx = buf.readDouble();
 			double vy = buf.readDouble();
 			double vz = buf.readDouble();
 			float sx = buf.readFloat();
 			float sy = buf.readFloat();
 			float sz = buf.readFloat();
+			boolean smashShot = buf.readBoolean();
+			int revision = buf.readVarInt();
 			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
-					applyMotion(entityId, vx, vy, vz, sx, sy, sz));
+					applyMotion(entityId, px, py, pz, vx, vy, vz, sx, sy, sz, smashShot, revision));
 		});
 	}
 
@@ -275,15 +280,18 @@ public final class ModNetworking {
 		});
 	}
 
-	/** 服务端：把球的最新速度 / 自旋推给所有能看到它的玩家。 */
+	/** 服务端：把球的最新位置 / 速度 / 自旋 / 必杀标记与修订号原子推给所有能看到它的玩家。 */
 	public static void broadcastBallMotion(PingPongBallEntity ball) {
 		if (!(ball.getWorld() instanceof ServerWorld)) {
 			return;
 		}
 		final ServerWorld serverWorld = (ServerWorld) ball.getWorld();
 		final int ballId = ball.getId();
+		final Vec3d pos = ball.getPos();
 		final Vec3d velocity = ball.getVelocity();
 		final Vec3d spin = ball.getSpin();
+		final boolean smashShot = ball.isSmashShot();
+		final int revision = ball.getMotionRevision();
 
 		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
 				PingPongServices.PLATFORM.trackingPlayers(ball));
@@ -298,12 +306,17 @@ public final class ModNetworking {
 		for (ServerPlayerEntity player : receivers) {
 			PingPongServices.PLATFORM.sendToPlayer(player, MOTION_CHANNEL, buf -> {
 				buf.writeVarInt(ballId);
+				buf.writeDouble(pos.x);
+				buf.writeDouble(pos.y);
+				buf.writeDouble(pos.z);
 				buf.writeDouble(velocity.x);
 				buf.writeDouble(velocity.y);
 				buf.writeDouble(velocity.z);
 				buf.writeFloat((float) spin.x);
 				buf.writeFloat((float) spin.y);
 				buf.writeFloat((float) spin.z);
+				buf.writeBoolean(smashShot);
+				buf.writeVarInt(revision);
 			});
 		}
 	}
@@ -606,7 +619,10 @@ public final class ModNetworking {
 		}
 	}
 
-	private static void applyMotion(int entityId, double vx, double vy, double vz, float sx, float sy, float sz) {
+	private static void applyMotion(int entityId, double px, double py, double pz,
+									double vx, double vy, double vz,
+									float sx, float sy, float sz,
+									boolean smashShot, int revision) {
 		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
 		if (client.world == null) {
 			return;
@@ -614,8 +630,7 @@ public final class ModNetworking {
 		Entity entity = client.world.getEntityById(entityId);
 		if (entity instanceof PingPongBallEntity) {
 			PingPongBallEntity ball = (PingPongBallEntity) entity;
-			ball.setVelocity(vx, vy, vz);
-			ball.applyClientSpin(new Vec3d(sx, sy, sz));
+			ball.applyAuthoritativeMotion(px, py, pz, vx, vy, vz, new Vec3d(sx, sy, sz), smashShot, revision);
 		}
 	}
 }
