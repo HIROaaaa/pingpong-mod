@@ -31,7 +31,7 @@ public final class MaidPingPongCompat {
 
 	public static void registerCommon(MaidLoaderBridge loaderBridge) {
 		bridge = loaderBridge;
-		Registrar.screenHandlerType("maid_pingpong_config", MaidPingPongConfigContainer.TYPE);
+		MaidPingPongConfigContainer.register();
 		PingPongBallEntity.registerReturnHandler((entity, stack) -> {
 			if (entity instanceof EntityMaid) {
 				ItemsUtil.giveItemToMaid((EntityMaid) entity, stack);
@@ -71,7 +71,7 @@ public final class MaidPingPongCompat {
 	}
 
 	public static void registerClient() {
-		PingPongServices.client().registerHandledScreen(MaidPingPongConfigContainer.TYPE, MaidPingPongConfigGui::new);
+		PingPongServices.client().registerHandledScreen(() -> MaidPingPongConfigContainer.TYPE, MaidPingPongConfigGui::new);
 	}
 
 	public static void sendDifficulty(int maidId, MaidPingPongDifficulty difficulty) {

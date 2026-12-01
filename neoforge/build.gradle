@@ -11,11 +11,32 @@ configurations {
 	developmentNeoForge.extendsFrom common
 }
 
+sourceSets {
+	main {
+		java {
+			srcDir rootProject.file('compat-maid/src/main/java')
+		}
+	}
+}
+
+def extDir = rootProject.layout.buildDirectory.dir('libs-external').get().asFile
+def tlmNeoForgeVersion = rootProject.tlm_neoforge_version
+def tlmNeoForgeJar = new File(extDir, "touhoulittlemaid-${tlmNeoForgeVersion}.jar")
+if (!tlmNeoForgeJar.exists() || tlmNeoForgeJar.length() < 1000000L) {
+	extDir.mkdirs()
+	def url = "https://cdn.modrinth.com/data/R0bDWFAW/versions/OWz8ZVwo/" +
+			"touhoulittlemaid-${tlmNeoForgeVersion.replace('+', '%2B')}.jar"
+	logger.lifecycle("下载 Touhou Little Maid NeoForge（编译期可选联动）：${url}")
+	tlmNeoForgeJar.withOutputStream { out -> new URL(url).openStream().withStream { input -> out << input } }
+}
+
 dependencies {
 	neoForge "net.neoforged:neoforge:${rootProject.neoforge_version}"
 
 	common(project(path: ':common', configuration: 'namedElements')) { transitive = false }
 	shadowCommon(project(path: ':common', configuration: 'transformProductionNeoForge')) { transitive = false }
+
+	modCompileOnly files(tlmNeoForgeJar)
 }
 
 processResources {

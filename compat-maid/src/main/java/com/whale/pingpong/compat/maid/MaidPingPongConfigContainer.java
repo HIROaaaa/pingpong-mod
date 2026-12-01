@@ -3,6 +3,7 @@ package com.whale.pingpong.compat.maid;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.inventory.container.task.TaskConfigContainer;
 import com.whale.pingpong.platform.PingPongServices;
+import com.whale.pingpong.util.Registrar;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.screen.ScreenHandlerType;
@@ -12,10 +13,16 @@ import net.minecraft.screen.ScreenHandlerType;
  */
 public class MaidPingPongConfigContainer extends TaskConfigContainer {
 
-	public static final ScreenHandlerType<MaidPingPongConfigContainer> TYPE =
-			PingPongServices.PLATFORM.createExtendedScreenHandlerType(
-					(id, inv, data) -> new MaidPingPongConfigContainer(id, inv, data.readInt())
-			);
+	public static ScreenHandlerType<MaidPingPongConfigContainer> TYPE;
+
+	public static void register() {
+		Registrar.screenHandlerType(
+				"maid_pingpong_config",
+				() -> PingPongServices.PLATFORM.createExtendedScreenHandlerType(
+						(id, inv, data) -> new MaidPingPongConfigContainer(id, inv, data.readInt())
+				),
+				v -> TYPE = v);
+	}
 
 	public MaidPingPongConfigContainer(int id, PlayerInventory inventory, int entityId) {
 		super(TYPE, id, inventory, entityId);

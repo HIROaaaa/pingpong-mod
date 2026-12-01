@@ -242,6 +242,6 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 
 	@Override
 	public void initOptionalMaidClient() {
-		// 可选联动在 1.21.1 默认按需扩展，缺省自动降级跳过
+		com.whale.pingpong.compat.maid.MaidPingPongCompat.registerClient();
 	}
 }

@@ -18,6 +18,9 @@
 		"client": [
 			"com.whale.pingpong.fabric.PingPongFabricClient"
 		],
+		"little_maid_extension": [
+			"com.whale.pingpong.compat.maid.MaidPingPongExtension"
+		],
 		"modmenu": [
 			"com.whale.pingpong.fabric.compat.modmenu.PingPongModMenuIntegration"
 		]
@@ -34,5 +37,8 @@
 	"recommends": {
 		"player-animator": "*",
 		"bendy-lib": "*"
+	},
+	"suggests": {
+		"touhou_little_maid": "*"
 	}
 }

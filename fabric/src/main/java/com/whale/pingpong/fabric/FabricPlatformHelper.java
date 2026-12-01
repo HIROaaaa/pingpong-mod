@@ -268,6 +268,6 @@ public final class FabricPlatformHelper implements PlatformHelper {
 
 	@Override
 	public void initOptionalMaidCommon() {
-		// 可选联动在 1.21.1 默认按需扩展，缺省自动降级跳过
+		FabricMaidBridge.initCommon();
 	}
 }

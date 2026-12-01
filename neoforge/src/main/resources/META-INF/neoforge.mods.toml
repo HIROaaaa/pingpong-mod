@@ -33,3 +33,10 @@ type="optional"
 versionRange="[1.0,)"
 ordering="AFTER"
 side="CLIENT"
+
+[[dependencies.pingpong]]
+modId="touhou_little_maid"
+type="optional"
+versionRange="[1.5,)"
+ordering="AFTER"
+side="BOTH"

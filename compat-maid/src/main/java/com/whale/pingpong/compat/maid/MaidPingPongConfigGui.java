@@ -17,7 +17,7 @@ import java.util.List;
  */
 public class MaidPingPongConfigGui extends MaidTaskConfigGui<MaidPingPongConfigContainer> {
 
-	private static final Identifier BG = new Identifier(TouhouLittleMaid.MOD_ID, "textures/gui/default_task_config.png");
+	private static final Identifier BG = Identifier.of(TouhouLittleMaid.MOD_ID, "textures/gui/default_task_config.png");
 
 	private MaidPingPongDifficulty currentDifficulty;
 	private MaidPingPongDrillMode currentDrillMode;
