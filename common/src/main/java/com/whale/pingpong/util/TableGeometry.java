@@ -88,7 +88,7 @@ public final class TableGeometry {
 		}
 
 		public double ballSpeedMultiplier() {
-			return this.isGiant ? 2.65 : 1.0;
+			return this.isGiant ? 4.15 : 1.0;
 		}
 
 		public double distanceOutside(Vec3d pos) {
@@ -214,7 +214,7 @@ public final class TableGeometry {
 		if (world == null || from == null) {
 			return null;
 		}
-		TableSpec giant = findGiantTableNear(world, from, 28.0);
+		TableSpec giant = findGiantTableNear(world, from, 42.0);
 		BlockPos stdAnchor = findStandardTable(world, from);
 		if (stdAnchor == null) {
 			return giant;

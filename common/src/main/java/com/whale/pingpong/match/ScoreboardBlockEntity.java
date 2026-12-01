@@ -1249,7 +1249,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			sideSign = isA ? -1 : 1;
 		}
 
-		Box search = Box.of(center, (halfAlong + 20.0) * 2.0, 12.0, (halfAcross + 16.0) * 2.0);
+		Box search = Box.of(center, (halfAlong + 34.0) * 2.0, 12.0, (halfAcross + 26.0) * 2.0);
 		List<LivingEntity> all = world.getEntitiesByClass(LivingEntity.class, search,
 				e -> e.isAlive() && !e.isSpectator() && isEntityHoldingAnyPaddle(e));
 		int added = 0;
