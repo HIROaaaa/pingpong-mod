@@ -1,5 +1,6 @@
 package com.whale.pingpong.compat.maid;
 
+import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
 import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
@@ -29,7 +30,13 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * 车万女仆联动通用初始化与网络通道（Fabric Orihime 与 Forge 官方 1.5.3 共用）。
@@ -37,6 +44,8 @@ import java.util.List;
 public final class MaidPingPongCompat {
 
 	public static final Identifier MAID_DIFFICULTY_CHANNEL = PingPongMod.id("maid_pingpong_difficulty");
+	public static final String MODEL_WINE_FOX = "geckolib:winefox";
+	public static final String MODEL_SNOW_FOX = "geckolib:winefox_blue";
 	private static final String ARENA_MAID_TAG = "PingPongArenaSpawned";
 	private static MaidLoaderBridge bridge;
 
@@ -98,6 +107,17 @@ public final class MaidPingPongCompat {
 			public int clearArenaMaids(ServerWorld world, TableGeometry.TableSpec table) {
 				return discardArenaMaids(world, table);
 			}
+
+			@Override
+			public int setArenaSkins(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board,
+									 String teamTarget, String modelId) {
+				return applyArenaSkins(world, table, board, teamTarget, modelId);
+			}
+
+			@Override
+			public String diagnoseArenaMaids(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board) {
+				return buildArenaDiagnostics(world, table, board);
+			}
 		});
 	}
 
@@ -150,35 +170,45 @@ public final class MaidPingPongCompat {
 		int teamSize = 50;
 		List<LivingEntity> teamA = new ArrayList<LivingEntity>(teamSize);
 		List<LivingEntity> teamB = new ArrayList<LivingEntity>(teamSize);
-		BlockPos anchor = table.anchor != null ? table.anchor : BlockPos.ofFloored(table.center);
 
 		for (int s = 0; s < 2; s++) {
 			int sideSign = s == 0 ? -1 : 1;
 			List<LivingEntity> list = s == 0 ? teamA : teamB;
+			String factionModelId = sideSign < 0 ? MODEL_WINE_FOX : MODEL_SNOW_FOX;
 			for (int idx = 0; idx < teamSize; idx++) {
 				Vec3d spawnPos = ArenaBallPredictionCache.computeArenaGridSpot(table, sideSign, idx, teamSize);
+				BlockPos maidHomePos = BlockPos.ofFloored(spawnPos);
 				Vec3d toCenter = table.center.subtract(spawnPos);
 				float yaw = (float) (MathHelper.atan2(toCenter.z, toCenter.x) * 57.29577951308232) - 90.0F;
 				EntityMaid maid = new EntityMaid(world);
 				maid.refreshPositionAndAngles(spawnPos.x, spawnPos.y, spawnPos.z, yaw, 0.0F);
-				maid.initialize(world, world.getLocalDifficulty(BlockPos.ofFloored(spawnPos)),
+				maid.initialize(world, world.getLocalDifficulty(maidHomePos),
 						SpawnReason.COMMAND, null, null);
+				// 在 initialize 之后统一设置阵营皮肤与全天居家模式（Home 锚定到女仆自身端线格，严禁锚到球台中心）
+				maid.setModelId(factionModelId);
 				maid.setYaw(yaw);
 				maid.setHeadYaw(yaw);
 				maid.bodyYaw = yaw;
 				maid.setOwner(actor);
+				maid.setInSittingPose(false);
+				maid.setSchedule(MaidSchedule.ALL);
 				maid.setHomeModeEnable(true);
-				maid.getSchedulePos().setWorkPos(anchor);
-				maid.getSchedulePos().setIdlePos(anchor);
-				maid.getSchedulePos().setSleepPos(anchor);
-				maid.getSchedulePos().setHomeModeEnable(maid, anchor);
+				maid.getSchedulePos().setWorkPos(maidHomePos);
+				maid.getSchedulePos().setIdlePos(maidHomePos);
+				maid.getSchedulePos().setSleepPos(maidHomePos);
+				maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
+				maid.getSchedulePos().setConfigured(true);
+				maid.getSchedulePos().setHomeModeEnable(maid, maidHomePos);
+				maid.setPositionTarget(maidHomePos, 48);
 				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.GIANT_MAID_PINGPONG_PADDLE));
-				ItemsUtil.giveItemToMaid(maid, new ItemStack(ModItems.PINGPONG_BALL, 4));
+				maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.PINGPONG_BALL, 16));
+				ItemsUtil.giveItemToMaid(maid, new ItemStack(ModItems.PINGPONG_BALL, 16));
 				TaskManager.findTask(MaidPingPongTask.UID).ifPresent(maid::setTask);
 				maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
 						new MaidPingPongData(chosenDiff, MaidPingPongDrillMode.VERSUS));
 				maid.addCommandTag(ARENA_MAID_TAG);
 				if (world.spawnEntity(maid)) {
+					maid.refreshBrain(world);
 					list.add(maid);
 				}
 			}
@@ -187,7 +217,157 @@ public final class MaidPingPongCompat {
 		if (board != null) {
 			board.setNoRulesRostersAndStart(world, teamA, teamB, -1, true);
 		}
+		PingPongMod.LOGGER.info(
+				"[pingpong] 50v50 spawn complete: teamA={} ({}), teamB={} ({}), diff={}, board={}, server={}",
+				teamA.size(), MODEL_WINE_FOX, teamB.size(), MODEL_SNOW_FOX, chosenDiff.name(),
+				board != null ? board.getPos().toShortString() : "none",
+				board != null ? board.getCurrentServerUuid() : "none");
 		return teamA.size() + teamB.size();
+	}
+
+	public static String resolveModelAlias(String rawModelId) {
+		if (rawModelId == null) {
+			return MODEL_WINE_FOX;
+		}
+		String trimmed = rawModelId.trim();
+		String lower = trimmed.toLowerCase(Locale.ROOT);
+		if ("wine_fox".equals(lower) || "winefox".equals(lower) || "red_fox".equals(lower) || "酒狐".equals(trimmed)) {
+			return MODEL_WINE_FOX;
+		}
+		if ("snow_fox".equals(lower) || "snowfox".equals(lower) || "blue_fox".equals(lower)
+				|| "winefox_blue".equals(lower) || "雪狐".equals(trimmed)) {
+			return MODEL_SNOW_FOX;
+		}
+		return trimmed;
+	}
+
+	private static int applyArenaSkins(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board,
+									   String teamTarget, String rawModelId) {
+		if (world == null || rawModelId == null || rawModelId.trim().isEmpty()) {
+			return 0;
+		}
+		String resolvedModelId = resolveModelAlias(rawModelId);
+		String teamKey = teamTarget == null ? "all" : teamTarget.trim().toLowerCase(Locale.ROOT);
+		Set<EntityMaid> targets = new LinkedHashSet<EntityMaid>();
+
+		if (board != null && board.isNoRulesMode()) {
+			int sideA = board.getSideSignA();
+			if ("a".equals(teamKey) || "all".equals(teamKey)) {
+				collectTeamMaids(world, board.getNoRulesTeamCopy(sideA), targets);
+			}
+			if ("b".equals(teamKey) || "all".equals(teamKey)) {
+				collectTeamMaids(world, board.getNoRulesTeamCopy(-sideA), targets);
+			}
+		}
+
+		Vec3d center = table != null ? table.center : (board != null ? Vec3d.ofCenter(board.getPos()) : null);
+		if (center != null) {
+			double radius = (table != null && table.isGiant) ? 54.0 : 28.0;
+			Vec3d uAxis = (table == null || table.alongX) ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
+			int sideA = board != null ? board.getSideSignA() : -1;
+			List<EntityMaid> nearby = world.getEntitiesByClass(
+					EntityMaid.class,
+					Box.of(center, radius * 2.0, 24.0, radius * 2.0),
+					m -> m != null && m.isAlive() && (m.getCommandTags().contains(ARENA_MAID_TAG) || isHoldingMaidPaddle(m)));
+			for (int i = 0; i < nearby.size(); i++) {
+				EntityMaid m = nearby.get(i);
+				if ("all".equals(teamKey)) {
+					targets.add(m);
+				} else {
+					int assigned = board != null ? board.assignedSideSign(m.getUuid()) : 0;
+					if (assigned == 0) {
+						double u = m.getPos().subtract(center).dotProduct(uAxis);
+						assigned = u < 0.0 ? -1 : 1;
+					}
+					boolean isA = (assigned == sideA);
+					if (("a".equals(teamKey) && isA) || ("b".equals(teamKey) && !isA)) {
+						targets.add(m);
+					}
+				}
+			}
+		}
+
+		int updated = 0;
+		for (EntityMaid m : targets) {
+			m.setModelId(resolvedModelId);
+			updated++;
+		}
+		PingPongMod.LOGGER.info("[pingpong] Applied arena skin team={} model={} count={}", teamKey, resolvedModelId, updated);
+		return updated;
+	}
+
+	private static void collectTeamMaids(ServerWorld world, List<UUID> uuids, Set<EntityMaid> out) {
+		for (int i = 0; i < uuids.size(); i++) {
+			Entity e = world.getEntity(uuids.get(i));
+			if (e instanceof EntityMaid && e.isAlive()) {
+				out.add((EntityMaid) e);
+			}
+		}
+	}
+
+	private static String buildArenaDiagnostics(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board) {
+		Vec3d center = table != null ? table.center : (board != null ? Vec3d.ofCenter(board.getPos()) : Vec3d.ZERO);
+		double radius = (table != null && table.isGiant) ? 54.0 : 28.0;
+		List<EntityMaid> maids = world.getEntitiesByClass(
+				EntityMaid.class,
+				Box.of(center, radius * 2.0, 24.0, radius * 2.0),
+				m -> m != null && m.isAlive());
+		int pingTask = 0;
+		int homeCount = 0;
+		int sittingCount = 0;
+		int paddleCount = 0;
+		int ballCount = 0;
+		int anchorTrapped = 0;
+		Map<String, Integer> skins = new HashMap<String, Integer>();
+		BlockPos tableAnchor = table != null ? table.anchor : null;
+		UUID serverUuid = board != null ? board.getCurrentServerUuid() : null;
+		String serverInfo = "none";
+
+		for (int i = 0; i < maids.size(); i++) {
+			EntityMaid m = maids.get(i);
+			if (m.getTask() != null && MaidPingPongTask.UID.equals(m.getTask().getUid())) {
+				pingTask++;
+			}
+			if (m.isHomeModeEnable()) {
+				homeCount++;
+			}
+			if (m.isMaidInSittingPose()) {
+				sittingCount++;
+			}
+			if (isHoldingMaidPaddle(m)) {
+				paddleCount++;
+			}
+			if (hasPingPongBall(m)) {
+				ballCount++;
+			}
+			if (tableAnchor != null && tableAnchor.equals(m.getSchedulePos().getWorkPos())) {
+				anchorTrapped++;
+			}
+			String modelId = m.getModelId();
+			Integer prev = skins.get(modelId);
+			skins.put(modelId, prev == null ? 1 : prev + 1);
+			if (serverUuid != null && serverUuid.equals(m.getUuid())) {
+				serverInfo = String.format(Locale.ROOT,
+						"pos=(%.1f,%.1f,%.1f),distCenter=%.1f,task=%s,home=%s,sit=%s,ball=%s,workPos=%s",
+						m.getX(), m.getY(), m.getZ(),
+						m.getPos().distanceTo(center),
+						m.getTask() != null ? m.getTask().getUid().toString() : "null",
+						m.isHomeModeEnable(), m.isMaidInSittingPose(), hasPingPongBall(m),
+						m.getSchedulePos().getWorkPos().toShortString());
+			}
+		}
+		List<PingPongBallEntity> balls = world.getEntitiesByClass(
+				PingPongBallEntity.class,
+				Box.of(center, radius * 2.0, 24.0, radius * 2.0),
+				b -> !b.isRemoved());
+		String ballInfo = balls.isEmpty() ? "none"
+				: String.format(Locale.ROOT, "pos=(%.1f,%.1f,%.1f),await=%s,age=%d",
+				balls.get(0).getX(), balls.get(0).getY(), balls.get(0).getZ(),
+				balls.get(0).isAwaitingServe(), balls.get(0).age);
+		return String.format(Locale.ROOT,
+				"maids=%d, taskPingPong=%d, home=%d, sitting=%d, paddle=%d, hasBall=%d, workAtTableCenter=%d\nskins=%s\nserver=%s\nball=%s",
+				maids.size(), pingTask, homeCount, sittingCount, paddleCount, ballCount, anchorTrapped,
+				skins, serverInfo, ballInfo);
 	}
 
 	private static int discardArenaMaids(ServerWorld world, TableGeometry.TableSpec table) {

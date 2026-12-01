@@ -256,5 +256,8 @@
 	"message.pingpong.arena.maid_required": "Touhou Little Maid is not installed; 50v50 spawn unavailable.",
 	"message.pingpong.arena.no_scoreboard": "No Scoreboard found near the table (must be within range).",
 	"message.pingpong.arena.no_table": "No standard or giant ping pong table found nearby.",
-	"message.pingpong.arena.player_only": "Only a player can execute /pingpong arena spawn50v50 (to set maid ownership)."
+	"message.pingpong.arena.player_only": "Only a player can execute /pingpong arena spawn50v50 (to set maid ownership).",
+	"message.pingpong.arena.skin_updated": "Updated %d Team %s maid skins to [%s].",
+	"message.pingpong.arena.skin_none": "No matching arena maids found near the table to re-skin.",
+	"message.pingpong.arena.skin_invalid_team": "Invalid team '%s': use a, b, or all."
 }
