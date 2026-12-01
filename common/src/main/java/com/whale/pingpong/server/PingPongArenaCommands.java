@@ -27,12 +27,17 @@ import java.util.Locale;
  */
 public final class PingPongArenaCommands {
 
-	/** 可选女仆生成/清理桥接回调。 */
+	/** 可选女仆生成/清理/换肤/诊断桥接回调。 */
 	public interface ArenaMaidHandler {
 		int spawn50v50(ServerWorld world, ServerPlayerEntity actor, TableGeometry.TableSpec table,
 						ScoreboardBlockEntity board, MaidPingPongDifficulty difficulty);
 
 		int clearArenaMaids(ServerWorld world, TableGeometry.TableSpec table);
+
+		int setArenaSkins(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board,
+						  String teamTarget, String modelId);
+
+		String diagnoseArenaMaids(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board);
 	}
 
 	private static volatile ArenaMaidHandler maidHandler;
@@ -65,6 +70,30 @@ public final class PingPongArenaCommands {
 										})
 										.executes(ctx -> executeSpawn50v50(
 												ctx.getSource(), StringArgumentType.getString(ctx, "difficulty")))))
+						.then(CommandManager.literal("skin")
+								.then(CommandManager.argument("team", StringArgumentType.word())
+										.suggests((ctx, builder) -> {
+											for (String name : new String[]{"a", "b", "all"}) {
+												builder.suggest(name);
+											}
+											return builder.buildFuture();
+										})
+										.then(CommandManager.argument("model_id", StringArgumentType.greedyString())
+												.suggests((ctx, builder) -> {
+													for (String name : new String[]{
+															"wine_fox", "snow_fox",
+															"geckolib:winefox", "geckolib:winefox_blue"
+													}) {
+														builder.suggest(name);
+													}
+													return builder.buildFuture();
+												})
+												.executes(ctx -> executeSkin(
+														ctx.getSource(),
+														StringArgumentType.getString(ctx, "team"),
+														StringArgumentType.getString(ctx, "model_id"))))))
+						.then(CommandManager.literal("diag")
+								.executes(ctx -> executeDiag(ctx.getSource())))
 						.then(CommandManager.literal("clear")
 								.executes(ctx -> executeClear(ctx.getSource())))));
 	}
@@ -141,6 +170,58 @@ public final class PingPongArenaCommands {
 		final int finalCount = removedMaids;
 		source.sendFeedback(() -> Text.translatable("message.pingpong.arena.cleared", finalCount)
 				.formatted(Formatting.AQUA), true);
+		return 1;
+	}
+
+	private static int executeSkin(ServerCommandSource source, String teamRaw, String modelRaw) {
+		ArenaMaidHandler handler = maidHandler;
+		if (handler == null) {
+			source.sendError(Text.translatable("message.pingpong.arena.maid_required"));
+			return 0;
+		}
+		String team = teamRaw == null ? "" : teamRaw.trim().toLowerCase(Locale.ROOT);
+		if (!"a".equals(team) && !"b".equals(team) && !"all".equals(team)) {
+			source.sendError(Text.translatable("message.pingpong.arena.skin_invalid_team", teamRaw));
+			return 0;
+		}
+		ServerWorld world = source.getWorld();
+		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, source.getPosition());
+		Vec3d ref = table != null ? table.center : source.getPosition();
+		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(world, ref);
+		int updated = handler.setArenaSkins(world, table, board, team, modelRaw);
+		if (updated <= 0) {
+			source.sendError(Text.translatable("message.pingpong.arena.skin_none"));
+			return 0;
+		}
+		final String shownModel = modelRaw == null ? "" : modelRaw.trim();
+		final int finalUpdated = updated;
+		source.sendFeedback(() -> Text.translatable("message.pingpong.arena.skin_updated",
+				finalUpdated, team.toUpperCase(Locale.ROOT), shownModel).formatted(Formatting.LIGHT_PURPLE), true);
+		return 1;
+	}
+
+	private static int executeDiag(ServerCommandSource source) {
+		ServerWorld world = source.getWorld();
+		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, source.getPosition());
+		Vec3d ref = table != null ? table.center : source.getPosition();
+		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(world, ref);
+		StringBuilder sb = new StringBuilder();
+		sb.append("[ArenaDiag] table=").append(table == null ? "none"
+				: (table.isGiant ? "giant(" + table.anchor.toShortString() + ")" : "std(" + table.anchor.toShortString() + ")"));
+		sb.append(" board=").append(board == null ? "none"
+				: ("mode=" + (board.isNoRulesMode() ? "NO_RULES" : (board.isDoublesMode() ? "DOUBLES" : "SINGLES"))
+				+ ",phase=" + board.getPhase()
+				+ ",A=" + board.getNoRulesTeamCopy(-1).size()
+				+ ",B=" + board.getNoRulesTeamCopy(1).size()
+				+ ",srv=" + board.getCurrentServerUuid()));
+		ArenaMaidHandler handler = maidHandler;
+		if (handler != null) {
+			sb.append('\n').append(handler.diagnoseArenaMaids(world, table, board));
+		} else {
+			sb.append("\nmaidHandler=null");
+		}
+		final String report = sb.toString();
+		source.sendFeedback(() -> Text.literal(report).formatted(Formatting.YELLOW), false);
 		return 1;
 	}
 
