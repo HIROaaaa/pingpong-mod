@@ -58,6 +58,15 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 		int rightGames = aOnRight ? entity.getGamesA() : entity.getGamesB();
 
 		String mainScore = leftScore + " : " + rightScore;
+		if (entity.isNoRulesMode() && (entity.getTeamACount() > 2 || entity.getTeamBCount() > 2)) {
+			int leftCount = aOnRight ? entity.getTeamBCount() : entity.getTeamACount();
+			int rightCount = aOnRight ? entity.getTeamACount() : entity.getTeamBCount();
+			String rosterLine = I18n.translate("gui.pingpong.scoreboard.roster_line", leftCount, rightCount);
+			int xRoster = -this.textRenderer.getWidth(rosterLine) / 2;
+			this.textRenderer.draw(rosterLine, xRoster, -18, 0xFFCCCCCC, false,
+					matrices.peek().getPositionMatrix(), vertexConsumers,
+					TextRenderer.TextLayerType.NORMAL, 0, light);
+		}
 		int xMain = -this.textRenderer.getWidth(mainScore) / 2;
 		this.textRenderer.draw(mainScore, xMain, -8, 0xFFFFFF, false,
 				matrices.peek().getPositionMatrix(), vertexConsumers,
@@ -87,13 +96,11 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 		if (entity.getWorld() == null) {
 			return false;
 		}
-		BlockPos tablePos = TableGeometry.findTable(entity.getWorld(), Vec3d.ofCenter(entity.getPos()));
-		if (tablePos == null) {
+		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(entity.getWorld(), Vec3d.ofCenter(entity.getPos()));
+		if (spec == null) {
 			return false;
 		}
-		BlockState tableState = entity.getWorld().getBlockState(tablePos);
-		boolean alongX = !tableState.isOf(ModBlocks.PINGPONG_TABLE) || tableState.get(PingPongTableBlock.ALONG_X);
-		Vec3d uAxis = alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
+		Vec3d uAxis = spec.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
 		Vec3d sideA = uAxis.multiply(entity.getSideSignA());
 		double rad = Math.toRadians(yawDeg);
 		Vec3d faceRight = new Vec3d(-Math.cos(rad), 0.0, Math.sin(rad));

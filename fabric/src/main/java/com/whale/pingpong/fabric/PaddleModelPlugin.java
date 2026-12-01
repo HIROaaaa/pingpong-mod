@@ -25,6 +25,8 @@ public final class PaddleModelPlugin implements ModelLoadingPlugin {
 			new ModelIdentifier(new Identifier("pingpong", "pingpong_paddle"), "inventory");
 	private static final ModelIdentifier MAID_PADDLE_MODEL =
 			new ModelIdentifier(new Identifier("pingpong", "maid_pingpong_paddle"), "inventory");
+	private static final ModelIdentifier GIANT_MAID_PADDLE_MODEL =
+			new ModelIdentifier(new Identifier("pingpong", "giant_maid_pingpong_paddle"), "inventory");
 
 	private static boolean loggedOnce;
 	private static int tickCounter;
@@ -139,12 +141,14 @@ public final class PaddleModelPlugin implements ModelLoadingPlugin {
 				com.whale.pingpong.PingPongMod.LOGGER.info(
 						"[pingpong] 模型烘焙回调：收到 {}（期望 {}）", id, PADDLE_MODEL);
 			}
-			if (model == null || (!PADDLE_MODEL.equals(id) && !MAID_PADDLE_MODEL.equals(id))) {
+			if (model == null || (!PADDLE_MODEL.equals(id) && !MAID_PADDLE_MODEL.equals(id) && !GIANT_MAID_PADDLE_MODEL.equals(id))) {
 				return model;
 			}
+			boolean giant = GIANT_MAID_PADDLE_MODEL.equals(id);
+			float scale = giant ? com.whale.pingpong.item.GiantMaidPingPongPaddleItem.MODEL_SCALE : 1.0F;
 			com.whale.pingpong.PingPongMod.LOGGER.info(
-					"[pingpong] 球拍模型已换成代码生成的几何（圆形拍面 + 三层结构 + 三段手柄）");
-			return new PaddleBakedModel(model, PADDLE_MODEL.equals(id));
+					"[pingpong] 球拍模型已换成代码生成的几何（scale={}）", scale);
+			return new PaddleBakedModel(model, PADDLE_MODEL.equals(id), scale);
 		});
 	}
 }

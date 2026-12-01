@@ -34,8 +34,10 @@ public final class ModItemGroups {
 							entries.add(PingPongPaddleItem.dyedStack(0xEC4899));
 							entries.add(PingPongPaddleItem.dyedStack(0x06B6D4));
 							entries.add(ModItems.MAID_PINGPONG_PADDLE);
+							entries.add(ModItems.GIANT_MAID_PINGPONG_PADDLE);
 							entries.add(ModItems.PINGPONG_BALL);
 							entries.add(ModBlocks.PINGPONG_TABLE.asItem());
+							entries.add(ModBlocks.GIANT_PINGPONG_TABLE_ITEM);
 							entries.add(ModBlocks.SCOREBOARD_ITEM);
 							entries.add(ModBlocks.BLUE_COURT_FLOOR);
 							entries.add(ModBlocks.CYAN_COURT_FLOOR);
@@ -44,6 +46,7 @@ public final class ModItemGroups {
 							entries.add(ModBlocks.GREEN_COURT_FLOOR);
 							entries.add(ModBlocks.ORANGE_COURT_FLOOR);
 							entries.add(ModItems.PINGPONG_HALL_BUILDER);
+							entries.add(ModItems.GIANT_PINGPONG_HALL_BUILDER);
 							entries.add(ModItems.PINGPONG_GUIDEBOOK);
 						}
 				),

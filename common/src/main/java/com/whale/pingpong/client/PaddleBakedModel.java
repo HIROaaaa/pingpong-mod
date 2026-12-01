@@ -48,19 +48,30 @@ public final class PaddleBakedModel implements BakedModel {
 	private static final float[] UV_WOOD = {0.0F, 8.0F, 8.0F, 16.0F};
 	private static final float[] UV_WOOD_SIDE = {8.0F, 8.0F, 16.0F, 16.0F};
 
+	/** FL 喇叭柄主握区缩放锚点（模型像素），确保放大后手掌依然严丝合缝握在手柄上且拍面朝外上延展不插地 */
+	private static final float SCALE_ANCHOR_X = 8.0F;
+	private static final float SCALE_ANCHOR_Y = 2.8F;
+	private static final float SCALE_ANCHOR_Z = 8.0F;
+
 	private final BakedModel original;
 	private final Sprite sprite;
 	private final boolean tintableRubber;
+	private final float modelScale;
 	private volatile List<BakedQuad> cachedQuads;
 
 	public PaddleBakedModel(BakedModel original) {
-		this(original, true);
+		this(original, true, 1.0F);
 	}
 
 	public PaddleBakedModel(BakedModel original, boolean tintableRubber) {
+		this(original, tintableRubber, 1.0F);
+	}
+
+	public PaddleBakedModel(BakedModel original, boolean tintableRubber, float modelScale) {
 		this.original = original;
 		this.sprite = original.getParticleSprite();
 		this.tintableRubber = tintableRubber;
+		this.modelScale = modelScale > 0.01F ? modelScale : 1.0F;
 	}
 
 	@Override
@@ -217,24 +228,36 @@ public final class PaddleBakedModel implements BakedModel {
 	 * 直接按原版 {@code VertexFormats.POSITION_COLOR_TEXTURE_LIGHT_NORMAL} 打包 32-int {@link BakedQuad}。
 	 * 兼容 Vanilla / Sodium / Iris，完全不经过 Indigo MeshBuilder。
 	 */
+	private float scaleX(float x) {
+		return (SCALE_ANCHOR_X + (x - SCALE_ANCHOR_X) * this.modelScale) * PX;
+	}
+
+	private float scaleY(float y) {
+		return (SCALE_ANCHOR_Y + (y - SCALE_ANCHOR_Y) * this.modelScale) * PX;
+	}
+
+	private float scaleZ(float z) {
+		return (SCALE_ANCHOR_Z + (z - SCALE_ANCHOR_Z) * this.modelScale) * PX;
+	}
+
 	private void emitQuad(List<BakedQuad> out, float[] uv, Direction dir,
 						  float x0, float y0, float z0,
 						  float x1, float y1, float z1,
 						  float x2, float y2, float z2,
 						  float x3, float y3, float z3,
 						  int tintIndex) {
-		float vx0 = x0 * PX;
-		float vy0 = y0 * PX;
-		float vz0 = z0 * PX;
-		float vx1 = x1 * PX;
-		float vy1 = y1 * PX;
-		float vz1 = z1 * PX;
-		float vx2 = x2 * PX;
-		float vy2 = y2 * PX;
-		float vz2 = z2 * PX;
-		float vx3 = x3 * PX;
-		float vy3 = y3 * PX;
-		float vz3 = z3 * PX;
+		float vx0 = scaleX(x0);
+		float vy0 = scaleY(y0);
+		float vz0 = scaleZ(z0);
+		float vx1 = scaleX(x1);
+		float vy1 = scaleY(y1);
+		float vz1 = scaleZ(z1);
+		float vx2 = scaleX(x2);
+		float vy2 = scaleY(y2);
+		float vz2 = scaleZ(z2);
+		float vx3 = scaleX(x3);
+		float vy3 = scaleY(y3);
+		float vz3 = scaleZ(z3);
 
 		// 计算精确单位面法线 (p1 - p0) × (p3 - p0)
 		float ax = vx1 - vx0;

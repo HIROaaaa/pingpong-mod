@@ -427,6 +427,13 @@ public final class ForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public void registerServerCommand(
+			Consumer<com.mojang.brigadier.CommandDispatcher<net.minecraft.server.command.ServerCommandSource>> registrar) {
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent event) ->
+				registrar.accept(event.getDispatcher()));
+	}
+
+	@Override
 	public void initOptionalMaidCommon() {
 		com.whale.pingpong.compat.maid.MaidPingPongCompat.registerCommon(new ForgeMaidBridge());
 	}

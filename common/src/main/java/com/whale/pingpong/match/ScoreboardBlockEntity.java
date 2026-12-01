@@ -1,5 +1,6 @@
 package com.whale.pingpong.match;
 
+import com.whale.pingpong.block.GiantPingPongTableBlock;
 import com.whale.pingpong.block.ModBlocks;
 import com.whale.pingpong.block.PingPongTableBlock;
 import com.whale.pingpong.item.MaidPingPongPaddleItem;
@@ -15,6 +16,9 @@ import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtList;
+import net.minecraft.nbt.NbtString;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.network.listener.ClientPlayPacketListener;
 import net.minecraft.network.packet.Packet;
@@ -32,21 +36,28 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * 记分牌方块实体：权威保存并同步正式乒乓球赛状态，严格实现国际乒联 11 分制规则：
- * - 单局 11 分制，先到 11 分且领先至少 2 分获胜；
- * - 10 平以前每人连续发 2 球后换发；10 平及以后每人轮换发 1 球（Deuce）；
- * - 局间交换场地与先发球权；决胜局任一方先到 5 分自动交换场地；
- * - 支持多局制（一局胜负 / 三局两胜 / 五局三胜）以及 玩家vs玩家、玩家vs女仆、女仆vs女仆。
+ * 记分牌方块实体：权威保存并同步正式乒乓球赛状态，支持：
+ * - 单打 / 双打（严格遵循 ITFF 11 分制、10 平后每球换发、双打发球对角线与轮流击球）；
+ * - 无规则大乱斗模式（支持 A/B 队无限人数混编 50v50+、按半场批量绑定、可选 11/21/50 目标分、取消轮转限制）。
  */
 public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHandlerFactory {
 
 	public static final int PHASE_WAITING = 0;
 	public static final int PHASE_PLAYING = 1;
 	public static final int PHASE_MATCH_OVER = 2;
+
+	public static final int MODE_SINGLES = 0;
+	public static final int MODE_DOUBLES = 1;
+	public static final int MODE_NO_RULES = 2;
 
 	private UUID participantA;
 	private String nameA = "";
@@ -65,9 +76,27 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private boolean readyB;
 
 	private boolean doublesMode = false;
+	private int matchMode = MODE_SINGLES;
+	private int targetPoints = 11;
 	private UUID doublesServerUuid;
 	private UUID doublesReceiverUuid;
 	private UUID doublesExpectedHitterUuid;
+
+	/** 无规则模式动态队伍成员列表与 O(1) 查找索引（支持 50v50+ 百人同台）。 */
+	private final List<UUID> noRulesTeamA = new ArrayList<UUID>();
+	private final List<UUID> noRulesTeamB = new ArrayList<UUID>();
+	private final Set<UUID> noRulesSetA = new HashSet<UUID>();
+	private final Set<UUID> noRulesSetB = new HashSet<UUID>();
+	private final Map<UUID, Integer> noRulesIndexA = new HashMap<UUID, Integer>();
+	private final Map<UUID, Integer> noRulesIndexB = new HashMap<UUID, Integer>();
+	private final List<UUID> noRulesPlayersA = new ArrayList<UUID>();
+	private final List<UUID> noRulesPlayersB = new ArrayList<UUID>();
+	private final List<String> noRulesPreviewA = new ArrayList<String>();
+	private final List<String> noRulesPreviewB = new ArrayList<String>();
+	private int noRulesCountA;
+	private int noRulesCountB;
+	private int noRulesServeCursorA;
+	private int noRulesServeCursorB;
 
 	private int scoreA;
 	private int scoreB;
@@ -134,17 +163,28 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	@Override
 	public Packet<ClientPlayPacketListener> toUpdatePacket() {
-		return BlockEntityUpdateS2CPacket.create(this);
+		return BlockEntityUpdateS2CPacket.create(this, be -> ((ScoreboardBlockEntity) be).createClientSyncNbt());
 	}
 
 	@Override
 	public NbtCompound toInitialChunkDataNbt() {
-		return this.createNbt();
+		return this.createClientSyncNbt();
+	}
+
+	/** 供网络下发的精简同步包：无规则百人模式只发送人数、前 4 人摘要与玩家自查名单，避免 NBT 超长。 */
+	public NbtCompound createClientSyncNbt() {
+		NbtCompound nbt = new NbtCompound();
+		writeSharedNbt(nbt, false);
+		return nbt;
 	}
 
 	@Override
 	protected void writeNbt(NbtCompound nbt) {
 		super.writeNbt(nbt);
+		writeSharedNbt(nbt, true);
+	}
+
+	private void writeSharedNbt(NbtCompound nbt, boolean fullDiskSave) {
 		if (this.participantA != null) {
 			nbt.putUuid("ParticipantA", this.participantA);
 		}
@@ -167,7 +207,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		nbt.putString("NameB2", this.nameB2);
 		nbt.putBoolean("B2IsMaid", this.b2IsMaid);
 		nbt.putBoolean("ReadyB", this.readyB);
-		nbt.putBoolean("DoublesMode", this.doublesMode);
+		nbt.putBoolean("DoublesMode", this.matchMode == MODE_DOUBLES);
+		nbt.putInt("MatchMode", this.matchMode);
+		nbt.putInt("TargetPoints", this.targetPoints);
 		if (this.doublesServerUuid != null) {
 			nbt.putUuid("DoublesSrv", this.doublesServerUuid);
 		}
@@ -203,6 +245,36 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		nbt.putInt("SmashScoresA", this.smashScoresA);
 		nbt.putInt("SmashScoresB", this.smashScoresB);
 		nbt.putString("LastJudge", this.lastJudgeText);
+
+		int countA = this.world != null && this.world.isClient ? this.noRulesCountA : this.noRulesTeamA.size();
+		int countB = this.world != null && this.world.isClient ? this.noRulesCountB : this.noRulesTeamB.size();
+		nbt.putInt("NoRulesCountA", countA);
+		nbt.putInt("NoRulesCountB", countB);
+		nbt.put("NoRulesPreviewA", writeStringList(this.noRulesPreviewA));
+		nbt.put("NoRulesPreviewB", writeStringList(this.noRulesPreviewB));
+		nbt.put("NoRulesPlayersA", writeUuidList(this.noRulesPlayersA));
+		nbt.put("NoRulesPlayersB", writeUuidList(this.noRulesPlayersB));
+		if (fullDiskSave) {
+			nbt.put("NoRulesTeamA", writeUuidList(this.noRulesTeamA));
+			nbt.put("NoRulesTeamB", writeUuidList(this.noRulesTeamB));
+		}
+	}
+
+	private static NbtList writeUuidList(List<UUID> list) {
+		NbtList out = new NbtList();
+		for (int i = 0; i < list.size(); i++) {
+			out.add(NbtString.of(list.get(i).toString()));
+		}
+		return out;
+	}
+
+	private static NbtList writeStringList(List<String> list) {
+		NbtList out = new NbtList();
+		int limit = Math.min(list.size(), 4);
+		for (int i = 0; i < limit; i++) {
+			out.add(NbtString.of(list.get(i)));
+		}
+		return out;
 	}
 
 	@Override
@@ -222,7 +294,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.nameB2 = nbt.getString("NameB2");
 		this.b2IsMaid = nbt.getBoolean("B2IsMaid");
 		this.readyB = nbt.getBoolean("ReadyB");
-		this.doublesMode = nbt.getBoolean("DoublesMode");
+		boolean oldDoubles = nbt.getBoolean("DoublesMode");
+		this.matchMode = nbt.contains("MatchMode") ? nbt.getInt("MatchMode") : (oldDoubles ? MODE_DOUBLES : MODE_SINGLES);
+		if (this.matchMode < MODE_SINGLES || this.matchMode > MODE_NO_RULES) {
+			this.matchMode = MODE_SINGLES;
+		}
+		this.doublesMode = (this.matchMode == MODE_DOUBLES);
+		int tp = nbt.getInt("TargetPoints");
+		this.targetPoints = (tp == 21 || tp == 50) ? tp : 11;
 		this.doublesServerUuid = nbt.containsUuid("DoublesSrv") ? nbt.getUuid("DoublesSrv") : null;
 		this.doublesReceiverUuid = nbt.containsUuid("DoublesRcv") ? nbt.getUuid("DoublesRcv") : null;
 		this.doublesExpectedHitterUuid = nbt.containsUuid("DoublesExp") ? nbt.getUuid("DoublesExp") : null;
@@ -251,7 +330,72 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.smashScoresA = nbt.getInt("SmashScoresA");
 		this.smashScoresB = nbt.getInt("SmashScoresB");
 		this.lastJudgeText = nbt.getString("LastJudge");
+
+		this.noRulesCountA = Math.max(0, nbt.getInt("NoRulesCountA"));
+		this.noRulesCountB = Math.max(0, nbt.getInt("NoRulesCountB"));
+		readStringList(nbt, "NoRulesPreviewA", this.noRulesPreviewA);
+		readStringList(nbt, "NoRulesPreviewB", this.noRulesPreviewB);
+		readUuidList(nbt, "NoRulesPlayersA", this.noRulesPlayersA);
+		readUuidList(nbt, "NoRulesPlayersB", this.noRulesPlayersB);
+		if (nbt.contains("NoRulesTeamA")) {
+			readUuidList(nbt, "NoRulesTeamA", this.noRulesTeamA);
+			readUuidList(nbt, "NoRulesTeamB", this.noRulesTeamB);
+			rebuildNoRulesIndices();
+		} else {
+			// 客户端更新包：用下发的玩家名单维持本机 Join/Leave 按钮状态
+			this.noRulesTeamA.clear();
+			this.noRulesTeamA.addAll(this.noRulesPlayersA);
+			this.noRulesTeamB.clear();
+			this.noRulesTeamB.addAll(this.noRulesPlayersB);
+			rebuildNoRulesIndices();
+		}
 		ScoreboardMatchRegistry.track(this);
+	}
+
+	private static void readUuidList(NbtCompound nbt, String key, List<UUID> out) {
+		out.clear();
+		if (!nbt.contains(key, NbtElement.LIST_TYPE)) {
+			return;
+		}
+		NbtList list = nbt.getList(key, NbtElement.STRING_TYPE);
+		for (int i = 0; i < list.size(); i++) {
+			try {
+				out.add(UUID.fromString(list.getString(i)));
+			} catch (IllegalArgumentException ignored) {
+			}
+		}
+	}
+
+	private static void readStringList(NbtCompound nbt, String key, List<String> out) {
+		out.clear();
+		if (!nbt.contains(key, NbtElement.LIST_TYPE)) {
+			return;
+		}
+		NbtList list = nbt.getList(key, NbtElement.STRING_TYPE);
+		for (int i = 0; i < list.size(); i++) {
+			out.add(list.getString(i));
+		}
+	}
+
+	private void rebuildNoRulesIndices() {
+		this.noRulesSetA.clear();
+		this.noRulesIndexA.clear();
+		for (int i = 0; i < this.noRulesTeamA.size(); i++) {
+			UUID uid = this.noRulesTeamA.get(i);
+			this.noRulesSetA.add(uid);
+			this.noRulesIndexA.put(uid, i);
+		}
+		this.noRulesSetB.clear();
+		this.noRulesIndexB.clear();
+		for (int i = 0; i < this.noRulesTeamB.size(); i++) {
+			UUID uid = this.noRulesTeamB.get(i);
+			this.noRulesSetB.add(uid);
+			this.noRulesIndexB.put(uid, i);
+		}
+		if (this.world == null || !this.world.isClient) {
+			this.noRulesCountA = this.noRulesTeamA.size();
+			this.noRulesCountB = this.noRulesTeamB.size();
+		}
 	}
 
 	public UUID getParticipantA() {
@@ -311,7 +455,65 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public boolean isDoublesMode() {
-		return this.doublesMode;
+		return this.matchMode == MODE_DOUBLES;
+	}
+
+	public boolean isNoRulesMode() {
+		return this.matchMode == MODE_NO_RULES;
+	}
+
+	public int getMatchMode() {
+		return this.matchMode;
+	}
+
+	public int getTargetPoints() {
+		return this.matchMode == MODE_NO_RULES ? this.targetPoints : 11;
+	}
+
+	public int getTeamACount() {
+		if (this.matchMode != MODE_NO_RULES) {
+			int c = this.participantA != null ? 1 : 0;
+			if (this.isDoublesMode() && this.participantA2 != null) {
+				c++;
+			}
+			return c;
+		}
+		return (this.world != null && this.world.isClient) ? this.noRulesCountA : this.noRulesTeamA.size();
+	}
+
+	public int getTeamBCount() {
+		if (this.matchMode != MODE_NO_RULES) {
+			int c = this.participantB != null ? 1 : 0;
+			if (this.isDoublesMode() && this.participantB2 != null) {
+				c++;
+			}
+			return c;
+		}
+		return (this.world != null && this.world.isClient) ? this.noRulesCountB : this.noRulesTeamB.size();
+	}
+
+	/** 供 100 名女仆 O(1) 查询自己在本队阵型中的 [slotIndex, teamSize]，不在名单返回 null。 */
+	public int[] getNoRulesSlotInfo(UUID uuid) {
+		if (this.matchMode != MODE_NO_RULES || uuid == null) {
+			return null;
+		}
+		Integer idxA = this.noRulesIndexA.get(uuid);
+		if (idxA != null) {
+			return new int[]{idxA.intValue(), this.noRulesTeamA.size()};
+		}
+		Integer idxB = this.noRulesIndexB.get(uuid);
+		if (idxB != null) {
+			return new int[]{idxB.intValue(), this.noRulesTeamB.size()};
+		}
+		return null;
+	}
+
+	public List<UUID> getNoRulesTeamCopy(int sideSign) {
+		if (this.matchMode != MODE_NO_RULES || sideSign == 0) {
+			return java.util.Collections.emptyList();
+		}
+		List<UUID> src = (sideSign == this.sideSignA) ? this.noRulesTeamA : this.noRulesTeamB;
+		return new ArrayList<UUID>(src);
 	}
 
 	public UUID getDoublesServerUuid() {
@@ -335,7 +537,17 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public String getTeamLabelA() {
-		if (!this.doublesMode) {
+		if (this.isNoRulesMode()) {
+			int count = this.getTeamACount();
+			if (count == 0) {
+				return "";
+			}
+			if (count == 1 && !this.noRulesPreviewA.isEmpty()) {
+				return this.noRulesPreviewA.get(0);
+			}
+			return Text.translatable("gui.pingpong.scoreboard.team_a_count", count).getString();
+		}
+		if (!this.isDoublesMode()) {
 			return this.nameA;
 		}
 		if (this.nameA.isEmpty() && this.nameA2.isEmpty()) {
@@ -345,7 +557,17 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public String getTeamLabelB() {
-		if (!this.doublesMode) {
+		if (this.isNoRulesMode()) {
+			int count = this.getTeamBCount();
+			if (count == 0) {
+				return "";
+			}
+			if (count == 1 && !this.noRulesPreviewB.isEmpty()) {
+				return this.noRulesPreviewB.get(0);
+			}
+			return Text.translatable("gui.pingpong.scoreboard.team_b_count", count).getString();
+		}
+		if (!this.isDoublesMode()) {
 			return this.nameB;
 		}
 		if (this.nameB.isEmpty() && this.nameB2.isEmpty()) {
@@ -508,14 +730,65 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public UUID getCurrentServerUuid() {
-		if (this.doublesMode && this.doublesServerUuid != null) {
+		if (this.isNoRulesMode()) {
+			List<UUID> team = getCurrentServerIndex() == 0 ? this.noRulesTeamA : this.noRulesTeamB;
+			if (team.isEmpty()) {
+				return null;
+			}
+			List<UUID> players = getCurrentServerIndex() == 0 ? this.noRulesPlayersA : this.noRulesPlayersB;
+			if (!players.isEmpty()) {
+				return players.get(0);
+			}
+			int cursor = getCurrentServerIndex() == 0 ? this.noRulesServeCursorA : this.noRulesServeCursorB;
+			return team.get(Math.floorMod(cursor, team.size()));
+		}
+		if (this.isDoublesMode() && this.doublesServerUuid != null) {
 			return this.doublesServerUuid;
 		}
 		return getCurrentServerIndex() == 0 ? this.participantA : this.participantB;
 	}
 
+	public LivingEntity resolveCurrentServerEntity(ServerWorld world) {
+		if (world == null) {
+			return null;
+		}
+		if (!this.isNoRulesMode()) {
+			UUID uid = getCurrentServerUuid();
+			return resolveLiving(world, uid);
+		}
+		boolean srvA = getCurrentServerIndex() == 0;
+		List<UUID> players = srvA ? this.noRulesPlayersA : this.noRulesPlayersB;
+		for (int i = 0; i < players.size(); i++) {
+			LivingEntity e = resolveLiving(world, players.get(i));
+			if (e != null && e.isAlive()) {
+				return e;
+			}
+		}
+		List<UUID> team = srvA ? this.noRulesTeamA : this.noRulesTeamB;
+		if (team.isEmpty()) {
+			return null;
+		}
+		int start = srvA ? this.noRulesServeCursorA : this.noRulesServeCursorB;
+		for (int step = 0; step < team.size(); step++) {
+			int idx = Math.floorMod(start + step, team.size());
+			LivingEntity e = resolveLiving(world, team.get(idx));
+			if (e != null && e.isAlive()) {
+				if (srvA) {
+					this.noRulesServeCursorA = (idx + 1) % team.size();
+				} else {
+					this.noRulesServeCursorB = (idx + 1) % team.size();
+				}
+				return e;
+			}
+		}
+		return null;
+	}
+
 	public String getCurrentServerName() {
-		if (this.doublesMode && this.doublesServerUuid != null) {
+		if (this.isNoRulesMode()) {
+			return getCurrentServerIndex() == 0 ? getTeamLabelA() : getTeamLabelB();
+		}
+		if (this.isDoublesMode() && this.doublesServerUuid != null) {
 			return nameOf(this.doublesServerUuid);
 		}
 		return getCurrentServerIndex() == 0 ? this.nameA : this.nameB;
@@ -525,10 +798,13 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (uuid == null) {
 			return false;
 		}
+		if (this.isNoRulesMode()) {
+			return this.noRulesSetA.contains(uuid) || this.noRulesSetB.contains(uuid);
+		}
 		if (uuid.equals(this.participantA) || uuid.equals(this.participantB)) {
 			return true;
 		}
-		return this.doublesMode && (uuid.equals(this.participantA2) || uuid.equals(this.participantB2));
+		return this.isDoublesMode() && (uuid.equals(this.participantA2) || uuid.equals(this.participantB2));
 	}
 
 	/** 若实体参与比赛且比赛正在进行，返回其应当站立的球台方向符号（-1 或 +1），否则返回 0。 */
@@ -536,10 +812,19 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.phase != PHASE_PLAYING || uuid == null) {
 			return 0;
 		}
-		if (uuid.equals(this.participantA) || (this.doublesMode && uuid.equals(this.participantA2))) {
+		if (this.isNoRulesMode()) {
+			if (this.noRulesSetA.contains(uuid)) {
+				return this.sideSignA;
+			}
+			if (this.noRulesSetB.contains(uuid)) {
+				return -this.sideSignA;
+			}
+			return 0;
+		}
+		if (uuid.equals(this.participantA) || (this.isDoublesMode() && uuid.equals(this.participantA2))) {
 			return this.sideSignA;
 		}
-		if (uuid.equals(this.participantB) || (this.doublesMode && uuid.equals(this.participantB2))) {
+		if (uuid.equals(this.participantB) || (this.isDoublesMode() && uuid.equals(this.participantB2))) {
 			return -this.sideSignA;
 		}
 		return 0;
@@ -609,13 +894,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 					sync();
 				}
 				break;
-			case 12: // 切换 单打 / 双打 模式
+			case 12: // 切换 单打 -> 双打 -> 无规则 模式
 				if (this.phase == PHASE_MATCH_OVER) {
 					resetMatch();
 				}
 				if (this.phase == PHASE_WAITING) {
-					this.doublesMode = !this.doublesMode;
-					if (!this.doublesMode) {
+					this.matchMode = (this.matchMode + 1) % 3;
+					this.doublesMode = (this.matchMode == MODE_DOUBLES);
+					if (this.matchMode != MODE_DOUBLES) {
 						this.participantA2 = null;
 						this.nameA2 = "";
 						this.a2IsMaid = false;
@@ -643,14 +929,99 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			case 16: // 绑定附近女仆到 蓝2
 				bindNearbyMaid(serverWorld, actor, false, false);
 				break;
+			case 17: // 无规则模式切换目标分 11 -> 21 -> 50
+				if (this.phase == PHASE_MATCH_OVER) {
+					resetMatch();
+				}
+				if (this.phase == PHASE_WAITING && this.matchMode == MODE_NO_RULES) {
+					this.targetPoints = this.targetPoints == 11 ? 21 : (this.targetPoints == 21 ? 50 : 11);
+					sync();
+				}
+				break;
+			case 18: // 无规则：按半场一键绑定红队
+				batchBindHalfCourt(serverWorld, actor, true);
+				break;
+			case 19: // 无规则：按半场一键绑定蓝队
+				batchBindHalfCourt(serverWorld, actor, false);
+				break;
+			case 20: // 无规则：清空双方动态名单
+				if (this.phase != PHASE_PLAYING && this.matchMode == MODE_NO_RULES) {
+					clearNoRulesRosters();
+					sync();
+				}
+				break;
 			default:
 				break;
 		}
 	}
 
+	private void clearNoRulesRosters() {
+		this.noRulesTeamA.clear();
+		this.noRulesTeamB.clear();
+		this.noRulesPlayersA.clear();
+		this.noRulesPlayersB.clear();
+		this.noRulesPreviewA.clear();
+		this.noRulesPreviewB.clear();
+		this.noRulesCountA = 0;
+		this.noRulesCountB = 0;
+		this.readyA = false;
+		this.readyB = false;
+		rebuildNoRulesIndices();
+	}
+
+	private void pruneDeadNoRulesMembers(ServerWorld world) {
+		if (world == null) {
+			return;
+		}
+		pruneSideList(world, this.noRulesTeamA, this.noRulesPlayersA, this.noRulesPreviewA);
+		pruneSideList(world, this.noRulesTeamB, this.noRulesPlayersB, this.noRulesPreviewB);
+		rebuildNoRulesIndices();
+	}
+
+	private static void pruneSideList(ServerWorld world, List<UUID> team, List<UUID> players, List<String> preview) {
+		team.removeIf(uid -> {
+			net.minecraft.entity.Entity e = world.getEntity(uid);
+			return !(e instanceof LivingEntity) || !e.isAlive();
+		});
+		players.removeIf(uid -> !team.contains(uid));
+		if (preview.isEmpty() && !team.isEmpty()) {
+			for (int i = 0; i < team.size() && preview.size() < 4; i++) {
+				net.minecraft.entity.Entity e = world.getEntity(team.get(i));
+				if (e != null) {
+					preview.add(e.getDisplayName().getString());
+				}
+			}
+		}
+	}
+
+	private void addToNoRulesTeam(UUID uid, String name, boolean isPlayer, boolean isA) {
+		if (uid == null) {
+			return;
+		}
+		clearSlotIfMatch(uid);
+		List<UUID> team = isA ? this.noRulesTeamA : this.noRulesTeamB;
+		List<UUID> players = isA ? this.noRulesPlayersA : this.noRulesPlayersB;
+		List<String> preview = isA ? this.noRulesPreviewA : this.noRulesPreviewB;
+		team.add(uid);
+		if (isPlayer && !players.contains(uid)) {
+			players.add(uid);
+		}
+		if (preview.size() < 4 && name != null && !name.isEmpty()) {
+			preview.add(name);
+		}
+		rebuildNoRulesIndices();
+	}
+
 	private void clearSlotIfMatch(UUID uid) {
 		if (uid == null) {
 			return;
+		}
+		if (this.noRulesSetA.contains(uid) || this.noRulesSetB.contains(uid)) {
+			this.noRulesTeamA.remove(uid);
+			this.noRulesTeamB.remove(uid);
+			this.noRulesPlayersA.remove(uid);
+			this.noRulesPlayersB.remove(uid);
+			rebuildNoRulesIndices();
 		}
 		if (uid.equals(this.participantA)) {
 			this.participantA = null;
@@ -683,6 +1054,18 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return;
 		}
 		UUID uid = player.getUuid();
+		if (this.isNoRulesMode()) {
+			boolean alreadyInSide = isA ? this.noRulesSetA.contains(uid) : this.noRulesSetB.contains(uid);
+			if (alreadyInSide) {
+				clearSlotIfMatch(uid);
+			} else {
+				addToNoRulesTeam(uid, player.getName().getString(), true, isA);
+			}
+			this.readyA = false;
+			this.readyB = false;
+			sync();
+			return;
+		}
 		UUID current = isA ? (slotOne ? this.participantA : this.participantA2) : (slotOne ? this.participantB : this.participantB2);
 		if (uid.equals(current)) {
 			clearSlotIfMatch(uid);
@@ -721,6 +1104,25 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			resetMatch();
 		}
 		if (this.phase != PHASE_WAITING) {
+			return;
+		}
+		if (this.isNoRulesMode()) {
+			if (this.world instanceof ServerWorld) {
+				pruneDeadNoRulesMembers((ServerWorld) this.world);
+			}
+			List<UUID> team = isA ? this.noRulesTeamA : this.noRulesTeamB;
+			if (team.isEmpty()) {
+				toggleJoinSide(actor, isA, true);
+			}
+			if (!team.isEmpty()) {
+				if (isA) {
+					this.readyA = !this.readyA;
+				} else {
+					this.readyB = !this.readyB;
+				}
+			}
+			tryStartMatch();
+			sync();
 			return;
 		}
 		if (isA) {
@@ -765,7 +1167,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.phase == PHASE_MATCH_OVER) {
 			resetMatch();
 		}
-		Box search = Box.of(Vec3d.ofCenter(this.pos), 36.0, 12.0, 36.0);
+		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(world, Vec3d.ofCenter(this.pos));
+		double rx = spec != null && spec.isGiant ? (spec.halfAlong + 18.0) * 2.0 : 36.0;
+		double rz = spec != null && spec.isGiant ? (spec.halfAcross + 16.0) * 2.0 : 36.0;
+		Box search = Box.of(spec != null ? spec.center : Vec3d.ofCenter(this.pos), rx, 12.0, rz);
 		UUID targetCur = isA ? (slotOne ? this.participantA : this.participantA2) : (slotOne ? this.participantB : this.participantB2);
 		List<MobEntity> candidates = world.getEntitiesByClass(MobEntity.class, search,
 				e -> e.isAlive() && isMobHoldingPaddle(e)
@@ -819,22 +1224,121 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		sync();
 	}
 
+	/** 按半场一键批量绑定：扫描当前球台对应半区外延内所有持拍玩家与女仆，无上限全部绑定。 */
+	public int batchBindHalfCourt(ServerWorld world, ServerPlayerEntity actor, boolean isA) {
+		if (world == null || this.phase == PHASE_PLAYING) {
+			return 0;
+		}
+		if (this.phase == PHASE_MATCH_OVER) {
+			resetMatch();
+		}
+		if (this.matchMode != MODE_NO_RULES) {
+			this.matchMode = MODE_NO_RULES;
+			this.doublesMode = false;
+		}
+		pruneDeadNoRulesMembers(world);
+		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(world, Vec3d.ofCenter(this.pos));
+		Vec3d center = spec != null ? spec.center : Vec3d.ofCenter(this.pos);
+		boolean alongX = spec == null || spec.alongX;
+		Vec3d uAxis = alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
+		double halfAlong = spec != null ? spec.halfAlong : 2.5;
+		double halfAcross = spec != null ? spec.halfAcross : 1.5;
+		double sideSign = isA ? this.sideSignA : -this.sideSignA;
+		if (sideSign == 0) {
+			sideSign = isA ? -1 : 1;
+		}
+
+		Box search = Box.of(center, (halfAlong + 20.0) * 2.0, 12.0, (halfAcross + 16.0) * 2.0);
+		List<LivingEntity> all = world.getEntitiesByClass(LivingEntity.class, search,
+				e -> e.isAlive() && !e.isSpectator() && isEntityHoldingAnyPaddle(e));
+		int added = 0;
+		for (int i = 0; i < all.size(); i++) {
+			LivingEntity e = all.get(i);
+			double relU = e.getPos().subtract(center).dotProduct(uAxis);
+			if (relU * sideSign > 0.20) {
+				boolean isPlayer = e instanceof PlayerEntity;
+				addToNoRulesTeam(e.getUuid(), e.getDisplayName().getString(), isPlayer, isA);
+				added++;
+			}
+		}
+		if (isA) {
+			this.readyA = false;
+		} else {
+			this.readyB = false;
+		}
+		if (actor != null) {
+			actor.sendMessage(Text.translatable(
+					isA ? "message.pingpong.scoreboard.batch_bound_red" : "message.pingpong.scoreboard.batch_bound_blue",
+					added).formatted(added > 0 ? Formatting.GREEN : Formatting.YELLOW), true);
+		}
+		sync();
+		return added;
+	}
+
+	/** 供导演指令批量写入无规则 50v50 名单并直接准备开赛。 */
+	public void setNoRulesRostersAndStart(ServerWorld world, List<LivingEntity> teamA, List<LivingEntity> teamB,
+										   int sideSignForA, boolean startImmediately) {
+		resetMatch();
+		this.matchMode = MODE_NO_RULES;
+		this.doublesMode = false;
+		clearNoRulesRosters();
+		if (sideSignForA != 0) {
+			this.sideSignA = sideSignForA;
+		}
+		for (int i = 0; i < teamA.size(); i++) {
+			LivingEntity e = teamA.get(i);
+			if (e != null && e.isAlive()) {
+				addToNoRulesTeam(e.getUuid(), e.getDisplayName().getString(), e instanceof PlayerEntity, true);
+			}
+		}
+		for (int i = 0; i < teamB.size(); i++) {
+			LivingEntity e = teamB.get(i);
+			if (e != null && e.isAlive()) {
+				addToNoRulesTeam(e.getUuid(), e.getDisplayName().getString(), e instanceof PlayerEntity, false);
+			}
+		}
+		if (startImmediately && !this.noRulesTeamA.isEmpty() && !this.noRulesTeamB.isEmpty()) {
+			this.readyA = true;
+			this.readyB = true;
+			tryStartMatch();
+		}
+		sync();
+	}
+
+	public void switchToNoRulesMode(int preferredTargetPoints) {
+		this.matchMode = MODE_NO_RULES;
+		this.doublesMode = false;
+		if (preferredTargetPoints == 11 || preferredTargetPoints == 21 || preferredTargetPoints == 50) {
+			this.targetPoints = preferredTargetPoints;
+		}
+		sync();
+	}
+
+	private static boolean isEntityHoldingAnyPaddle(LivingEntity entity) {
+		return isPaddleStack(entity.getMainHandStack()) || isPaddleStack(entity.getOffHandStack());
+	}
+
 	private static boolean isMobHoldingPaddle(MobEntity entity) {
 		return isPaddleStack(entity.getMainHandStack()) || isPaddleStack(entity.getOffHandStack());
 	}
 
 	private static boolean isPaddleStack(net.minecraft.item.ItemStack stack) {
-		return !stack.isEmpty() && (stack.isOf(ModItems.MAID_PINGPONG_PADDLE)
-				|| stack.getItem() instanceof MaidPingPongPaddleItem
+		return !stack.isEmpty() && (MaidPingPongPaddleItem.isAnyMaidPaddle(stack)
 				|| stack.getItem() instanceof PingPongPaddleItem);
 	}
 
 	private void tryStartMatch() {
-		if (this.participantA == null || this.participantB == null || this.participantA.equals(this.participantB)) {
-			return;
-		}
-		if (this.doublesMode && (this.participantA2 == null || this.participantB2 == null)) {
-			return;
+		if (this.isNoRulesMode()) {
+			if (this.noRulesTeamA.isEmpty() || this.noRulesTeamB.isEmpty()) {
+				return;
+			}
+		} else {
+			if (this.participantA == null || this.participantB == null || this.participantA.equals(this.participantB)) {
+				return;
+			}
+			if (this.isDoublesMode() && (this.participantA2 == null || this.participantB2 == null)) {
+				return;
+			}
 		}
 		if (!this.readyA || !this.readyB) {
 			return;
@@ -872,17 +1376,21 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return;
 		}
 		ServerWorld serverWorld = (ServerWorld) this.world;
-		BlockPos tablePos = TableGeometry.findTable(serverWorld, Vec3d.ofCenter(this.pos));
-		if (tablePos == null) {
+		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(serverWorld, Vec3d.ofCenter(this.pos));
+		if (spec == null) {
 			this.sideSignA = -1;
 			return;
 		}
-		BlockState state = serverWorld.getBlockState(tablePos);
-		boolean alongX = !state.isOf(ModBlocks.PINGPONG_TABLE) || state.get(PingPongTableBlock.ALONG_X);
-		Vec3d center = TableGeometry.centerOf(serverWorld, tablePos);
-		Vec3d uAxis = alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
-		LivingEntity entA = resolveLiving(serverWorld, this.participantA);
-		LivingEntity entB = resolveLiving(serverWorld, this.participantB);
+		Vec3d center = spec.center;
+		Vec3d uAxis = spec.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
+		UUID sampleA = this.isNoRulesMode()
+				? (this.noRulesTeamA.isEmpty() ? null : this.noRulesTeamA.get(0))
+				: this.participantA;
+		UUID sampleB = this.isNoRulesMode()
+				? (this.noRulesTeamB.isEmpty() ? null : this.noRulesTeamB.get(0))
+				: this.participantB;
+		LivingEntity entA = resolveLiving(serverWorld, sampleA);
+		LivingEntity entB = resolveLiving(serverWorld, sampleB);
 		if (entA != null) {
 			double uA = entA.getPos().subtract(center).dotProduct(uAxis);
 			if (Math.abs(uA) > 0.25) {
@@ -963,9 +1471,18 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return;
 		}
 		ServerWorld serverWorld = (ServerWorld) this.world;
+		if (this.isNoRulesMode()) {
+			for (int i = 0; i < this.noRulesTeamA.size(); i++) {
+				ScoreboardMatchRegistry.clearParticipantSmash(serverWorld, this.noRulesTeamA.get(i));
+			}
+			for (int i = 0; i < this.noRulesTeamB.size(); i++) {
+				ScoreboardMatchRegistry.clearParticipantSmash(serverWorld, this.noRulesTeamB.get(i));
+			}
+			return;
+		}
 		ScoreboardMatchRegistry.clearParticipantSmash(serverWorld, this.participantA);
 		ScoreboardMatchRegistry.clearParticipantSmash(serverWorld, this.participantB);
-		if (this.doublesMode) {
+		if (this.isDoublesMode()) {
 			ScoreboardMatchRegistry.clearParticipantSmash(serverWorld, this.participantA2);
 			ScoreboardMatchRegistry.clearParticipantSmash(serverWorld, this.participantB2);
 		}
@@ -1015,9 +1532,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				+ " 比分 " + this.scoreA + ":" + this.scoreB);
 		playTableSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, pointToA ? 1.15F : 1.0F);
 
+		int winPts = this.getTargetPoints();
 		int targetGames = (this.bestOf + 1) / 2;
 		boolean decidingGame = (this.gamesA == targetGames - 1 && this.gamesB == targetGames - 1);
-		if ((this.scoreA >= 11 || this.scoreB >= 11) && Math.abs(this.scoreA - this.scoreB) >= 2) {
+		if ((this.scoreA >= winPts || this.scoreB >= winPts) && Math.abs(this.scoreA - this.scoreB) >= 2) {
 			boolean aWonGame = this.scoreA > this.scoreB;
 			if (aWonGame) {
 				this.gamesA++;
@@ -1027,7 +1545,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			String gameWinner = aWonGame ? getTeamLabelA() : getTeamLabelB();
 			if (this.gamesA >= targetGames || this.gamesB >= targetGames) {
 				this.phase = PHASE_MATCH_OVER;
-				this.winnerUuid = aWonGame ? this.participantA : this.participantB;
+				this.winnerUuid = aWonGame
+						? (this.isNoRulesMode() && !this.noRulesTeamA.isEmpty() ? this.noRulesTeamA.get(0) : this.participantA)
+						: (this.isNoRulesMode() && !this.noRulesTeamB.isEmpty() ? this.noRulesTeamB.get(0) : this.participantB);
 				this.winnerName = gameWinner;
 				this.readyA = false;
 				this.readyB = false;
@@ -1069,7 +1589,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 					this.doublesReceiverUuid = getPartnerUuid(oldServer);
 				}
 			}
-			if (decidingGame && !this.switchedAtFive && (this.scoreA == 5 || this.scoreB == 5)) {
+			if (decidingGame && !this.switchedAtFive && !this.isNoRulesMode() && (this.scoreA == 5 || this.scoreB == 5)) {
 				this.switchedAtFive = true;
 				this.sideSignA = -this.sideSignA;
 				if (this.doublesMode) {
@@ -1111,6 +1631,13 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private void grantTeamAdvancement(ServerWorld world, boolean teamA, String advId) {
+		if (this.isNoRulesMode()) {
+			List<UUID> players = teamA ? this.noRulesPlayersA : this.noRulesPlayersB;
+			for (int i = 0; i < players.size(); i++) {
+				grantIfPlayer(world, players.get(i), advId);
+			}
+			return;
+		}
 		UUID u1 = teamA ? this.participantA : this.participantB;
 		UUID u2 = teamA ? this.participantA2 : this.participantB2;
 		grantIfPlayer(world, u1, advId);
@@ -1161,12 +1688,13 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private void spawnCelebrationEffects(ServerWorld world, boolean matchOver) {
-		BlockPos tablePos = TableGeometry.findTable(world, Vec3d.ofCenter(this.pos));
-		Vec3d center = tablePos != null
-				? TableGeometry.centerOf(world, tablePos).add(0.0, 0.85, 0.0)
+		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(world, Vec3d.ofCenter(this.pos));
+		Vec3d center = spec != null
+				? spec.center.add(0.0, spec.isGiant ? 2.2 : 0.85, 0.0)
 				: Vec3d.ofCenter(this.pos).add(0.0, 1.1, 0.0);
+		double spread = spec != null && spec.isGiant ? 4.5 : 1.4;
 		world.spawnParticles(net.minecraft.particle.ParticleTypes.FIREWORK,
-				center.x, center.y, center.z, matchOver ? 42 : 18, 1.4, 0.7, 1.4, 0.08);
+				center.x, center.y, center.z, matchOver ? 42 : 18, spread, 0.9, spread, 0.08);
 		world.spawnParticles(net.minecraft.particle.ParticleTypes.HAPPY_VILLAGER,
 				this.pos.getX() + 0.5, this.pos.getY() + 1.1, this.pos.getZ() + 0.5,
 				matchOver ? 24 : 10, 0.6, 0.5, 0.6, 0.04);

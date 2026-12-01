@@ -54,6 +54,7 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 
 	private static final ModelIdentifier PADDLE_MODEL = new ModelIdentifier("pingpong", "pingpong_paddle", "inventory");
 	private static final ModelIdentifier MAID_PADDLE_MODEL = new ModelIdentifier("pingpong", "maid_pingpong_paddle", "inventory");
+	private static final ModelIdentifier GIANT_MAID_PADDLE_MODEL = new ModelIdentifier("pingpong", "giant_maid_pingpong_paddle", "inventory");
 
 	private static final List<Supplier<Block>> CUTOUT_BLOCKS = new ArrayList<Supplier<Block>>();
 	private static final List<KeyBinding> KEY_BINDINGS = new ArrayList<KeyBinding>();
@@ -132,6 +133,12 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 		if (maidPaddle != null) {
 			models.put(MAID_PADDLE_MODEL, new PaddleBakedModel(maidPaddle, false));
 			PingPongMod.LOGGER.info("[pingpong] Forge 女仆球拍模型已替换为 3D 烘焙模型（maid_pingpong_paddle）");
+		}
+		BakedModel giantMaidPaddle = models.get(GIANT_MAID_PADDLE_MODEL);
+		if (giantMaidPaddle != null) {
+			models.put(GIANT_MAID_PADDLE_MODEL, new PaddleBakedModel(
+					giantMaidPaddle, false, com.whale.pingpong.item.GiantMaidPingPongPaddleItem.MODEL_SCALE));
+			PingPongMod.LOGGER.info("[pingpong] Forge 大型女仆球拍模型已替换为 2.8x 3D 烘焙模型（giant_maid_pingpong_paddle）");
 		}
 	}
 

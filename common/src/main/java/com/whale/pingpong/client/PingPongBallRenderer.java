@@ -37,8 +37,14 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 					   VertexConsumerProvider vertexConsumers, int light) {
 		matrices.push();
 
-		// 实体坐标原点在 0.20×0.20 碰撞箱底部，球心抬高 0.10 格对齐物理包络
-		matrices.translate(0.0, 0.10, 0.0);
+		float ballScale = entity.getBallScale();
+		boolean highlight = entity.isHighlightGlow();
+		this.shadowRadius = 0.09F * ballScale;
+		int renderLight = highlight ? 0x00F000F0 : light;
+		float visualRadius = VISUAL_RADIUS * ballScale;
+
+		// 实体坐标原点在碰撞箱底部，球心抬高 0.10 * ballScale 格对齐物理包络
+		matrices.translate(0.0, 0.10 * ballScale, 0.0);
 
 		Vec3d spin = entity.getSpin();
 		float spinPhase = entity.age + tickDelta;
@@ -83,10 +89,10 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 				float ny01 = cos0;
 				float nz01 = sin0 * (float) Math.sin(phi1);
 
-				emitSphereVertex(vc, posMat, normMat, nx00, ny00, nz00, u0, v0, light);
-				emitSphereVertex(vc, posMat, normMat, nx10, ny10, nz10, u0, v1, light);
-				emitSphereVertex(vc, posMat, normMat, nx11, ny11, nz11, u1, v1, light);
-				emitSphereVertex(vc, posMat, normMat, nx01, ny01, nz01, u1, v0, light);
+				emitSphereVertex(vc, posMat, normMat, nx00, ny00, nz00, u0, v0, renderLight, visualRadius);
+				emitSphereVertex(vc, posMat, normMat, nx10, ny10, nz10, u0, v1, renderLight, visualRadius);
+				emitSphereVertex(vc, posMat, normMat, nx11, ny11, nz11, u1, v1, renderLight, visualRadius);
+				emitSphereVertex(vc, posMat, normMat, nx01, ny01, nz01, u1, v0, renderLight, visualRadius);
 			}
 		}
 
@@ -95,8 +101,8 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 	}
 
 	private static void emitSphereVertex(VertexConsumer vc, Matrix4f posMat, Matrix3f normMat,
-										 float nx, float ny, float nz, float u, float v, int light) {
-		vc.vertex(posMat, nx * VISUAL_RADIUS, ny * VISUAL_RADIUS, nz * VISUAL_RADIUS)
+										 float nx, float ny, float nz, float u, float v, int light, float radius) {
+		vc.vertex(posMat, nx * radius, ny * radius, nz * radius)
 				.color(255, 255, 255, 255)
 				.texture(u, v)
 				.overlay(OverlayTexture.DEFAULT_UV)

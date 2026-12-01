@@ -218,6 +218,13 @@ public final class FabricPlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public void registerServerCommand(
+			Consumer<com.mojang.brigadier.CommandDispatcher<net.minecraft.server.command.ServerCommandSource>> registrar) {
+		net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register(
+				(dispatcher, registryAccess, environment) -> registrar.accept(dispatcher));
+	}
+
+	@Override
 	public void initOptionalMaidCommon() {
 		com.whale.pingpong.compat.maid.MaidPingPongCompat.registerCommon(new FabricMaidBridge());
 	}

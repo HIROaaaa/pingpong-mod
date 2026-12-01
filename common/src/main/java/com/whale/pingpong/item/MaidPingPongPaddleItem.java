@@ -19,6 +19,20 @@ public class MaidPingPongPaddleItem extends Item {
 		super(settings);
 	}
 
+	/** 判断物品是否为任意女仆专用球拍（含常规版与 2.8x 大型版）。 */
+	public static boolean isAnyMaidPaddle(ItemStack stack) {
+		if (stack == null || stack.isEmpty()) {
+			return false;
+		}
+		Item item = stack.getItem();
+		return item instanceof MaidPingPongPaddleItem || item instanceof GiantMaidPingPongPaddleItem;
+	}
+
+	/** 判断物品是否为大型女仆专用乒乓球拍。 */
+	public static boolean isGiantMaidPaddle(ItemStack stack) {
+		return stack != null && !stack.isEmpty() && stack.getItem() instanceof GiantMaidPingPongPaddleItem;
+	}
+
 	@Override
 	public void appendTooltip(ItemStack stack, World world, List<Text> tooltip, TooltipContext context) {
 		tooltip.add(Text.translatable("item.pingpong.maid_pingpong_paddle.tip1").formatted(Formatting.LIGHT_PURPLE));

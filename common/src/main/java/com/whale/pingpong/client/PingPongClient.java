@@ -59,6 +59,7 @@ public final class PingPongClient {
 
 		// 球网贴图带透明孔，必须走 cutout 渲染层，否则会画成一块实心白板
 		clientHelper.registerBlockCutout(() -> ModBlocks.PINGPONG_TABLE);
+		clientHelper.registerBlockCutout(() -> ModBlocks.GIANT_PINGPONG_NET);
 
 		ModNetworking.registerClient();
 		PingPongHud.register();
@@ -90,6 +91,7 @@ public final class PingPongClient {
 			PaddlePoseCache.clear();
 			PingPongModelPose.clear();
 			com.whale.pingpong.match.ScoreboardMatchRegistry.clearClient();
+			com.whale.pingpong.util.TableGeometry.clearClientGiantTables();
 			attackKeyWasDown = false;
 			useKeyWasDown = false;
 			swingCooldown = 0;

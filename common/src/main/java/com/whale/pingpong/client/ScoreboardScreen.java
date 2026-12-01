@@ -30,6 +30,10 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 	private ButtonWidget joinB2Btn;
 	private ButtonWidget maidB2Btn;
 	private ButtonWidget readyBBtn;
+	private ButtonWidget batchABtn;
+	private ButtonWidget batchBBtn;
+	private ButtonWidget targetPointsBtn;
+	private ButtonWidget clearNoRulesBtn;
 
 	private boolean showAutoRulesPage = false;
 	private ButtonWidget ruleHandBtn;
@@ -85,6 +89,15 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.readyBBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(1))
 				.dimensions(left + 156, top + 174, 122, 20).build());
 
+		this.batchABtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.pingpong.scoreboard.batch_bind"), b -> sendAction(18))
+				.dimensions(left + 14, top + 135, 122, 18).build());
+		this.batchBBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.pingpong.scoreboard.batch_bind"), b -> sendAction(19))
+				.dimensions(left + 156, top + 135, 122, 18).build());
+		this.targetPointsBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(17))
+				.dimensions(left + 56, top + 154, 86, 16).build());
+		this.clearNoRulesBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.pingpong.scoreboard.clear_teams"), b -> sendAction(20))
+				.dimensions(left + 150, top + 154, 86, 16).build());
+
 		this.ruleHandBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(8))
 				.dimensions(left + 36, top + 52, 220, 20).build());
 		this.ruleTiltBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(9))
@@ -117,7 +130,9 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 			return;
 		}
 		boolean doubles = board.isDoublesMode();
+		boolean noRules = board.isNoRulesMode();
 		boolean mainVisible = !this.showAutoRulesPage;
+		boolean waiting = board.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING;
 		this.modeBtn.visible = mainVisible;
 		this.formatBtn.visible = mainVisible;
 		this.autoRulesBtn.visible = mainVisible;
@@ -132,6 +147,10 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.joinB2Btn.visible = mainVisible && doubles;
 		this.maidB2Btn.visible = mainVisible && doubles;
 		this.readyBBtn.visible = mainVisible;
+		this.batchABtn.visible = mainVisible && noRules;
+		this.batchBBtn.visible = mainVisible && noRules;
+		this.targetPointsBtn.visible = mainVisible && noRules && waiting;
+		this.clearNoRulesBtn.visible = mainVisible && noRules && waiting;
 
 		this.ruleHandBtn.visible = this.showAutoRulesPage;
 		this.ruleTiltBtn.visible = this.showAutoRulesPage;
@@ -139,10 +158,11 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.rulePowerBtn.visible = this.showAutoRulesPage;
 		this.backToMainBtn.visible = this.showAutoRulesPage;
 
-		boolean waiting = board.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING;
 		this.modeBtn.active = waiting;
-		this.modeBtn.setMessage(Text.translatable(doubles ? "gui.pingpong.scoreboard.mode_doubles" : "gui.pingpong.scoreboard.mode_singles")
-				.formatted(doubles ? Formatting.AQUA : Formatting.WHITE));
+		String modeKey = noRules ? "gui.pingpong.scoreboard.mode_no_rules"
+				: (doubles ? "gui.pingpong.scoreboard.mode_doubles" : "gui.pingpong.scoreboard.mode_singles");
+		Formatting modeColor = noRules ? Formatting.GOLD : (doubles ? Formatting.AQUA : Formatting.WHITE);
+		this.modeBtn.setMessage(Text.translatable(modeKey).formatted(modeColor));
 		this.formatBtn.active = waiting;
 		this.formatBtn.setMessage(Text.translatable("gui.pingpong.scoreboard.format", board.getBestOf()));
 
@@ -156,6 +176,11 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.maidB2Btn.active = waiting;
 		this.readyABtn.active = waiting;
 		this.readyBBtn.active = waiting;
+		this.batchABtn.active = waiting;
+		this.batchBBtn.active = waiting;
+		this.targetPointsBtn.active = waiting;
+		this.clearNoRulesBtn.active = waiting;
+		this.targetPointsBtn.setMessage(Text.translatable("gui.pingpong.scoreboard.target_points", board.getTargetPoints()));
 
 		this.ruleHandBtn.active = waiting;
 		this.ruleTiltBtn.active = waiting;
@@ -227,7 +252,13 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 
 		String emptyStr = Text.translatable("gui.pingpong.scoreboard.empty").getString();
 		boolean doubles = board.isDoublesMode();
-		if (doubles) {
+		boolean noRules = board.isNoRulesMode();
+		if (noRules) {
+			String labelA = board.getTeamLabelA().isEmpty() ? emptyStr : board.getTeamLabelA();
+			String labelB = board.getTeamLabelB().isEmpty() ? emptyStr : board.getTeamLabelB();
+			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(labelA), 75, 51, 0xFFFF9999);
+			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(labelB), 217, 51, 0xFF99CCFF);
+		} else if (doubles) {
 			String r1 = board.getNameA().isEmpty() ? emptyStr : board.getNameA();
 			String r2 = board.getNameA2().isEmpty() ? emptyStr : board.getNameA2();
 			String b1 = board.getNameB().isEmpty() ? emptyStr : board.getNameB();
