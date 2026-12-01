@@ -120,7 +120,6 @@
 	"key.pingpong.open_settings": "打开乒乓球设置菜单 (默认 Ctrl+])",
 	"gui.pingpong.settings.title": "乒乓球 Mod 设置",
 	"gui.pingpong.settings.serve_mode": "发球辅助模式：%s",
-	"gui.pingpong.settings.trail_particles": "乒乓球轨迹粒子：%s",
 	"gui.pingpong.settings.paddle_speed": "手持球拍移速：%s",
 	"gui.pingpong.settings.speed_off": "关闭（原版）",
 	"gui.pingpong.settings.speed_lvl": "%d 级（速度药水效果）",

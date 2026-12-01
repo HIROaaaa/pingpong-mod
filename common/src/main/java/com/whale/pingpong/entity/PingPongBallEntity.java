@@ -254,16 +254,6 @@ public class PingPongBallEntity extends Entity {
 	private int servePhase;
 	private boolean netTouchedThisShot;
 	private static BiConsumer<LivingEntity, ItemStack> nonPlayerReturnHandler;
-	/** #10 每个玩家客户端独立开关：是否显示球飞行时的旋转轨迹粒子效果 */
-	private static volatile boolean clientTrailParticlesEnabled = true;
-
-	public static void setClientTrailParticlesEnabled(boolean enabled) {
-		clientTrailParticlesEnabled = enabled;
-	}
-
-	public static boolean isClientTrailParticlesEnabled() {
-		return clientTrailParticlesEnabled;
-	}
 	/** 飞回进度（tick）：仅服务端有意义，见 {@link #tickReturning(PersistenceType)} */
 	private int returnTicks;
 	/** 本回合结束后的静止倒计时（tick） */
@@ -947,8 +937,8 @@ public class PingPongBallEntity extends Entity {
 
 		Vec3d spin = this.getSpin();
 
-		// 自旋够快且客户端未关闭轨迹粒子时撒点粒子，让「转」看得见（每个玩家独立设置）
-		if (clientTrailParticlesEnabled && spin.lengthSquared() > 1.0 && this.age % 2 == 0) {
+		// 仅必杀球飞行阶段保留轨迹粒子；普通击球（含攻球/弧圈/搓削与女仆回球/发球）不生成轨迹粒子
+		if (this.isSmashShot() && this.age % 2 == 0) {
 			this.getWorld().addParticle(ParticleTypes.CRIT,
 					this.getX(), this.getY() + HITBOX_HALF, this.getZ(),
 					0.0, 0.0, 0.0);
@@ -1154,8 +1144,8 @@ public class PingPongBallEntity extends Entity {
 					SoundEvents.BLOCK_BAMBOO_HIT, SoundCategory.BLOCKS, volume, 1.15F);
 		}
 
-		// 【Java 8 兼容】不用 instanceof 模式匹配（Java 16+），改成显式强转
-		if (this.getWorld() instanceof ServerWorld && impactSpeed > 0.25) {
+		// 仅必杀球高速弹跳保留火花粒子，普通击球保持球体视野干净（Java 8 兼容显式强转）
+		if (this.isSmashShot() && this.getWorld() instanceof ServerWorld && impactSpeed > 0.25) {
 			ServerWorld serverWorld = (ServerWorld) this.getWorld();
 			serverWorld.spawnParticles(ParticleTypes.CRIT,
 					this.getX(), this.getY() + PingPongPhysics.BALL_RADIUS, this.getZ(),
@@ -2330,7 +2320,7 @@ public class PingPongBallEntity extends Entity {
 				(float) MathHelper.clamp(0.55 + 0.30 * hitPower, 0.50, 0.95),
 				(float) MathHelper.clamp(1.80 + 0.20 * hitPower, 1.65, 2.0));
 
-		if (this.getWorld() instanceof ServerWorld) {
+		if (this.pointHadSmash && this.getWorld() instanceof ServerWorld) {
 			ServerWorld serverWorld = (ServerWorld) this.getWorld();
 			serverWorld.spawnParticles(ParticleTypes.CRIT,
 					this.getX(), this.getY() + HITBOX_HALF, this.getZ(),
