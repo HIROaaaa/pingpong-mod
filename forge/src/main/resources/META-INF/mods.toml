@@ -3,35 +3,35 @@ loaderVersion="[47,)"
 license="MIT"
 
 [[mods]]
-modId="pingpong"
+modId="ballsports"
 version="${version}"
-displayName="Ping Pong"
+displayName="Block Ball Sports"
 authors="whale"
-logoFile="assets/pingpong/icon.png"
-description='''Minecraft 乒乓球：球拍物品 + 服务端权威物理的乒乓球实体（马格努斯效应、上旋/下旋/侧旋）、正式 11 分制单双打记分牌，以及可选的车万女仆乒乓球对战联动。'''
+logoFile="assets/ballsports/icon.png"
+description='''Minecraft 方块球类运动（Block Ball Sports）：涵盖服务端权威物理的乒乓球（标准/巨型球台与大乱斗）与羽毛球（空气阻力急坠弹道、1~9 档控制与跳杀），通用多球种记分牌、比赛体力机制与车万女仆双球种联动。'''
 
-[[dependencies.pingpong]]
+[[dependencies.ballsports]]
 modId="forge"
 mandatory=true
 versionRange="[47.2,)"
 ordering="NONE"
 side="BOTH"
 
-[[dependencies.pingpong]]
+[[dependencies.ballsports]]
 modId="minecraft"
 mandatory=true
 versionRange="[1.20.1,1.20.2)"
 ordering="NONE"
 side="BOTH"
 
-[[dependencies.pingpong]]
+[[dependencies.ballsports]]
 modId="playeranimator"
 mandatory=false
 versionRange="[1.0.2-rc1,)"
 ordering="AFTER"
 side="CLIENT"
 
-[[dependencies.pingpong]]
+[[dependencies.ballsports]]
 modId="touhou_little_maid"
 mandatory=false
 versionRange="[1.4,)"

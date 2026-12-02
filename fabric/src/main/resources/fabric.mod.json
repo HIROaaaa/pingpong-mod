@@ -1,32 +1,32 @@
 {
 	"schemaVersion": 1,
-	"id": "pingpong",
+	"id": "ballsports",
 	"version": "${version}",
-	"name": "Ping Pong",
+	"name": "Block Ball Sports",
 	"description": "Minecraft 乒乓球：球拍物品 + 服务端权威物理的乒乓球实体（马格努斯效应、上旋/下旋/侧旋）。",
 	"authors": [
 		"whale"
 	],
 	"contact": {},
 	"license": "MIT",
-	"icon": "assets/pingpong/icon.png",
+	"icon": "assets/ballsports/icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"main": [
-			"com.whale.pingpong.fabric.PingPongFabric"
+			"com.whale.ballsports.fabric.BallSportsFabric"
 		],
 		"client": [
-			"com.whale.pingpong.fabric.PingPongFabricClient"
+			"com.whale.ballsports.fabric.BallSportsFabricClient"
 		],
 		"little_maid_extension": [
 			"com.whale.pingpong.compat.maid.MaidPingPongExtension"
 		],
 		"modmenu": [
-			"com.whale.pingpong.fabric.compat.modmenu.PingPongModMenuIntegration"
+			"com.whale.ballsports.fabric.compat.modmenu.BallSportsModMenuIntegration"
 		]
 	},
 	"mixins": [
-		"pingpong.mixins.json"
+		"ballsports.mixins.json"
 	],
 	"depends": {
 		"fabricloader": ">=0.15.0",

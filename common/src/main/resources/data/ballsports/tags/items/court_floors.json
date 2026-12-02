@@ -1,0 +1,11 @@
+{
+	"replace": false,
+	"values": [
+		"ballsports:blue_court_floor",
+		"ballsports:cyan_court_floor",
+		"ballsports:white_court_floor",
+		"ballsports:red_court_floor",
+		"ballsports:green_court_floor",
+		"ballsports:orange_court_floor"
+	]
+}

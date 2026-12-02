@@ -1,0 +1,31 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern": [
+		"QSQ",
+		"GBR",
+		"QDQ"
+	],
+	"key": {
+		"Q": {
+			"item": "minecraft:quartz_block"
+		},
+		"S": {
+			"item": "minecraft:sea_lantern"
+		},
+		"G": {
+			"item": "ballsports:giant_pingpong_table"
+		},
+		"B": {
+			"item": "ballsports:pingpong_hall_builder"
+		},
+		"R": {
+			"item": "ballsports:scoreboard"
+		},
+		"D": {
+			"item": "minecraft:diamond_block"
+		}
+	},
+	"result": {
+		"item": "ballsports:giant_pingpong_hall_builder"
+	}
+}

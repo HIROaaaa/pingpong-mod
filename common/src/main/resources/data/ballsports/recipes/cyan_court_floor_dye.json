@@ -1,0 +1,15 @@
+{
+	"type": "minecraft:crafting_shapeless",
+	"ingredients": [
+		{
+			"tag": "ballsports:court_floors"
+		},
+		{
+			"item": "minecraft:cyan_dye"
+		}
+	],
+	"result": {
+		"item": "ballsports:cyan_court_floor",
+		"count": 1
+	}
+}

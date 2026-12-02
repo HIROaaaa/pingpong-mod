@@ -1,0 +1,7 @@
+{
+	"multipart": [
+		{
+			"apply": { "model": "ballsports:block/giant_table_interior" }
+		}
+	]
+}

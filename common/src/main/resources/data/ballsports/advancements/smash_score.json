@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:root",
+	"display": {
+		"icon": {
+			"item": "ballsports:pingpong_ball"
+		},
+		"title": {
+			"translate": "advancement.pingpong.smash_score.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.smash_score.desc"
+		},
+		"frame": "challenge",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"smashed": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

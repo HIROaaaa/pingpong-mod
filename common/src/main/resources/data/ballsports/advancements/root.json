@@ -1,0 +1,35 @@
+{
+	"display": {
+		"icon": {
+			"item": "ballsports:pingpong_paddle"
+		},
+		"title": {
+			"translate": "advancement.pingpong.root.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.root.desc"
+		},
+		"background": "minecraft:textures/block/oak_planks.png",
+		"frame": "task",
+		"show_toast": false,
+		"announce_to_chat": false,
+		"hidden": false
+	},
+	"criteria": {
+		"has_gear": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": [
+							"ballsports:pingpong_paddle",
+							"ballsports:pingpong_table",
+							"ballsports:pingpong_ball",
+							"ballsports:pingpong_hall_builder"
+						]
+					}
+				]
+			}
+		}
+	}
+}

@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:root",
+	"display": {
+		"icon": {
+			"item": "ballsports:pingpong_table"
+		},
+		"title": {
+			"translate": "advancement.pingpong.place_table.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.place_table.desc"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"placed": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

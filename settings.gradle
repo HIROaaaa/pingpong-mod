@@ -17,7 +17,7 @@ pluginManagement {
 	}
 }
 
-rootProject.name = 'pingpong'
+rootProject.name = 'ballsports'
 
 include 'common'
 include 'fabric'

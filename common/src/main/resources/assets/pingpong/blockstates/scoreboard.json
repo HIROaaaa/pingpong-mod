@@ -1,8 +1,0 @@
-{
-	"variants": {
-		"facing=north": { "model": "pingpong:block/scoreboard" },
-		"facing=east":  { "model": "pingpong:block/scoreboard", "y": 90 },
-		"facing=south": { "model": "pingpong:block/scoreboard", "y": 180 },
-		"facing=west":  { "model": "pingpong:block/scoreboard", "y": 270 }
-	}
-}

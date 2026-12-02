@@ -1,0 +1,31 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern": [
+		"RWB",
+		"IPI",
+		"SSS"
+	],
+	"key": {
+		"R": {
+			"item": "minecraft:red_dye"
+		},
+		"W": {
+			"item": "minecraft:paper"
+		},
+		"B": {
+			"item": "minecraft:blue_dye"
+		},
+		"I": {
+			"item": "minecraft:iron_ingot"
+		},
+		"P": {
+			"tag": "minecraft:planks"
+		},
+		"S": {
+			"item": "minecraft:stick"
+		}
+	},
+	"result": {
+		"item": "ballsports:scoreboard"
+	}
+}

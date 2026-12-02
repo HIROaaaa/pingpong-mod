@@ -1,4 +1,0 @@
-{
-	"comment": "球拍 3D 模型（真 3D 几何由 PaddleModelPlugin/PaddleBakedModel 替换，此处保留 v7 的 3D 兜底与 display 变换）。",
-	"parent": "pingpong:item/pingpong_paddle_v7"
-}
