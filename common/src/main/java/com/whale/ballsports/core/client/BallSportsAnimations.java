@@ -728,9 +728,9 @@ public final class BallSportsAnimations {
 					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-26.0F * bw + 30.0F * bs));
 				} else if (stroke == StrokeType.BADMINTON_SERVE_FOREHAND) {
 					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-58.0F * bw + 44.0F * bs));
-				} else if (stroke == StrokeType.PUSH_FOREHAND) {
+				} else if (stroke == StrokeType.PUSH_FOREHAND || stroke == StrokeType.BADMINTON_WINDUP_SCOOP) {
 					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-78.0F * bw + 50.0F * bs));
-				} else if (stroke == StrokeType.CHOP_FOREHAND) {
+				} else if (stroke == StrokeType.CHOP_FOREHAND || stroke == StrokeType.BADMINTON_WINDUP_SMASH) {
 					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(42.0F * bw - 96.0F * bs));
 				} else {
 					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(32.0F * bw - 74.0F * bs));
@@ -738,7 +738,10 @@ public final class BallSportsAnimations {
 				matrices.translate(0.0F, 0.06F, 0.0F);
 			} else {
 				float sideSign = (backhand ? -1.0F : 1.0F) * handSign;
-				if (stroke.isChop()) {
+				if (stroke == StrokeType.PINGPONG_WINDUP_FOREHAND || stroke == StrokeType.PINGPONG_WINDUP_BACKHAND) {
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-18.0F * s));
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-28.0F * s * sideSign));
+				} else if (stroke.isChop()) {
 					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-62.0F * s));
 					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(34.0F * s * sideSign));
 				} else if (stroke.isLoop()) {

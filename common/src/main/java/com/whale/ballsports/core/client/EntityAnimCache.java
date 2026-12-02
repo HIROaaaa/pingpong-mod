@@ -22,6 +22,7 @@ public final class EntityAnimCache {
 	/** 供第 1 层骨骼驱动使用的平滑关节角（弧度，直接叠加到 TLM Bedrock/GeckoLib 骨骼）。 */
 	public static final class BonePose {
 		public boolean swingActive;
+		public boolean windupActive;
 		public boolean celebrateActive;
 		public float swingProgress;
 		public float swingEnvelope;
@@ -57,6 +58,12 @@ public final class EntityAnimCache {
 		float power = 0.6F;
 		long swingStartNanos = 0L;
 		long swingDurationNanos = 450_000_000L;
+		float swingStartWindup = 0.0F;
+		boolean windupActive = false;
+		StrokeType windupStroke = StrokeType.BADMINTON_WINDUP_HIGH;
+		float windupPower = 0.6F;
+		long windupStartNanos = 0L;
+		long windupUntilNanos = 0L;
 		long celebrateStartNanos = 0L;
 		long celebrateUntilNanos = 0L;
 	}
@@ -78,12 +85,35 @@ public final class EntityAnimCache {
 		}
 		Entry entry = ENTRIES.computeIfAbsent(entityId, k -> new Entry());
 		if (swingDurationTicks > 0) {
-			entry.sportType = sportType;
-			entry.hand = PlayerHand.byId(handId);
-			entry.stroke = StrokeType.byId(strokeId);
-			entry.power = MathHelper.clamp(power, 0.1F, 1.0F);
-			entry.swingStartNanos = now;
-			entry.swingDurationNanos = Math.max(4, swingDurationTicks) * 50_000_000L;
+			StrokeType parsedStroke = StrokeType.byId(strokeId);
+			float clampedPower = MathHelper.clamp(power, 0.1F, 1.0F);
+			long durNanos = Math.max(4, swingDurationTicks) * 50_000_000L;
+			if (parsedStroke.isWindup()) {
+				boolean continuingSame = entry.windupActive && entry.windupStroke == parsedStroke && entry.windupUntilNanos >= now;
+				entry.sportType = sportType;
+				entry.hand = PlayerHand.byId(handId);
+				entry.windupStroke = parsedStroke;
+				entry.windupPower = clampedPower;
+				if (!continuingSame) {
+					entry.windupStartNanos = now;
+				}
+				entry.windupUntilNanos = now + durNanos;
+				entry.windupActive = true;
+			} else {
+				float carriedWindup = 0.0F;
+				if (entry.windupActive && now <= entry.windupUntilNanos + 120_000_000L) {
+					float ramp = (float) MathHelper.clamp((now - entry.windupStartNanos) / 220_000_000.0, 0.0, 1.0);
+					carriedWindup = Math.max(0.45F, smoothstep(ramp));
+				}
+				entry.windupActive = false;
+				entry.sportType = sportType;
+				entry.hand = PlayerHand.byId(handId);
+				entry.stroke = parsedStroke;
+				entry.power = clampedPower;
+				entry.swingStartWindup = carriedWindup;
+				entry.swingStartNanos = now;
+				entry.swingDurationNanos = durNanos;
+			}
 		}
 		if (celebrationTicks < 0) {
 			entry.celebrateUntilNanos = 0L;
@@ -91,7 +121,13 @@ public final class EntityAnimCache {
 		} else if (celebrationTicks > 0) {
 			entry.celebrateStartNanos = now;
 			entry.celebrateUntilNanos = now + celebrationTicks * 50_000_000L;
+			entry.windupActive = false;
 		}
+	}
+
+	private static float smoothstep(float t) {
+		float c = MathHelper.clamp(t, 0.0F, 1.0F);
+		return c * c * (3.0F - 2.0F * c);
 	}
 
 	private static void cleanupExpired(long now) {
@@ -99,8 +135,9 @@ public final class EntityAnimCache {
 		while (it.hasNext()) {
 			Entry e = it.next().getValue();
 			boolean swingAlive = (now - e.swingStartNanos) < e.swingDurationNanos + 500_000_000L;
+			boolean windupAlive = e.windupActive && now < e.windupUntilNanos + 500_000_000L;
 			boolean celebAlive = e.celebrateUntilNanos > now;
-			if (!swingAlive && !celebAlive) {
+			if (!swingAlive && !windupAlive && !celebAlive) {
 				it.remove();
 			}
 		}
@@ -120,7 +157,10 @@ public final class EntityAnimCache {
 		if (e.celebrateUntilNanos > now) {
 			return true;
 		}
-		return e.swingStartNanos > 0L && (now - e.swingStartNanos) <= e.swingDurationNanos;
+		if (e.swingStartNanos > 0L && (now - e.swingStartNanos) <= e.swingDurationNanos) {
+			return true;
+		}
+		return e.windupActive && now <= e.windupUntilNanos;
 	}
 
 	/** 采样指定实体当前帧的平滑骨架角与挥拍状态；无活动动画时返回 null。 */
@@ -133,7 +173,8 @@ public final class EntityAnimCache {
 		boolean celebrating = e.celebrateUntilNanos > now;
 		long elapsedSwing = now - e.swingStartNanos;
 		boolean swinging = e.swingStartNanos > 0L && elapsedSwing >= 0L && elapsedSwing <= e.swingDurationNanos;
-		if (!celebrating && !swinging) {
+		boolean windingUp = !swinging && e.windupActive && now >= e.windupStartNanos && now <= e.windupUntilNanos;
+		if (!celebrating && !swinging && !windingUp) {
 			return null;
 		}
 
@@ -170,17 +211,89 @@ public final class EntityAnimCache {
 			return out;
 		}
 
+		float deg2Rad = (float) (Math.PI / 180.0);
+
+		// 击球前提前蓄力引拍阶段：独立渲染高位架拍 / 跳杀过顶蓄力 / 低手兜捞 / 乒乓正反手引拍，并在击球瞬间无缝切入爆发挥拍
+		if (windingUp) {
+			out.swingActive = true;
+			out.windupActive = true;
+			out.stroke = e.windupStroke;
+			out.power = e.windupPower;
+			double secW = Math.max(0.0, (now - e.windupStartNanos) * 1.0e-9);
+			float ramp = smoothstep((float) MathHelper.clamp(secW / 0.22, 0.0, 1.0));
+			float breath = 0.96F + 0.04F * (float) Math.sin(secW * 8.5);
+			float bw = MathHelper.clamp(ramp * breath, 0.0F, 1.0F);
+			out.swingEnvelope = bw;
+			out.badmintonWindup = bw;
+			out.badmintonStrike = 0.0F;
+
+			if (e.windupStroke == StrokeType.BADMINTON_WINDUP_SMASH) {
+				out.rightArmRotX = (-182.0F * bw) * deg2Rad;
+				out.rightArmRotY = (-12.0F * bw) * deg2Rad;
+				out.rightArmRotZ = (16.0F * bw) * deg2Rad;
+				out.rightForeArmRotX = (-76.0F * bw) * deg2Rad;
+				out.leftArmRotX = (-68.0F * bw) * deg2Rad;
+				out.leftArmRotZ = (-26.0F * bw) * deg2Rad;
+				out.leftForeArmRotX = (-26.0F * bw) * deg2Rad;
+				out.bodyRotX = (-18.0F * bw) * deg2Rad;
+				out.bodyRotY = (-14.0F * bw) * deg2Rad;
+			} else if (e.windupStroke == StrokeType.BADMINTON_WINDUP_SCOOP) {
+				out.rightArmRotX = (26.0F * bw) * deg2Rad;
+				out.rightArmRotY = 0.0F;
+				out.rightArmRotZ = (14.0F * bw) * deg2Rad;
+				out.rightForeArmRotX = (-14.0F * bw) * deg2Rad;
+				out.leftArmRotX = (-30.0F * bw) * deg2Rad;
+				out.leftArmRotZ = (-22.0F * bw) * deg2Rad;
+				out.leftForeArmRotX = (-18.0F * bw) * deg2Rad;
+				out.bodyRotX = (24.0F * bw) * deg2Rad;
+				out.bodyRotY = (-8.0F * bw) * deg2Rad;
+			} else if (e.windupStroke == StrokeType.BADMINTON_WINDUP_HIGH) {
+				out.rightArmRotX = (-156.0F * bw) * deg2Rad;
+				out.rightArmRotY = (-14.0F * bw) * deg2Rad;
+				out.rightArmRotZ = (20.0F * bw) * deg2Rad;
+				out.rightForeArmRotX = (-84.0F * bw) * deg2Rad;
+				out.leftArmRotX = (-68.0F * bw) * deg2Rad;
+				out.leftArmRotZ = (-18.0F * bw) * deg2Rad;
+				out.leftForeArmRotX = (-16.0F * bw) * deg2Rad;
+				out.bodyRotX = (-10.0F * bw) * deg2Rad;
+				out.bodyRotY = (-18.0F * bw) * deg2Rad;
+			} else if (e.windupStroke == StrokeType.PINGPONG_WINDUP_BACKHAND) {
+				out.rightArmRotX = (-38.0F * bw) * deg2Rad;
+				out.rightArmRotY = (42.0F * bw) * deg2Rad;
+				out.rightArmRotZ = (-24.0F * bw) * deg2Rad;
+				out.rightForeArmRotX = (-82.0F * bw) * deg2Rad;
+				out.leftArmRotX = (-24.0F * bw) * deg2Rad;
+				out.leftArmRotZ = (-16.0F * bw) * deg2Rad;
+				out.bodyRotY = (20.0F * bw) * deg2Rad;
+				out.bodyRotX = (6.0F * bw) * deg2Rad;
+			} else {
+				out.rightArmRotX = (22.0F * bw) * deg2Rad;
+				out.rightArmRotY = (-36.0F * bw) * deg2Rad;
+				out.rightArmRotZ = (34.0F * bw) * deg2Rad;
+				out.rightForeArmRotX = (-24.0F * bw) * deg2Rad;
+				out.leftArmRotX = (-26.0F * bw) * deg2Rad;
+				out.leftArmRotZ = (-18.0F * bw) * deg2Rad;
+				out.bodyRotY = (-30.0F * bw) * deg2Rad;
+				out.bodyRotX = (12.0F * bw) * deg2Rad;
+			}
+			return out;
+		}
+
 		out.swingActive = true;
 		float p = MathHelper.clamp((float) elapsedSwing / (float) e.swingDurationNanos, 0.0F, 1.0F);
 		out.swingProgress = p;
 		float env = MathHelper.sin(p * (float) Math.PI);
 		out.swingEnvelope = env;
 
-		// 分割相位：0..0.28 引拍蓄势，0.28..0.68 爆发挥拍，0.68..1.00 随挥回位
+		// 分割相位：若刚经历提前蓄力引拍，则直接从引拍最深处无缝切入爆发前挥；否则走三段引拍->挥拍->随挥
 		float w;
 		float f;
 		float fo;
-		if (p < 0.28F) {
+		if (e.swingStartWindup > 0.05F) {
+			w = e.swingStartWindup * (1.0F - smoothstep(p / 0.34F));
+			f = smoothstep(p / 0.36F) * (1.0F - smoothstep((p - 0.45F) / 0.55F));
+			fo = smoothstep((p - 0.35F) / 0.35F) * (1.0F - smoothstep((p - 0.72F) / 0.28F));
+		} else if (p < 0.28F) {
 			w = p / 0.28F;
 			f = 0.0F;
 			fo = 0.0F;
@@ -196,7 +309,6 @@ public final class EntityAnimCache {
 			fo = MathHelper.sin((1.0F - k) * (float) (Math.PI * 0.5));
 		}
 
-		float deg2Rad = (float) (Math.PI / 180.0);
 		float pwr = 0.65F + 0.35F * e.power;
 
 		if (e.sportType == SPORT_BADMINTON) {
@@ -211,7 +323,7 @@ public final class EntityAnimCache {
 							? BallSportsClientState.BadmintonMotionType.JUMP_SMASH
 							: BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE)));
 			BallSportsAnimations.BadmintonPhases bp = BallSportsAnimations.computeBadmintonPhases(
-					true, p, false, 0.0F, 0.0F, bMotion);
+					true, p, false, 0.0F, e.swingStartWindup, bMotion);
 			float bw = bp.windup;
 			float bs = bp.strike;
 			out.badmintonWindup = bw;

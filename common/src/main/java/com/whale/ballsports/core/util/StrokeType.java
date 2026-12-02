@@ -48,7 +48,17 @@ public enum StrokeType {
 	/** 羽毛球反手发球：胸前轻放球，身前反手紧凑弹出。 */
 	BADMINTON_SERVE_BACKHAND("serve_bd_bh", 28, 0.95, 0.31, 0.32, PingPongContact.PaddleSurface.NORMAL),
 	/** 羽毛球正手发球：持拍侧低位放球，右后下方往上大幅挥起。 */
-	BADMINTON_SERVE_FOREHAND("serve_bd_fh", 40, 0.88, 0.47, 0.38, PingPongContact.PaddleSurface.NORMAL);
+	BADMINTON_SERVE_FOREHAND("serve_bd_fh", 40, 0.88, 0.47, 0.38, PingPongContact.PaddleSurface.NORMAL),
+	/** 女仆羽毛球高位架拍引拍（预备蓄势状态） */
+	BADMINTON_WINDUP_HIGH("windup_bd_high", 42, 0.92, 0.10, 0.28, PingPongContact.PaddleSurface.NORMAL),
+	/** 女仆羽毛球跳杀过顶大引拍（蓄势满弓状态） */
+	BADMINTON_WINDUP_SMASH("windup_bd_smash", 30, 0.90, -0.35, 0.45, PingPongContact.PaddleSurface.NORMAL),
+	/** 女仆羽毛球低手捞球预备引拍（低探开面状态） */
+	BADMINTON_WINDUP_SCOOP("windup_bd_scoop", 36, 0.88, 0.40, 0.24, PingPongContact.PaddleSurface.BRUSH),
+	/** 女仆乒乓球正手侧身沉肩引拍状态 */
+	PINGPONG_WINDUP_FOREHAND("windup_pp_fh", 18, 0.88, 0.45, 0.32, PingPongContact.PaddleSurface.BRUSH),
+	/** 女仆乒乓球反手胸前收拍蓄力状态 */
+	PINGPONG_WINDUP_BACKHAND("windup_pp_bh", 32, 0.95, 0.15, 0.28, PingPongContact.PaddleSurface.NORMAL);
 
 	/** 稳定标识（日志 / 调试用） */
 	public final String id;
@@ -79,6 +89,8 @@ public enum StrokeType {
 			this.translationKey = "stroke.pingpong." + family;
 		} else if ("serve".equals(family)) {
 			this.translationKey = "stroke.ballsports.badminton_serve";
+		} else if ("windup".equals(family)) {
+			this.translationKey = "stroke.ballsports.windup";
 		} else {
 			this.translationKey = "stroke.pingpong.chop";
 		}
@@ -89,7 +101,8 @@ public enum StrokeType {
 	// ------------------------------------------------------------------
 
 	public boolean isBackhand() {
-		return this == DRIVE_BACKHAND || this == LOOP_BACKHAND || this == PUSH_BACKHAND || this == CHOP_BACKHAND;
+		return this == DRIVE_BACKHAND || this == LOOP_BACKHAND || this == PUSH_BACKHAND
+				|| this == CHOP_BACKHAND || this == PINGPONG_WINDUP_BACKHAND;
 	}
 
 	public boolean isLoop() {
@@ -110,6 +123,14 @@ public enum StrokeType {
 
 	public boolean isBadmintonServe() {
 		return this == BADMINTON_SERVE_BACKHAND || this == BADMINTON_SERVE_FOREHAND;
+	}
+
+	public boolean isWindup() {
+		return this == BADMINTON_WINDUP_HIGH
+				|| this == BADMINTON_WINDUP_SMASH
+				|| this == BADMINTON_WINDUP_SCOOP
+				|| this == PINGPONG_WINDUP_FOREHAND
+				|| this == PINGPONG_WINDUP_BACKHAND;
 	}
 
 	/** 同一类击球的手型切换（正手 ↔ 反手）。【Java 8 兼容】用传统 switch 而不是 switch 表达式。 */
@@ -133,6 +154,16 @@ public enum StrokeType {
 				return BADMINTON_SERVE_BACKHAND;
 			case BADMINTON_SERVE_FOREHAND:
 				return BADMINTON_SERVE_FOREHAND;
+			case BADMINTON_WINDUP_HIGH:
+				return BADMINTON_WINDUP_HIGH;
+			case BADMINTON_WINDUP_SMASH:
+				return BADMINTON_WINDUP_SMASH;
+			case BADMINTON_WINDUP_SCOOP:
+				return BADMINTON_WINDUP_SCOOP;
+			case PINGPONG_WINDUP_FOREHAND:
+				return PINGPONG_WINDUP_BACKHAND;
+			case PINGPONG_WINDUP_BACKHAND:
+				return PINGPONG_WINDUP_FOREHAND;
 			case CHOP_BACKHAND:
 			default:
 				return CHOP_FOREHAND;

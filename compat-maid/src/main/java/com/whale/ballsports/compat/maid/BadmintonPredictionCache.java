@@ -12,6 +12,7 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -19,41 +20,86 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 羽毛球女仆共享落点预测、多拍协作与全场动态站位计算器。
+ * 羽毛球女仆击球瞬间锁定飞行计划 {@link ShotPlan} 与多拍协作计算器：
+ * 仅在 {@code (shuttleUuid, shotRevision)} 变化（发球/击球/擦网弹偏）时一次性完整推演最多 240 tick 轨迹，
+ * 缓存完整位置/速度表、站立迎击点、空中跳杀窗口点与精确着地坐标，回合内严禁每 tick 重算漂移。
  */
 public final class BadmintonPredictionCache {
 
-	public static final class Prediction {
-		public final long stamp;
-		public final long computedTick;
+	public static final class ShotPlan {
+		public final int shotRevision;
+		public final int sideSign;
+		public final long createdTick;
+		public final Vec3d[] posTable;
+		public final Vec3d[] velTable;
+		public final int simLength;
+		public final Vec3d standPos;
+		public final int standTick;
 		public final Vec3d interceptPos;
+		public final boolean lowScoopShot;
+		public final boolean hasJumpSmashWindow;
+		public final Vec3d jumpSmashPos;
+		public final Vec3d jumpTakeoffSpot;
+		public final int jumpSmashTick;
 		public final boolean incomingOnSide;
 		public final UUID primaryAssignee;
 		public final UUID secondaryAssignee;
 		public final double landU;
 		public final double landW;
+		public final int landTick;
 		public final boolean hasGroundLanding;
 
-		public Prediction(long stamp, long computedTick, Vec3d interceptPos, boolean incomingOnSide,
-						  UUID primaryAssignee, UUID secondaryAssignee,
-						  double landU, double landW, boolean hasGroundLanding) {
-			this.stamp = stamp;
-			this.computedTick = computedTick;
-			this.interceptPos = interceptPos;
+		public ShotPlan(int shotRevision, int sideSign, long createdTick,
+						Vec3d[] posTable, Vec3d[] velTable, int simLength,
+						Vec3d standPos, int standTick, boolean lowScoopShot,
+						boolean hasJumpSmashWindow, Vec3d jumpSmashPos, Vec3d jumpTakeoffSpot, int jumpSmashTick,
+						boolean incomingOnSide, UUID primaryAssignee, UUID secondaryAssignee,
+						double landU, double landW, int landTick, boolean hasGroundLanding) {
+			this.shotRevision = shotRevision;
+			this.sideSign = sideSign;
+			this.createdTick = createdTick;
+			this.posTable = posTable;
+			this.velTable = velTable;
+			this.simLength = simLength;
+			this.standPos = standPos;
+			this.standTick = standTick;
+			this.interceptPos = standPos;
+			this.lowScoopShot = lowScoopShot;
+			this.hasJumpSmashWindow = hasJumpSmashWindow;
+			this.jumpSmashPos = jumpSmashPos;
+			this.jumpTakeoffSpot = jumpTakeoffSpot;
+			this.jumpSmashTick = jumpSmashTick;
 			this.incomingOnSide = incomingOnSide;
 			this.primaryAssignee = primaryAssignee;
 			this.secondaryAssignee = secondaryAssignee;
 			this.landU = landU;
 			this.landW = landW;
+			this.landTick = landTick;
 			this.hasGroundLanding = hasGroundLanding;
 		}
 
 		public boolean isAssigned(UUID uuid) {
 			return uuid != null && (uuid.equals(this.primaryAssignee) || uuid.equals(this.secondaryAssignee));
 		}
+
+		public int ticksLeftForStand(long nowTick) {
+			return (int) ((this.createdTick + this.standTick) - nowTick);
+		}
+
+		public int ticksLeftForJumpSmash(long nowTick) {
+			return (int) ((this.createdTick + this.jumpSmashTick) - nowTick);
+		}
+
+		public Vec3d predictedPosAt(long nowTick) {
+			if (this.posTable == null || this.posTable.length == 0) {
+				return this.standPos;
+			}
+			int idx = MathHelper.clamp((int) (nowTick - this.createdTick), 0, this.simLength);
+			return this.posTable[idx];
+		}
 	}
 
-	private static final ConcurrentHashMap<UUID, Prediction> CACHE = new ConcurrentHashMap<UUID, Prediction>();
+	private static final ConcurrentHashMap<UUID, ShotPlan> CACHE = new ConcurrentHashMap<UUID, ShotPlan>();
 
 	private BadmintonPredictionCache() {
 	}
@@ -99,107 +145,135 @@ public final class BadmintonPredictionCache {
 				court.center.z + maidAxis.z * u + rightAxis.z * w);
 	}
 
-	public static Prediction getOrCompute(ServerWorld world, ShuttlecockEntity shuttle,
-										  BadmintonCourtGeometry.CourtSpec court, int sideSign,
-										  ScoreboardBlockEntity activeMatch) {
+	/**
+	 * 获取或一次性生成锁定在 {@code (shuttleUuid, shotRevision)} 上的 {@link ShotPlan}。
+	 */
+	public static ShotPlan getOrCompute(ServerWorld world, ShuttlecockEntity shuttle,
+										BadmintonCourtGeometry.CourtSpec court, int sideSign,
+										ScoreboardBlockEntity activeMatch) {
 		if (world == null || shuttle == null || court == null) {
 			return null;
 		}
-		long stamp = computeStamp(shuttle, sideSign);
-		Prediction existing = CACHE.get(shuttle.getUuid());
-		long now = world.getTime();
-		if (existing != null && existing.stamp == stamp && (now - existing.computedTick) <= 6L) {
+		int shotRev = shuttle.getShotRevision();
+		ShotPlan existing = CACHE.get(shuttle.getUuid());
+		if (existing != null && existing.shotRevision == shotRev && existing.sideSign == sideSign
+				&& !shuttle.isAwaitingServe()) {
 			return existing;
 		}
+		long now = world.getTime();
 		if (CACHE.size() > 64) {
-			Iterator<Map.Entry<UUID, Prediction>> it = CACHE.entrySet().iterator();
+			Iterator<Map.Entry<UUID, ShotPlan>> it = CACHE.entrySet().iterator();
 			while (it.hasNext()) {
-				Map.Entry<UUID, Prediction> e = it.next();
-				if ((now - e.getValue().computedTick) > 240L) {
+				Map.Entry<UUID, ShotPlan> e = it.next();
+				if ((now - e.getValue().createdTick) > 300L) {
 					it.remove();
 				}
 			}
 		}
-		InterceptResult res = predictInterceptPoint(shuttle, court, sideSign);
-		UUID[] pair = findBestAssignees(world, court, sideSign, res.pos, activeMatch);
-		Prediction next = new Prediction(stamp, now, res.pos, res.incomingOnSide, pair[0], pair[1],
-				res.landU, res.landW, res.hasGroundLanding);
-		CACHE.put(shuttle.getUuid(), next);
-		return next;
-	}
-
-	public static final class InterceptResult {
-		public final Vec3d pos;
-		public final boolean incomingOnSide;
-		public final double landU;
-		public final double landW;
-		public final boolean hasGroundLanding;
-
-		public InterceptResult(Vec3d pos, boolean incomingOnSide, double landU, double landW, boolean hasGroundLanding) {
-			this.pos = pos;
-			this.incomingOnSide = incomingOnSide;
-			this.landU = landU;
-			this.landW = landW;
-			this.hasGroundLanding = hasGroundLanding;
-		}
-	}
-
-	private static long computeStamp(ShuttlecockEntity shuttle, int sideSign) {
-		long h = 1469598103934665603L;
-		h = (h ^ sideSign) * 1099511628211L;
-		h = (h ^ shuttle.getMotionRevision()) * 1099511628211L;
-		h = (h ^ (shuttle.isAwaitingServe() ? 1L : 0L)) * 1099511628211L;
-		return h;
-	}
-
-	private static InterceptResult predictInterceptPoint(ShuttlecockEntity shuttle, BadmintonCourtGeometry.CourtSpec court, int sideSign) {
-		return predictTrajectory(shuttle.getPos(), shuttle.getPhysicsVelocity(),
-				shuttle.isSmashShot(), shuttle.getSmashFlightTicks(), court, sideSign);
+		ShotPlan base = computeShotPlan(shuttle.getPos(), shuttle.getPhysicsVelocity(),
+				shuttle.isSmashShot(), shuttle.getSmashFlightTicks(),
+				court, sideSign, now, shotRev);
+		UUID[] pair = findBestAssignees(world, court, sideSign, base.standPos, activeMatch);
+		ShotPlan bound = new ShotPlan(
+				base.shotRevision, base.sideSign, base.createdTick,
+				base.posTable, base.velTable, base.simLength,
+				base.standPos, base.standTick, base.lowScoopShot,
+				base.hasJumpSmashWindow, base.jumpSmashPos, base.jumpTakeoffSpot, base.jumpSmashTick,
+				base.incomingOnSide, pair[0], pair[1],
+				base.landU, base.landW, base.landTick, base.hasGroundLanding);
+		CACHE.put(shuttle.getUuid(), bound);
+		return bound;
 	}
 
 	/**
-	 * 基于 {@link BadmintonPhysics#advanceSingleTick} 的高保真落点与迎击点预测（前瞻 240 tick）：
-	 * 与 {@code ShuttlecockEntity} 使用完全一致的扣杀减阻计数、二次方阻尼及子步床面插值公式，
-	 * 并确保高远球不会因采样窗口或中途锁定导致拦截点滞留网前。
+	 * 兼容与离线数值验证入口：调用共享 {@link BadmintonPhysics#advanceSingleTick}
+	 * 一次性完整推演最多 240 tick 并输出确定性 {@link ShotPlan}。
 	 */
-	public static InterceptResult predictTrajectory(Vec3d startPos, Vec3d startVel,
-												  boolean smashShot, int smashFlightTicks,
-												  BadmintonCourtGeometry.CourtSpec court, int sideSign) {
+	public static ShotPlan computeShotPlan(Vec3d startPos, Vec3d startVel,
+										   boolean smashShot, int smashFlightTicks,
+										   BadmintonCourtGeometry.CourtSpec court, int sideSign,
+										   long nowTick, int shotRevision) {
 		Vec3d p = startPos;
 		Vec3d v = startVel;
 		int smashTicks = smashFlightTicks;
 		Vec3d maidAxis = court.uAxis().multiply(sideSign);
 		Vec3d wAxis = court.wAxis();
 
+		int maxTicks = BadmintonPhysics.MAX_PREDICTION_TICKS;
+		Vec3d[] posBuf = new Vec3d[maxTicks + 1];
+		Vec3d[] velBuf = new Vec3d[maxTicks + 1];
+		posBuf[0] = p;
+		velBuf[0] = v;
+		int simLen = 0;
+
 		boolean enteredSide = p.subtract(court.center).dotProduct(maidAxis) >= 0.05;
-		Vec3d best = p;
+		Vec3d bestStand = p;
+		int bestStandTick = 0;
 		Vec3d latestOnSide = enteredSide ? p : null;
-		boolean lockedIntercept = false;
+		int latestOnSideTick = 0;
+		boolean lockedStand = false;
+
+		boolean hasJumpSmash = false;
+		Vec3d bestJumpPos = null;
+		Vec3d bestJumpTakeoff = null;
+		int bestJumpTick = 0;
+		double bestJumpHeightScore = Double.MAX_VALUE;
+
 		double landU = 0.0;
 		double landW = 0.0;
+		int landTick = maxTicks;
 		boolean hasGroundLanding = false;
-		for (int t = 0; t < BadmintonPhysics.MAX_PREDICTION_TICKS; t++) {
+
+		for (int t = 1; t <= maxTicks; t++) {
 			BadmintonPhysics.StepResult step = BadmintonPhysics.advanceSingleTick(
 					p, v, smashShot, smashTicks, court.floorY);
 			p = step.pos;
 			v = step.vel;
 			smashTicks = step.remainingSmashTicks;
+			posBuf[t] = p;
+			velBuf[t] = v;
+			simLen = t;
 
 			Vec3d relVec = p.subtract(court.center);
 			double relU = relVec.dotProduct(maidAxis);
+			double relW = relVec.dotProduct(wAxis);
 			if (relU >= 0.15) {
 				enteredSide = true;
 			}
 			if (relU > 0.35) {
 				latestOnSide = p;
+				latestOnSideTick = t;
 			}
+
 			double midY = p.y + BadmintonPhysics.SHUTTLE_RADIUS;
-			if (!lockedIntercept && relU > 0.35 && midY <= court.floorY + 2.35 && midY >= court.floorY + 0.15) {
-				best = p;
-				if (midY <= court.floorY + 1.30 && v.y <= 0.05) {
-					lockedIntercept = true;
+			// 空中跳杀窗口扫描：己方半场 relU ∈ [1.1, halfAlong - 0.5] 且绝对高度 y ∈ [floorY + 2.15, floorY + 3.55]
+			double heightAboveFloor = midY - court.floorY;
+			if (relU >= 1.1 && relU <= court.halfAlong - 0.5
+					&& Math.abs(relW) <= court.halfAcrossDoubles + 0.6
+					&& heightAboveFloor >= 2.15 && heightAboveFloor <= 3.55
+					&& v.y <= 0.18) {
+				double score = Math.abs(heightAboveFloor - 2.85) + (t < 4 ? 1.5 : 0.0);
+				if (!hasJumpSmash || score < bestJumpHeightScore) {
+					hasJumpSmash = true;
+					bestJumpHeightScore = score;
+					bestJumpPos = p;
+					bestJumpTick = t;
+					double takeoffU = MathHelper.clamp(relU + 0.45, 0.90, court.halfAlong + 1.5);
+					double takeoffW = MathHelper.clamp(relW,
+							-(court.halfAcrossDoubles + 1.0), court.halfAcrossDoubles + 1.0);
+					Vec3d takeoffWorld = court.center.add(maidAxis.multiply(takeoffU)).add(wAxis.multiply(takeoffW));
+					bestJumpTakeoff = new Vec3d(takeoffWorld.x, court.floorY, takeoffWorld.z);
 				}
 			}
+
+			if (!lockedStand && relU > 0.35 && midY <= court.floorY + 2.25 && midY >= court.floorY + 0.25) {
+				bestStand = p;
+				bestStandTick = t;
+				if (midY <= court.floorY + 1.35 && v.y <= 0.05) {
+					lockedStand = true;
+				}
+			}
+
 			if (step.landed) {
 				Vec3d exactLand = step.landPos;
 				Vec3d exactRel = exactLand.subtract(court.center);
@@ -207,39 +281,54 @@ public final class BadmintonPredictionCache {
 				if (exactRelU >= -0.25) {
 					enteredSide = true;
 				}
-				if (!lockedIntercept) {
-					best = new Vec3d(exactLand.x, court.floorY, exactLand.z);
+				if (!lockedStand) {
+					bestStand = new Vec3d(exactLand.x, court.floorY, exactLand.z);
+					bestStandTick = Math.max(1, t - 1);
 				}
 				landU = exactRelU;
 				landW = exactRel.dotProduct(wAxis);
+				landTick = t;
 				hasGroundLanding = true;
 				break;
 			}
 		}
+
 		if (!hasGroundLanding) {
 			if (!enteredSide && v.dotProduct(maidAxis) > 0.02) {
 				enteredSide = true;
 			}
-			if (!lockedIntercept && latestOnSide != null) {
-				best = latestOnSide;
+			if (!lockedStand && latestOnSide != null) {
+				bestStand = latestOnSide;
+				bestStandTick = latestOnSideTick;
 			}
 		}
-		// 若中段锁定点仍显著浅于真实后场落点，自动向真实落点收敛，绝不在中场停步放掉后场高远球
-		double bestRelU = best.subtract(court.center).dotProduct(maidAxis);
-		double bestRelW = best.subtract(court.center).dotProduct(wAxis);
-		double aimU = bestRelU + 0.45;
+
+		boolean lowScoopShot = (bestStand.y + BadmintonPhysics.SHUTTLE_RADIUS) <= court.floorY + 1.15;
+		// 站位保持在击球点身后 0.55 格（严禁站死在球体垂直正下方），并保证深后场高远球充分追到真落点
+		double bestRelU = bestStand.subtract(court.center).dotProduct(maidAxis);
+		double bestRelW = bestStand.subtract(court.center).dotProduct(wAxis);
+		double aimU = bestRelU + 0.55;
 		if (hasGroundLanding && landU > 0.75) {
 			if (landU - bestRelU > 0.40) {
-				aimU = Math.max(aimU, landU + 0.20);
+				aimU = Math.max(aimU, landU + 0.35);
 			}
 			bestRelW = MathHelper.lerp(0.55, bestRelW, landW);
 		}
 		double relU = MathHelper.clamp(aimU, 0.75, court.halfAlong + 2.8);
 		double relW = MathHelper.clamp(bestRelW,
 				-(court.halfAcrossDoubles + 2.2), court.halfAcrossDoubles + 2.2);
-		Vec3d centerOnSide = court.center.add(maidAxis.multiply(relU)).add(wAxis.multiply(relW));
-		return new InterceptResult(new Vec3d(centerOnSide.x, court.floorY, centerOnSide.z),
-				enteredSide, landU, landW, hasGroundLanding);
+		Vec3d standWorld = court.center.add(maidAxis.multiply(relU)).add(wAxis.multiply(relW));
+		Vec3d standPos = new Vec3d(standWorld.x, court.floorY, standWorld.z);
+
+		return new ShotPlan(
+				shotRevision, sideSign, nowTick,
+				Arrays.copyOf(posBuf, simLen + 1),
+				Arrays.copyOf(velBuf, simLen + 1),
+				simLen,
+				standPos, bestStandTick, lowScoopShot,
+				hasJumpSmash, bestJumpPos, bestJumpTakeoff, bestJumpTick,
+				enteredSide, null, null,
+				landU, landW, landTick, hasGroundLanding);
 	}
 
 	private static UUID[] findBestAssignees(ServerWorld world, BadmintonCourtGeometry.CourtSpec court,

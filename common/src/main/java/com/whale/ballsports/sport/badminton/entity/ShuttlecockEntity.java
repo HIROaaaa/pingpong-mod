@@ -89,6 +89,7 @@ public class ShuttlecockEntity extends Entity {
 	private boolean ceilingFaultedThisPoint;
 
 	private int motionRevision = 1;
+	private int shotRevision = 1;
 	private int clientMotionRevision = 0;
 	private int clientMotionGraceTicks = 0;
 	private int smashFlightTicks = 0;
@@ -185,6 +186,7 @@ public class ShuttlecockEntity extends Entity {
 		shuttle.setPhysicsVelocity(velocity);
 		shuttle.updateRotationFromVec(velocity);
 		shuttle.bumpMotionRevision();
+		shuttle.bumpShotRevision();
 
 		if (!world.isClient) {
 			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
@@ -250,6 +252,7 @@ public class ShuttlecockEntity extends Entity {
 		shuttle.setAwaitingServe(true);
 		shuttle.noSelfCollisionTicks = 2;
 		shuttle.bumpMotionRevision();
+		shuttle.bumpShotRevision();
 
 		if (!world.isClient) {
 			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
@@ -345,6 +348,14 @@ public class ShuttlecockEntity extends Entity {
 
 	public void bumpMotionRevision() {
 		this.motionRevision++;
+	}
+
+	public int getShotRevision() {
+		return this.shotRevision;
+	}
+
+	public void bumpShotRevision() {
+		this.shotRevision++;
 	}
 
 	public BlockPos getMatchBoardPos() {
@@ -603,6 +614,7 @@ public class ShuttlecockEntity extends Entity {
 					this.setPhysicsVelocity(bounced);
 					this.setPosition(this.getPos().add(normal.multiply(1.0e-3)));
 					this.bumpMotionRevision();
+					this.bumpShotRevision();
 
 					if (surface == BadmintonPhysics.Surface.NET) {
 						this.netTouchedThisShot = true;
@@ -725,6 +737,7 @@ public class ShuttlecockEntity extends Entity {
 					outY,
 					uAxis.z * (pushSign * outU) + wAxis.z * outW));
 			this.bumpMotionRevision();
+			this.bumpShotRevision();
 			return;
 		}
 
@@ -741,6 +754,7 @@ public class ShuttlecockEntity extends Entity {
 				Math.min(this.physicsVelocity.y, -0.07),
 				pushAxis.z * 0.15));
 		this.bumpMotionRevision();
+		this.bumpShotRevision();
 	}
 
 	private boolean isOverlappingNetBlock() {
@@ -882,6 +896,7 @@ public class ShuttlecockEntity extends Entity {
 			this.ownerUuid = hitter.getUuid();
 		}
 		this.bumpMotionRevision();
+		this.bumpShotRevision();
 
 		boolean legalHit = ScoreboardMatchRegistry.onBadmintonShuttleHit(this, hitter, wasServe);
 		if (!legalHit) {

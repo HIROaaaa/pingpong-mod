@@ -75,6 +75,9 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	private boolean celebratingActive;
 	private int celebrationGroundPauseTicks;
 	private int serveSettleTicks;
+	private int serveApproachTicks;
+	private StrokeType lastWindupSentStroke;
+	private long lastWindupSentTick = -100L;
 
 	public MaidPingPongBehavior() {
 		super(ImmutableMap.of(), 2400, 2400);
@@ -113,8 +116,35 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			this.celebratingActive = false;
 		}
 		this.celebrationGroundPauseTicks = 0;
-		maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
+		this.serveSettleTicks = 0;
+		this.serveApproachTicks = 0;
+		this.lastWindupSentStroke = null;
+		forceBrakeAndStopNav(maid, true);
 		maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+	}
+
+	private static void forceBrakeAndStopNav(EntityMaid maid, boolean dampHoriz) {
+		maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
+		if (!maid.getNavigation().isIdle()) {
+			maid.getNavigation().stop();
+		}
+		maid.getMoveControl().moveTo(maid.getX(), maid.getY(), maid.getZ(), 0.0);
+		maid.setMovementSpeed(0.0F);
+		maid.setForwardSpeed(0.0F);
+		maid.setSidewaysSpeed(0.0F);
+		if (dampHoriz && maid.isOnGround()) {
+			Vec3d vel = maid.getVelocity();
+			double nx = vel.x * 0.25;
+			double nz = vel.z * 0.25;
+			if (Math.hypot(nx, nz) < 0.04) {
+				nx = 0.0;
+				nz = 0.0;
+			}
+			if (Math.abs(vel.x - nx) > 1.0e-5 || Math.abs(vel.z - nz) > 1.0e-5) {
+				maid.setVelocity(nx, vel.y, nz);
+				maid.velocityModified = true;
+			}
+		}
 	}
 
 	private static TableGeometry.TableSpec findNearestTableSpec(ServerWorld world, EntityMaid maid) {
@@ -395,28 +425,46 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 					.add(serverRight.multiply(serveW)), groundY)
 					: readySpot;
 			keepHomeRangeUnlocked(maid, table, readySpot, isAssignedNoRulesServer);
-			moveMaidSafely(maid, table, idleSpot, maidAxis, wAxis, groundY, effectiveMoveSpeed, detourPrefSide, true, false);
-			lookAtHorizontally(maid, tableCenter);
 
 			boolean attemptServe = shouldAttemptServe(world, table, maid, opponent, teammate, activeMatch, maidAxis, wAxis, serverRight, idleSpot, isDoublesMatch, isRightLane, doublesDiagonalServe);
-			double serveMaxDist = isGiantTable ? 1.20 : 0.90;
+			double serveMaxDist = isGiantTable ? 1.30 : 1.05;
+			double maidUNow = maid.getPos().subtract(tableCenter).dotProduct(maidAxis);
+			boolean inServeZone = attemptServe && maidUNow >= table.halfAlong + 0.35
+					&& horizDist(maid.getPos(), idleSpot) <= serveMaxDist;
+			if (attemptServe && this.serveCooldownTicks <= 0) {
+				this.serveApproachTicks++;
+			} else {
+				this.serveApproachTicks = 0;
+			}
+
+			if (inServeZone) {
+				forceBrakeAndStopNav(maid, true);
+				this.positionSettled = true;
+				snapFacingToward(maid, tableCenter);
+			} else {
+				moveMaidSafely(maid, table, idleSpot, maidAxis, wAxis, groundY, effectiveMoveSpeed, detourPrefSide, true, false);
+			}
+			lookAtHorizontally(maid, tableCenter);
+
 			double horizSpeedSq = maid.getVelocity().x * maid.getVelocity().x + maid.getVelocity().z * maid.getVelocity().z;
-			boolean settledAtServe = attemptServe
-					&& maid.getPos().subtract(tableCenter).dotProduct(maidAxis) >= table.halfAlong + 0.35
-					&& horizDist(maid.getPos(), idleSpot) <= serveMaxDist
-					&& !maid.getNavigation().isFollowingPath()
-					&& maid.isOnGround()
-					&& horizSpeedSq <= 0.012;
+			boolean settledAtServe = inServeZone && maid.isOnGround() && horizSpeedSq <= 0.025;
 			if (settledAtServe) {
 				this.serveSettleTicks++;
 				snapFacingToward(maid, tableCenter);
 			} else {
 				this.serveSettleTicks = 0;
 			}
+			boolean forceServeFallback = attemptServe && maidUNow >= table.halfAlong + 0.25 && maid.isOnGround()
+					&& this.serveApproachTicks >= 35 && this.serveCooldownTicks <= 0;
+			if (forceServeFallback) {
+				forceBrakeAndStopNav(maid, true);
+				snapFacingToward(maid, tableCenter);
+			}
 
-			if (settledAtServe && this.serveSettleTicks >= 10) {
+			if ((settledAtServe && this.serveSettleTicks >= 7) || forceServeFallback) {
 				if (this.serveCooldownTicks <= 0 && MaidPingPongCompat.consumePingPongBall(maid)) {
 					this.serveSettleTicks = 0;
+					this.serveApproachTicks = 0;
 					Vec3d oppFront = doublesDiagonalServe
 							? tableCenter.add(maidAxis.multiply(-table.halfAlong * 0.60)).add(serverRight.multiply(-table.halfAcross * 0.48))
 							: tableCenter.add(maidAxis.multiply(-table.halfAlong * 0.60));
@@ -442,6 +490,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		}
 		this.noBallIdleTicks = 0;
 		this.serveSettleTicks = 0;
+		this.serveApproachTicks = 0;
 
 		this.serveCooldownTicks = Math.min(this.serveCooldownTicks, isGiantTable ? 8 : (diff == MaidPingPongDifficulty.EASY ? 36 : 26));
 		if (ball.isReturning() || ball.isPointEnded()) {
@@ -648,6 +697,29 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				&& ballPos.y <= tableCenter.y + (isGiantTable ? 5.80 : 2.15)
 				&& reachDist <= effectiveReach;
 
+		// 来球临近前 6~10 tick 提前进入乒乓球正/反手蓄力引拍姿态，击球瞬间无缝接挥拍
+		if (!canHitRally && incomingToMaid && !alreadyHitByMaid && !this.missedThisBall
+				&& !ball.isAwaitingServe() && this.hitCooldownTicks <= 0 && !selfServeToss) {
+			double speedNow = Math.max(0.18, ballVel.length());
+			double ticksToReach = reachDist / speedNow;
+			if ((bouncedOnMaidHalf || uBall > -(table.halfAlong * 0.25))
+					&& ticksToReach >= 1.0 && ticksToReach <= 10.0
+					&& reachDist <= (isGiantTable ? 12.0 : 5.5)) {
+				PlayerHand previewHand = TableGeometry.detectAutoHand(world, maid, this.lastHand);
+				StrokeType windupStroke = previewHand == PlayerHand.BACKHAND
+						? StrokeType.PINGPONG_WINDUP_BACKHAND
+						: StrokeType.PINGPONG_WINDUP_FOREHAND;
+				long nowTime = world.getTime();
+				if (this.lastWindupSentStroke != windupStroke || (nowTime - this.lastWindupSentTick) >= 5L) {
+					com.whale.ballsports.core.net.ModNetworking.broadcastEntityAnim(
+							world, maid, com.whale.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
+							previewHand, windupStroke, 0.72F, 12, 0);
+					this.lastWindupSentStroke = windupStroke;
+					this.lastWindupSentTick = nowTime;
+				}
+			}
+		}
+
 		if (canHitRally && this.reactionDelayTicks <= 0 && this.hitCooldownTicks <= 0) {
 			// 简单难度失误率极高；地狱难度微弱物理极限失误；逆天难度绝对零失误（含超高速必杀强防）
 			double dynamicMiss = diff.missChance;
@@ -672,6 +744,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				return;
 			}
 			performHit(world, table, maid, ball, opponent, diff, maidAxis, wAxis, false, isDoublesMatch, hasPartner ? teammate : null);
+			this.lastWindupSentStroke = null;
 		}
 		if (Math.abs(wBall) > (isGiantTable ? table.halfAcross + 5.5 : 5.0)) {
 			moveMaidSafely(maid, table, readySpot, maidAxis, wAxis, groundY, effectiveMoveSpeed, detourPrefSide, true, false);
@@ -1650,20 +1723,13 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		double dz = safeDest.z - maid.getZ();
 		double distSq = dx * dx + dz * dz;
 		boolean heightClose = Math.abs(maid.getY() - safeDest.y) < 0.9;
-		// 待机回位阶段用大死区站定不乱晃；来球追击阶段收紧到位阈值保证短球与边角全力扑救
-		double enterSettleSq = idleMode ? (table.isGiant ? 0.25 : 0.56) : 0.08;
-		double leaveSettleSq = idleMode ? (table.isGiant ? 0.64 : 1.15) : 0.16;
+		// 待机回位阶段用大死区站定不乱晃；来球追击阶段收紧到位阈值（高移速适当放宽防冲过头转圈）
+		double enterSettleSq = idleMode ? (table.isGiant ? 0.36 : 0.64) : (speed >= 1.2F ? 0.25 : 0.12);
+		double leaveSettleSq = idleMode ? (table.isGiant ? 0.81 : 1.35) : (speed >= 1.2F ? 0.65 : 0.25);
 		if (heightClose && (distSq < enterSettleSq || (this.positionSettled && distSq < leaveSettleSq))) {
 			this.positionSettled = true;
 			this.lastWalkTargetPos = null;
-			maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
-			if (!maid.getNavigation().isIdle()) {
-				maid.getNavigation().stop();
-			}
-			Vec3d vel = maid.getVelocity();
-			if (vel.x * vel.x + vel.z * vel.z > 0.0002) {
-				maid.setVelocity(vel.x * 0.25, vel.y, vel.z * 0.25);
-			}
+			forceBrakeAndStopNav(maid, true);
 			return;
 		}
 
@@ -1694,17 +1760,22 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			return;
 		}
 
-		// 主动接球阶段：全速启动扑向精确落点；允许从端线后或台侧边线走廊前冲接台内短球
+		// 主动接球阶段：全速启动扑向精确落点，临近圆心时速度自适应降档避免 GODLIKE 冲过头转圈
+		Vec3d curVel = maid.getVelocity();
+		double curHorizSpeed = Math.hypot(curVel.x, curVel.z);
+		float chaseSpeed = dist <= Math.max(1.25, curHorizSpeed * 2.2)
+				? Math.min(speed, Math.max(0.34F, (float) (dist * 0.48)))
+				: speed;
 		if (!maid.getBrain().hasMemoryModule(MemoryModuleType.WALK_TARGET)
 				|| this.lastWalkTargetPos == null
 				|| safeDest.squaredDistanceTo(this.lastWalkTargetPos) > 0.04) {
-			maid.getBrain().remember(MemoryModuleType.WALK_TARGET, new WalkTarget(safeDest, speed, 0));
+			maid.getBrain().remember(MemoryModuleType.WALK_TARGET, new WalkTarget(safeDest, chaseSpeed, 0));
 			this.lastWalkTargetPos = safeDest;
 		}
 		boolean safeOutsideTable = curU >= table.halfAlong + 0.18
 				|| Math.abs(curW) >= table.halfAcross + 0.25;
 		boolean safeRescueDash = rescueOnOwnHalf && curU >= 1.15;
-		if (dist > 0.42 && (safeOutsideTable || safeRescueDash) && maid.isOnGround()) {
+		if (dist > 1.05 && (safeOutsideTable || safeRescueDash) && maid.isOnGround()) {
 			double maxDash = table.isGiant ? 0.265 : 0.125;
 			double dash = Math.min(maxDash, Math.min(dist * 0.11, 0.045 + 0.095 * speed));
 			maid.addVelocity((dx / dist) * dash, 0.0, (dz / dist) * dash);
