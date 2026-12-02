@@ -2,6 +2,7 @@ package com.whale.ballsports.sport.badminton.client;
 
 import com.whale.ballsports.BallSportsMod;
 import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
+import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumer;
@@ -46,8 +47,9 @@ public class ShuttlecockRenderer extends EntityRenderer<ShuttlecockEntity> {
 		Matrix4f posMat = entry.getPositionMatrix();
 		Matrix3f normMat = entry.getNormalMatrix();
 		VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(TEXTURE));
+		int fullBright = LightmapTextureManager.MAX_LIGHT_COORDINATE;
 
-		// 1. 软木球头（z = +0.02 .. +0.10 指向飞行方向）
+		// 1. 软木球头（z = +0.02 .. +0.10 指向飞行方向，强制满亮度绘制确保高远与阴影处清晰可见）
 		float corkR = 0.048F;
 		float zNose = 0.105F;
 		float zCorkBase = 0.02F;
@@ -65,14 +67,14 @@ public class ShuttlecockRenderer extends EntityRenderer<ShuttlecockEntity> {
 					x1, y1, zCorkBase,
 					0.0F, 0.0F, zNose,
 					0.0F, 0.0F, zNose,
-					0.0F, 0.0F, 0.45F, 0.45F, light);
+					0.0F, 0.0F, 0.45F, 0.45F, fullBright);
 			// 球头底部封底
 			emitQuad(vc, posMat, normMat,
 					0.0F, 0.0F, zCorkBase,
 					x1, y1, zCorkBase,
 					x0, y0, zCorkBase,
 					0.0F, 0.0F, zCorkBase,
-					0.0F, 0.0F, 0.45F, 0.45F, light);
+					0.0F, 0.0F, 0.45F, 0.45F, fullBright);
 		}
 
 		// 2. 羽毛锥裙（z = +0.02 -> z = -0.17 向后张开）
@@ -92,7 +94,7 @@ public class ShuttlecockRenderer extends EntityRenderer<ShuttlecockEntity> {
 					rInner * c1, rInner * s1, zCorkBase,
 					rOuter * c1, rOuter * s1, zTail,
 					rOuter * c0, rOuter * s0, zTail,
-					0.55F, 0.05F, 0.95F, 0.95F, light);
+					0.55F, 0.05F, 0.95F, 0.95F, fullBright);
 		}
 
 		matrices.pop();

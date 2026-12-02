@@ -102,7 +102,8 @@ public final class BallSportsMod {
 				boolean holdingPingPong = player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
 				boolean holdingBadminton = player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
 				boolean holdingMain = holdingPingPong || holdingBadminton;
-				updatePaddleSpeedModifier(player, holdingMain ? state.paddleSpeedLevel : 0);
+				updatePaddleSpeedModifier(player, holdingPingPong ? state.paddleSpeedLevel : 0);
+				updateBadmintonSpeedEffect(player, state, holdingBadminton);
 
 				// 比赛体力推进与跳跃软惩罚
 				ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(player.getWorld(), player.getUuid());
@@ -189,5 +190,26 @@ public final class BallSportsMod {
 				"PingPong paddle speed",
 				targetAmount,
 				EntityAttributeModifier.Operation.MULTIPLY_TOTAL));
+	}
+
+	private static void updateBadmintonSpeedEffect(ServerPlayerEntity player, PaddlePoseTracker.State state, boolean holdingBadminton) {
+		net.minecraft.entity.effect.StatusEffectInstance existing =
+				player.getStatusEffect(net.minecraft.entity.effect.StatusEffects.SPEED);
+		boolean shouldHave = holdingBadminton && state.badmintonSpeedLevel >= 1;
+		if (shouldHave) {
+			int amp = Math.max(0, Math.min(9, state.badmintonSpeedLevel - 1));
+			boolean externalStronger = existing != null && existing.getDuration() > 25
+					&& (existing.getAmplifier() > amp || existing.shouldShowParticles());
+			if (!externalStronger && (existing == null || existing.getAmplifier() != amp || existing.getDuration() <= 10)) {
+				player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+						net.minecraft.entity.effect.StatusEffects.SPEED, 20, amp, false, false, true));
+				state.appliedBadmintonSpeed = true;
+			}
+		} else if (state.appliedBadmintonSpeed) {
+			if (existing != null && existing.getDuration() <= 22 && !existing.shouldShowParticles()) {
+				player.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SPEED);
+			}
+			state.appliedBadmintonSpeed = false;
+		}
 	}
 }

@@ -192,7 +192,7 @@ public final class BadmintonPredictionCache {
 		List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box,
 				m -> m != null && m.isAlive()
 						&& m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
-						&& m.getTask() != null && MaidBadmintonTask.UID.equals(m.getTask().getUid()));
+						&& m.getTask() != null && MaidBallSportsTask.UID.equals(m.getTask().getUid()));
 		for (int i = 0; i < maids.size(); i++) {
 			EntityMaid m = maids.get(i);
 			int assigned = activeMatch != null ? activeMatch.assignedSideSign(m.getUuid()) : 0;

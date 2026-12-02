@@ -190,143 +190,134 @@ public final class BadmintonCourtGeometry {
 	}
 
 	/**
-	 * 根据玩家朝向、球场、档位/蓄力力度、左右键与是否起跳，物理求解精准的羽毛球出球速度矢量。
-	 *
-	 * @param rightButton true=网前小球/轻吊/挑后场；false=高远/平抽/扣杀/跳杀
+	 * 根据玩家实时视角朝向（Yaw / Pitch）、档位/蓄力力度、左右键与是否起跳，
+	 * 严格按玩家镜头指向的 3D 方向矢量求解羽毛球出球初速（绝不反向或篡改 Yaw/Pitch）。
 	 */
 	public static SolvedShot solvePlayerShot(World world, Vec3d hitOrigin, Vec3d playerPos, Vec3d lookDir,
 											 double power, boolean rightButton, boolean airborne,
 											 boolean assistEnabled, boolean smashBuff, double staminaSpeedMul) {
 		double p = MathHelper.clamp(power, 0.12, 1.0);
-		CourtSpec court = findCourtSpec(world, hitOrigin);
 		boolean jumpSmash = !rightButton && airborne && (p >= 0.55 || smashBuff);
 		boolean standingSmash = !rightButton && !jumpSmash && (p >= 0.88 || smashBuff);
 		boolean isSmash = jumpSmash || standingSmash;
 
-		Vec3d flatLook = new Vec3d(lookDir.x, 0.0, lookDir.z);
-		if (flatLook.lengthSquared() < 1.0e-6) {
-			flatLook = new Vec3d(0.0, 0.0, 1.0);
-		} else {
-			flatLook = flatLook.normalize();
-		}
+		Vec3d dir = lookDir != null && lookDir.lengthSquared() > 1.0e-6
+				? lookDir.normalize()
+				: new Vec3d(0.0, 0.25, 1.0).normalize();
 
-		if (court == null || !assistEnabled) {
-			// 无场地或手动模式下严格尊重玩家自身准星仰角并施加合适初速
-			double spd = (0.48 + 2.15 * p) * staminaSpeedMul * (jumpSmash ? 1.12 : 1.0);
-			Vec3d dir = lookDir.lengthSquared() > 1.0e-6 ? lookDir.normalize() : flatLook;
-			return new SolvedShot(dir.multiply(spd), isSmash, jumpSmash);
-		}
-
-		Vec3d uAxis = court.uAxis();
-		int playerSide = court.sideSignOf(playerPos);
-		if (playerSide == 0) {
-			playerSide = flatLook.dotProduct(uAxis) >= 0.0 ? -1 : 1;
-		}
-		Vec3d oppDir = uAxis.multiply(-playerSide);
-		// 确保水平方向指向对侧半场
-		if (flatLook.dotProduct(oppDir) < 0.15) {
-			flatLook = oppDir;
-		}
-		Vec3d flatCross = new Vec3d(flatLook.x, 0.0, flatLook.z).normalize();
-
-		double hitRelU = hitOrigin.subtract(court.center).dotProduct(oppDir); // 负=在己方半场
-		double distToNet = Math.max(0.6, -hitRelU);
-		double netTopY = court.floorY + court.netHeight;
-
-		// 决定期望落地深度 (u > 0 在对方半场, 12.5 为底线)
-		double targetU;
-		double degMin;
-		double degMax;
 		double baseSpeed;
 		if (rightButton) {
-			if (p < 0.42) {
-				// 网前搓/放/轻吊：刚过网急坠
-				targetU = MathHelper.lerp(p / 0.42, 1.8, 4.2);
-				degMin = 8.0;
-				degMax = 46.0;
-				baseSpeed = MathHelper.lerp(p / 0.42, 0.46, 0.96);
-			} else if (p < 0.72) {
-				// 软吊/推中前场
-				double t = (p - 0.42) / 0.30;
-				targetU = MathHelper.lerp(t, 4.2, 7.6);
-				degMin = 10.0;
-				degMax = 44.0;
-				baseSpeed = MathHelper.lerp(t, 0.92, 1.38);
-			} else {
-				// 防守挑高球到对方后场
-				double t = (p - 0.72) / 0.28;
-				targetU = MathHelper.lerp(t, 8.8, 11.4);
-				degMin = 30.0;
-				degMax = 62.0;
-				baseSpeed = MathHelper.lerp(t, 1.70, 2.22);
-			}
-		} else if (isSmash) {
-			// 扣杀 / 跳杀：高初速压低弧线急坠猛攻中后场
-			targetU = MathHelper.lerp(p, 5.8, 11.1);
-			degMin = jumpSmash ? -16.0 : -10.0;
-			degMax = 24.0;
-			baseSpeed = (jumpSmash ? 2.65 : 2.38) * MathHelper.lerp(p, 0.85, 1.06);
-		} else if (p < 0.56) {
-			// 档位 1~4 轻点或平抽
-			double t = MathHelper.clamp((p - 0.15) / 0.41, 0.0, 1.0);
-			targetU = MathHelper.lerp(t, 2.8, 9.8);
-			degMin = 6.0;
-			degMax = 44.0;
-			baseSpeed = MathHelper.lerp(t, 0.60, 1.75);
+			// 右键网前搓/吊/挑高：短轻搓或高挑后场由 Pitch + 力度自然决定
+			baseSpeed = 0.40 + 1.25 * p;
+		} else if (jumpSmash) {
+			// 起跳扣杀：爆发超高速贯穿下压（匹配 QUADRATIC_DRAG）
+			baseSpeed = (1.75 + 0.95 * p) * 1.10;
+		} else if (standingSmash) {
+			// 站立重杀 / 必杀激活
+			baseSpeed = 1.65 + 0.90 * p;
 		} else {
-			// 档位 5~7 高远球 / 进攻平高
-			double t = MathHelper.clamp((p - 0.56) / 0.44, 0.0, 1.0);
-			targetU = MathHelper.lerp(t, 8.8, 11.7);
-			degMin = 24.0;
-			degMax = 56.0;
-			baseSpeed = MathHelper.lerp(t, 1.85, 2.42);
+			// 左键 1~7 档或连续蓄力：轻推 / 平抽 / 底线高远球
+			baseSpeed = 0.46 + 2.04 * p;
 		}
 
-		// 若体力惩罚生效则缩放初速，同样经弹道求解器避免打不过网但保留落点变浅的软惩罚感受
-		double targetSpeed = baseSpeed * staminaSpeedMul;
-		Vec3d bestVel = null;
-		double bestErr = Double.MAX_VALUE;
-		double minNetClear = isSmash ? 0.08 : 0.16;
+		double spd = baseSpeed * MathHelper.clamp(staminaSpeedMul, 0.55, 1.15);
+		return new SolvedShot(dir.multiply(spd), isSmash, jumpSmash);
+	}
 
-		double[] speedFactors = {1.0, 0.92, 1.08, 0.84, 1.16, 0.72, 1.24, 0.60};
-		for (double factor : speedFactors) {
-			double spd = MathHelper.clamp(targetSpeed * factor, 0.38, 2.95);
-			for (double deg = degMin; deg <= degMax; deg += 1.0) {
-				double rad = Math.toRadians(deg);
-				Vec3d cand = new Vec3d(
-						flatCross.x * Math.cos(rad) * spd,
-						Math.sin(rad) * spd,
-						flatCross.z * Math.cos(rad) * spd);
-				Vec3d land = simulateLanding(hitOrigin, cand, court, oppDir, netTopY, minNetClear, isSmash);
+	/**
+	 * 女仆专用精确二分弹道求解器：
+	 * 严格使用与 {@link BadmintonPhysics#stepVelocity} 完全一致的气动阻力积分 + HIT_NUDGE 偏移，
+	 * 在安全净空过网与界内安全边距约束下二分收敛出球速度，彻底消除女仆乱打飞出场外的问题。
+	 */
+	public static Vec3d solveMaidShot(Vec3d shuttlePos, Vec3d targetPoint, CourtSpec court, Vec3d oppDir,
+									  double degMin, double degMax, double preferDeg,
+									  boolean smashPhase, boolean doubles) {
+		if (court == null || targetPoint == null) {
+			return new Vec3d(0.0, 0.45, 0.85);
+		}
+		Vec3d flatDelta = new Vec3d(targetPoint.x - shuttlePos.x, 0.0, targetPoint.z - shuttlePos.z);
+		double horizLen = flatDelta.length();
+		Vec3d horizUnit = horizLen > 1.0e-5 ? flatDelta.normalize() : oppDir;
+		double netTopY = court.floorY + court.netHeight;
+		double minNetClear = smashPhase ? 0.16 : 0.28;
+		double maxSafeU = court.halfAlong - 0.85;
+		double maxSafeW = court.halfAcross(doubles) - 0.72;
+
+		double nudge = com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_NUDGE;
+		double lift = com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_LIFT;
+
+		Vec3d bestVel = null;
+		double bestScore = Double.MAX_VALUE;
+
+		for (double deg = degMin; deg <= degMax; deg += 2.0) {
+			double rad = Math.toRadians(deg);
+			double cosD = Math.cos(rad);
+			double sinD = Math.sin(rad);
+			Vec3d launchUnit = new Vec3d(horizUnit.x * cosD, sinD, horizUnit.z * cosD);
+			Vec3d simStart = shuttlePos.add(launchUnit.multiply(nudge)).add(0.0, lift, 0.0);
+			double simTargetDist = Math.hypot(targetPoint.x - simStart.x, targetPoint.z - simStart.z);
+
+			double lo = 0.32;
+			double hi = 2.95;
+			for (int iter = 0; iter < 15; iter++) {
+				double mid = 0.5 * (lo + hi);
+				Vec3d cand = launchUnit.multiply(mid);
+				Vec3d land = simulateLanding(simStart, cand, court, oppDir, netTopY, minNetClear, smashPhase);
+				if (land == null) {
+					lo = mid;
+					continue;
+				}
+				Vec3d landWorld = court.center.add(oppDir.multiply(land.x)).add(court.wAxis().multiply(land.y));
+				double flownDist = Math.hypot(landWorld.x - simStart.x, landWorld.z - simStart.z);
+				if (flownDist < simTargetDist) {
+					lo = mid;
+				} else {
+					hi = mid;
+				}
+			}
+
+			double[] checks = {0.5 * (lo + hi), lo, hi};
+			for (double spd : checks) {
+				Vec3d cand = launchUnit.multiply(spd);
+				Vec3d land = simulateLanding(simStart, cand, court, oppDir, netTopY, minNetClear, smashPhase);
 				if (land == null) {
 					continue;
 				}
 				double landU = land.x;
 				double landW = Math.abs(land.y);
-				if (landU < 0.8 || landU > court.halfAlong - 0.35 || landW > court.halfAcrossDoubles - 0.35) {
+				if (landU < 1.55 || landU > maxSafeU || landW > maxSafeW) {
 					continue;
 				}
-				double err = Math.abs(landU - targetU);
-				if (err < bestErr) {
-					bestErr = err;
+				Vec3d landWorld = court.center.add(oppDir.multiply(land.x)).add(court.wAxis().multiply(land.y));
+				double err = Math.hypot(landWorld.x - targetPoint.x, landWorld.z - targetPoint.z);
+				double score = err + 0.06 * Math.abs(deg - preferDeg);
+				if (score < bestScore) {
+					bestScore = score;
 					bestVel = cand;
 				}
 			}
-			if (bestVel != null && bestErr < 1.2) {
-				break;
-			}
 		}
 
-		if (bestVel == null) {
-			double fallbackDeg = rightButton ? 28.0 : (distToNet < 3.5 ? 24.0 : 38.0);
-			double rad = Math.toRadians(fallbackDeg);
-			double spd = MathHelper.clamp(targetSpeed, 0.55, 2.25);
-			bestVel = new Vec3d(
-					flatCross.x * Math.cos(rad) * spd,
-					Math.sin(rad) * spd,
-					flatCross.z * Math.cos(rad) * spd);
+		if (bestVel != null) {
+			return bestVel;
 		}
-		return new SolvedShot(bestVel, isSmash, jumpSmash);
+
+		// 二重安全保底：直瞄对侧半场中央安全高弧线过网（u=6.8, w=0）
+		Vec3d safeMid = court.center.add(oppDir.multiply(6.8));
+		Vec3d safeDir = new Vec3d(safeMid.x - shuttlePos.x, 0.0, safeMid.z - shuttlePos.z).normalize();
+		for (double deg = 24.0; deg <= 52.0; deg += 4.0) {
+			double rad = Math.toRadians(deg);
+			Vec3d unit = new Vec3d(safeDir.x * Math.cos(rad), Math.sin(rad), safeDir.z * Math.cos(rad));
+			Vec3d simStart = shuttlePos.add(unit.multiply(nudge)).add(0.0, lift, 0.0);
+			for (double spd = 0.85; spd <= 2.35; spd += 0.15) {
+				Vec3d cand = unit.multiply(spd);
+				Vec3d land = simulateLanding(simStart, cand, court, oppDir, netTopY, 0.22, false);
+				if (land != null && land.x >= 1.6 && land.x <= maxSafeU && Math.abs(land.y) <= maxSafeW) {
+					return cand;
+				}
+			}
+		}
+		return new Vec3d(safeDir.x * 1.15, 0.82, safeDir.z * 1.15);
 	}
 
 	/** 3D 弹道仿真并返回 (landU, landW, flightTicks)；若不过网或穿地返回 null。 */

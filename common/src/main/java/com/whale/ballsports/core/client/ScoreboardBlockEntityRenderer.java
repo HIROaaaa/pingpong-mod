@@ -4,6 +4,7 @@ import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.sport.pingpong.block.PingPongTableBlock;
 import com.whale.ballsports.core.match.ScoreboardBlock;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
+import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.physics.TableGeometry;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.font.TextRenderer;
@@ -57,24 +58,40 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 		int leftGames = aOnRight ? entity.getGamesB() : entity.getGamesA();
 		int rightGames = aOnRight ? entity.getGamesA() : entity.getGamesB();
 
+		String titleStr = I18n.translate(entity.isBadmintonMode()
+				? "block.ballsports.scoreboard.badminton"
+				: "block.ballsports.scoreboard.pingpong");
+		matrices.push();
+		matrices.translate(0.0F, -19.5F, 0.0F);
+		matrices.scale(0.58F, 0.58F, 1.0F);
+		int xTitle = -this.textRenderer.getWidth(titleStr) / 2;
+		this.textRenderer.draw(titleStr, xTitle, 0, entity.isBadmintonMode() ? 0xFF7DD3FC : 0xFFFDE68A, false,
+				matrices.peek().getPositionMatrix(), vertexConsumers,
+				TextRenderer.TextLayerType.NORMAL, 0, light);
+		matrices.pop();
+
 		String mainScore = leftScore + " : " + rightScore;
 		if (entity.isNoRulesMode() && (entity.getTeamACount() > 2 || entity.getTeamBCount() > 2)) {
 			int leftCount = aOnRight ? entity.getTeamBCount() : entity.getTeamACount();
 			int rightCount = aOnRight ? entity.getTeamACount() : entity.getTeamBCount();
 			String rosterLine = I18n.translate("gui.ballsports.scoreboard.roster_line", leftCount, rightCount);
+			matrices.push();
+			matrices.translate(0.0F, -13.5F, 0.0F);
+			matrices.scale(0.74F, 0.74F, 1.0F);
 			int xRoster = -this.textRenderer.getWidth(rosterLine) / 2;
-			this.textRenderer.draw(rosterLine, xRoster, -18, 0xFFCCCCCC, false,
+			this.textRenderer.draw(rosterLine, xRoster, 0, 0xFFCCCCCC, false,
 					matrices.peek().getPositionMatrix(), vertexConsumers,
 					TextRenderer.TextLayerType.NORMAL, 0, light);
+			matrices.pop();
 		}
 		int xMain = -this.textRenderer.getWidth(mainScore) / 2;
-		this.textRenderer.draw(mainScore, xMain, -8, 0xFFFFFF, false,
+		this.textRenderer.draw(mainScore, xMain, -5, 0xFFFFFF, false,
 				matrices.peek().getPositionMatrix(), vertexConsumers,
 				TextRenderer.TextLayerType.NORMAL, 0, light);
 
 		String gameLine = "(" + leftGames + " - " + rightGames + ")";
 		int xGame = -this.textRenderer.getWidth(gameLine) / 2;
-		this.textRenderer.draw(gameLine, xGame, 4, 0xFFD700, false,
+		this.textRenderer.draw(gameLine, xGame, 5, 0xFFD700, false,
 				matrices.peek().getPositionMatrix(), vertexConsumers,
 				TextRenderer.TextLayerType.NORMAL, 0, light);
 
@@ -96,11 +113,30 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 		if (entity.getWorld() == null) {
 			return false;
 		}
-		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(entity.getWorld(), Vec3d.ofCenter(entity.getPos()));
-		if (spec == null) {
+		Vec3d uAxis = null;
+		if (entity.isBadmintonMode()) {
+			BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(
+					entity.getWorld(), Vec3d.ofCenter(entity.getPos()));
+			if (court != null) {
+				uAxis = court.uAxis();
+			}
+		}
+		if (uAxis == null) {
+			TableGeometry.TableSpec spec = TableGeometry.findTableSpec(entity.getWorld(), Vec3d.ofCenter(entity.getPos()));
+			if (spec != null) {
+				uAxis = spec.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
+			}
+		}
+		if (uAxis == null) {
+			BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(
+					entity.getWorld(), Vec3d.ofCenter(entity.getPos()));
+			if (court != null) {
+				uAxis = court.uAxis();
+			}
+		}
+		if (uAxis == null) {
 			return false;
 		}
-		Vec3d uAxis = spec.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
 		Vec3d sideA = uAxis.multiply(entity.getSideSignA());
 		double rad = Math.toRadians(yawDeg);
 		Vec3d faceRight = new Vec3d(-Math.cos(rad), 0.0, Math.sin(rad));

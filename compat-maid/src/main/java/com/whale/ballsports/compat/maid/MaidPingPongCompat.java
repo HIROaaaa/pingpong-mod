@@ -75,7 +75,7 @@ public final class MaidPingPongCompat {
 		});
 		com.whale.ballsports.core.match.ScoreboardMatchRegistry.registerMaidHooks(
 				mob -> !(mob instanceof EntityMaid)
-						|| MaidPingPongTask.UID.equals(((EntityMaid) mob).getTask().getUid()),
+						|| MaidBallSportsTask.UID.equals(((EntityMaid) mob).getTask().getUid()),
 				mob -> {
 					if (!(mob instanceof EntityMaid)) {
 						return false;
@@ -90,7 +90,7 @@ public final class MaidPingPongCompat {
 		);
 		com.whale.ballsports.core.match.ScoreboardMatchRegistry.registerBadmintonMaidHook(
 				mob -> !(mob instanceof EntityMaid)
-						|| MaidBadmintonTask.UID.equals(((EntityMaid) mob).getTask().getUid())
+						|| MaidBallSportsTask.UID.equals(((EntityMaid) mob).getTask().getUid())
 		);
 		BallSportsServices.PLATFORM.registerC2S(MAID_DIFFICULTY_CHANNEL, (server, player, buf) -> {
 			int maidId = buf.readInt();
@@ -238,7 +238,7 @@ public final class MaidPingPongCompat {
 				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.GIANT_MAID_PINGPONG_PADDLE));
 				maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.PINGPONG_BALL, 16));
 				ItemsUtil.giveItemToMaid(maid, new ItemStack(ModItems.PINGPONG_BALL, 16));
-				TaskManager.findTask(MaidPingPongTask.UID).ifPresent(maid::setTask);
+				TaskManager.findTask(MaidBallSportsTask.UID).ifPresent(maid::setTask);
 				maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
 						new MaidPingPongData(chosenDiff, MaidPingPongDrillMode.VERSUS));
 				maid.addCommandTag(ARENA_MAID_TAG);
@@ -360,7 +360,7 @@ public final class MaidPingPongCompat {
 
 		for (int i = 0; i < maids.size(); i++) {
 			EntityMaid m = maids.get(i);
-			if (m.getTask() != null && MaidPingPongTask.UID.equals(m.getTask().getUid())) {
+			if (m.getTask() != null && MaidBallSportsTask.UID.equals(m.getTask().getUid())) {
 				pingTask++;
 			}
 			if (m.isHomeModeEnable()) {
@@ -474,7 +474,7 @@ public final class MaidPingPongCompat {
 				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.MAID_BADMINTON_RACKET));
 				maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.SHUTTLECOCK, 16));
 				ItemsUtil.giveItemToMaid(maid, new ItemStack(ModItems.SHUTTLECOCK, 16));
-				TaskManager.findTask(MaidBadmintonTask.UID).ifPresent(maid::setTask);
+				TaskManager.findTask(MaidBallSportsTask.UID).ifPresent(maid::setTask);
 				maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
 						new MaidPingPongData(chosenDiff, MaidPingPongDrillMode.VERSUS));
 				maid.addCommandTag(ARENA_MAID_TAG);
@@ -554,7 +554,7 @@ public final class MaidPingPongCompat {
 		int shuttle = 0;
 		for (int i = 0; i < maids.size(); i++) {
 			EntityMaid m = maids.get(i);
-			if (m.getTask() != null && MaidBadmintonTask.UID.equals(m.getTask().getUid())) {
+			if (m.getTask() != null && MaidBallSportsTask.UID.equals(m.getTask().getUid())) {
 				taskBad++;
 			}
 			if (m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem) {

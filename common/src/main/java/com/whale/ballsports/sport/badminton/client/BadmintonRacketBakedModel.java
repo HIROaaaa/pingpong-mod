@@ -21,15 +21,15 @@ import java.util.List;
 public final class BadmintonRacketBakedModel implements BakedModel {
 
 	private static final float PX = 1.0F / 16.0F;
-	private static final int SEGMENTS = 20;
+	private static final int SEGMENTS = 24;
 	private static final float CX = 8.0F;
-	private static final float CY = 12.15F;
+	private static final float CY = 22.8F;
 	private static final float CZ = 8.0F;
-	private static final float OUTER_RX = 3.65F;
-	private static final float OUTER_RY = 3.55F;
-	private static final float INNER_RX = 3.12F;
-	private static final float INNER_RY = 3.02F;
-	private static final float RIM_HALF_Z = 0.24F;
+	private static final float OUTER_RX = 5.40F;
+	private static final float OUTER_RY = 6.80F;
+	private static final float INNER_RX = 4.70F;
+	private static final float INNER_RY = 6.10F;
+	private static final float RIM_HALF_Z = 0.30F;
 
 	/**
 	 * 贴图 UV（32×32 四象限布局，复用干净单色与纹理象限）：
@@ -74,16 +74,16 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 	}
 
 	private void buildHandleAndShaft(List<BakedQuad> out, int tint) {
-		// 尾盖与彩色手胶握把
-		box(out, 7.22F, 0.0F, 7.36F, 8.78F, 0.28F, 8.64F, UV_CARBON, -1);
-		box(out, 7.32F, 0.28F, 7.44F, 8.68F, 3.65F, 8.56F, UV_GRIP, -1);
-		box(out, 7.28F, 0.65F, 7.40F, 8.72F, 3.45F, 8.60F, UV_FRAME, tint);
+		// 底端尾盖与加长防滑手胶握把（握持中心落在 y ≈ 2.6 像素）
+		box(out, 7.05F, 0.0F, 7.18F, 8.95F, 0.42F, 8.82F, UV_CARBON, -1);
+		box(out, 7.18F, 0.42F, 7.28F, 8.82F, 5.40F, 8.72F, UV_GRIP, -1);
+		box(out, 7.14F, 0.85F, 7.24F, 8.86F, 5.15F, 8.76F, UV_FRAME, tint);
 		// 前套锥体（握把 -> 细中杆过渡）
-		box(out, 7.45F, 3.65F, 7.55F, 8.55F, 4.45F, 8.45F, UV_CARBON, -1);
-		// 纤细碳素中杆
-		box(out, 7.78F, 4.45F, 7.78F, 8.22F, 8.65F, 8.22F, UV_CARBON, -1);
+		box(out, 7.38F, 5.40F, 7.45F, 8.62F, 6.60F, 8.55F, UV_CARBON, -1);
+		// 修长纤细碳素中杆
+		box(out, 7.74F, 6.60F, 7.74F, 8.26F, 15.70F, 8.26F, UV_CARBON, -1);
 		// T 形三通接头
-		box(out, 7.45F, 8.52F, 7.70F, 8.55F, 9.05F, 8.30F, UV_FRAME, tint);
+		box(out, 7.36F, 15.50F, 7.66F, 8.64F, 16.30F, 8.34F, UV_FRAME, tint);
 	}
 
 	private void buildOvalRim(List<BakedQuad> out, int tint) {
@@ -129,13 +129,13 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 	}
 
 	private void buildStringNet(List<BakedQuad> out) {
-		float z0 = CZ - 0.045F;
-		float z1 = CZ + 0.045F;
-		float wire = 0.055F;
+		float z0 = CZ - 0.055F;
+		float z1 = CZ + 0.055F;
+		float wire = 0.065F;
 
-		// 竖向拍网线（7 根）
-		for (int i = -3; i <= 3; i++) {
-			float x = CX + i * 0.80F;
+		// 竖向拍网线（9 根）
+		for (int i = -4; i <= 4; i++) {
+			float x = CX + i * 0.96F;
 			float norm = (x - CX) / INNER_RX;
 			if (Math.abs(norm) >= 0.98F) {
 				continue;
@@ -149,9 +149,9 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 					x - wire, y0, z0, x - wire, y1, z0, x + wire, y1, z0, x + wire, y0, z0, -1);
 		}
 
-		// 横向拍网线（7 根）
-		for (int j = -3; j <= 3; j++) {
-			float y = CY + j * 0.78F;
+		// 横向拍网线（11 根）
+		for (int j = -5; j <= 5; j++) {
+			float y = CY + j * 1.00F;
 			float norm = (y - CY) / INNER_RY;
 			if (Math.abs(norm) >= 0.98F) {
 				continue;

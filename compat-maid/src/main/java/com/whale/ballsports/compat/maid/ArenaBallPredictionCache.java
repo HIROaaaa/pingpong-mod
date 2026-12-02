@@ -238,7 +238,7 @@ public final class ArenaBallPredictionCache {
 				if (!candidate.isAlive()
 						|| !MaidPingPongPaddleItem.isAnyMaidPaddle(candidate.getMainHandStack())
 						|| candidate.getTask() == null
-						|| !MaidPingPongTask.UID.equals(candidate.getTask().getUid())) {
+						|| !MaidBallSportsTask.UID.equals(candidate.getTask().getUid())) {
 					continue;
 				}
 				double dSq = candidate.getPos().squaredDistanceTo(interceptPos);
@@ -261,7 +261,7 @@ public final class ArenaBallPredictionCache {
 					m -> m.isAlive()
 							&& MaidPingPongPaddleItem.isAnyMaidPaddle(m.getMainHandStack())
 							&& m.getTask() != null
-							&& MaidPingPongTask.UID.equals(m.getTask().getUid()));
+							&& MaidBallSportsTask.UID.equals(m.getTask().getUid()));
 			for (int i = 0; i < nearby.size(); i++) {
 				EntityMaid candidate = nearby.get(i);
 				double uCandidate = candidate.getPos().subtract(table.center).dotProduct(maidAxis);

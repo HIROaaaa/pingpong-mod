@@ -1766,7 +1766,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	}
 
 	private static boolean isMaidInPingPongTask(EntityMaid maid) {
-		return maid.getTask() != null && MaidPingPongTask.UID.equals(maid.getTask().getUid());
+		return maid.getTask() != null && MaidBallSportsTask.UID.equals(maid.getTask().getUid());
 	}
 
 	private PingPongBallEntity findActiveBall(ServerWorld world, TableGeometry.TableSpec table) {

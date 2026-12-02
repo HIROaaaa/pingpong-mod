@@ -27,6 +27,7 @@ public final class BallSportsClientSettings {
 		public boolean autoSideStrafe = true;
 		public boolean autoPower = false;
 		public int paddleSpeedLevel = 1;
+		public int badmintonSpeedLevel = 2;
 		public boolean showStaminaHud = true;
 	}
 
@@ -70,7 +71,8 @@ public final class BallSportsClientSettings {
 					data.autoSideStrafe,
 					data.autoPower,
 					data.paddleSpeedLevel,
-					data.showStaminaHud);
+					data.showStaminaHud,
+					data.badmintonSpeedLevel);
 		}
 	}
 
@@ -140,6 +142,16 @@ public final class BallSportsClientSettings {
 
 	public static void toggleShowStaminaHud() {
 		data.showStaminaHud = !data.showStaminaHud;
+		save();
+		syncToServerIfConnected();
+	}
+
+	public static int getBadmintonSpeedLevel() {
+		return Math.max(0, Math.min(10, data.badmintonSpeedLevel));
+	}
+
+	public static void cycleBadmintonSpeedLevel() {
+		data.badmintonSpeedLevel = (getBadmintonSpeedLevel() + 1) % 11;
 		save();
 		syncToServerIfConnected();
 	}

@@ -220,7 +220,9 @@ public final class BallSportsModelPose {
 
 	/** 更新目标姿态并按本帧耗时做平滑插值。 */
 	public static void updateAndStep(PoseState st, AbstractClientPlayerEntity player, float tickDelta) {
-		boolean holding = player.getMainHandStack().isOf(com.whale.ballsports.core.registry.ModItems.PINGPONG_PADDLE);
+		boolean holdingPingPong = player.getMainHandStack().isOf(com.whale.ballsports.core.registry.ModItems.PINGPONG_PADDLE);
+		boolean holdingBadminton = player.getMainHandStack().isOf(com.whale.ballsports.core.registry.ModItems.BADMINTON_RACKET);
+		boolean holding = holdingPingPong || holdingBadminton;
 		boolean leftMain = player.getMainArm() == Arm.LEFT;
 		st.paddleLeftHand = leftMain;
 
@@ -234,13 +236,17 @@ public final class BallSportsModelPose {
 
 			boolean local = player == MinecraftClient.getInstance().player;
 			PaddlePoseCache.Pose cached = PaddlePoseCache.get(player.getUuid());
-			PlayerHand hand = local ? BallSportsClientState.hand() : cached.hand;
+			PlayerHand hand = holdingBadminton ? PlayerHand.FOREHAND : (local ? BallSportsClientState.hand() : cached.hand);
 			swing = local ? BallSportsClientState.swingProgress(tickDelta) : PaddlePoseCache.swingProgressOf(cached, tickDelta);
 			StrokeType stroke = local ? BallSportsClientState.lastStroke() : cached.stroke;
-			double tiltForPose = local ? BallSportsClientState.tilt() : cached.tilt;
+			double tiltForPose = holdingBadminton ? 0.0 : (local ? BallSportsClientState.tilt() : cached.tilt);
 			boolean isSwinging = local ? BallSportsClientState.isSwinging() : cached.swingTicks > 0;
-			boolean isCharging = local && BallSportsClientState.isCharging();
-			double chargeRatio = local ? BallSportsClientState.chargeRatio(tickDelta) : 0.0;
+			boolean isCharging = local && (holdingBadminton
+					? BallSportsClientState.isBadmintonHoldActive()
+					: BallSportsClientState.isCharging());
+			double chargeRatio = local ? (holdingBadminton
+					? BallSportsClientState.badmintonHoldChargePower()
+					: BallSportsClientState.chargeRatio(tickDelta)) : 0.0;
 			float startWindup = local ? BallSportsClientState.swingStartWindup() : cached.swingStartWindup;
 
 			if (local) {

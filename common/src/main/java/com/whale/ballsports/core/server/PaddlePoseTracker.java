@@ -39,8 +39,11 @@ public final class PaddlePoseTracker {
 		public boolean prefAutoTilt = true;
 		public boolean prefAutoSide = true;
 		public boolean prefAutoPower = false;
-		/** 持拍移速加成等级（0=关闭, 1/2/3 对应速度 I/II/III 药水效果） */
+		/** 持拍移速加成等级（0=关闭, 1/2/3/4 对应乒乓球拍速度倍率） */
 		public int paddleSpeedLevel = 1;
+		/** 羽毛球拍持拍移速等级（0=关闭, 1..10 对应 StatusEffects.SPEED 0..9 无粒子效果） */
+		public int badmintonSpeedLevel = 2;
+		public boolean appliedBadmintonSpeed = false;
 		/** 必杀模式蓄力进度 (0.0~1.0) 与是否已激活 */
 		public float smashMeter = 0.0F;
 		public boolean smashActive = false;

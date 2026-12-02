@@ -160,7 +160,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	@Override
 	public Text getDisplayName() {
-		return Text.translatable("block.ballsports.scoreboard");
+		return Text.translatable(this.isBadmintonMode()
+				? "block.ballsports.scoreboard.badminton"
+				: "block.ballsports.scoreboard.pingpong");
 	}
 
 	@Override

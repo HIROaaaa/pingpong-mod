@@ -59,9 +59,9 @@ public class ShuttlecockEntity extends Entity {
 	public static final int HIT_COOLDOWN_TICKS = 3;
 	public static final int RETURN_DELAY_TICKS = 14;
 	public static final int MAX_LIFE_TICKS = 1200;
-	private static final double MAX_STEP = 0.20;
-	private static final double HIT_NUDGE = 0.22;
-	private static final double HIT_LIFT = 0.04;
+	public static final double MAX_STEP = 0.20;
+	public static final double HIT_NUDGE = 0.22;
+	public static final double HIT_LIFT = 0.04;
 	public static final double MAX_CLEANUP_RADIUS = 64.0;
 
 	private static BiConsumer<LivingEntity, ItemStack> nonPlayerReturnHandler;
@@ -89,6 +89,7 @@ public class ShuttlecockEntity extends Entity {
 	private int motionRevision = 1;
 	private int clientMotionRevision = 0;
 	private int clientMotionGraceTicks = 0;
+	private int smashFlightTicks = 0;
 	private Vec3d clientTrackedPos = Vec3d.ZERO;
 	private boolean hasClientTrackedPos;
 	private boolean clientPosInitialized;
@@ -155,6 +156,11 @@ public class ShuttlecockEntity extends Entity {
 
 		world.spawnEntity(shuttle);
 		return shuttle;
+	}
+
+	@Override
+	public boolean isGlowing() {
+		return true;
 	}
 
 	@Override
@@ -279,6 +285,7 @@ public class ShuttlecockEntity extends Entity {
 			this.clientPosInitialized = true;
 			this.clientMotionGraceTicks = 3;
 			this.clientMotionRevision = revision;
+			this.smashFlightTicks = smashShot ? 10 : 0;
 		}
 		this.dataTracker.set(SMASH_SHOT, smashShot);
 		this.setVelocity(vx, vy, vz);
@@ -351,7 +358,10 @@ public class ShuttlecockEntity extends Entity {
 			return;
 		}
 
-		boolean smashActive = this.isSmashShot() && this.lifeTicks < 10;
+		if (this.smashFlightTicks > 0) {
+			this.smashFlightTicks--;
+		}
+		boolean smashActive = this.isSmashShot() && this.smashFlightTicks > 0;
 		this.setPhysicsVelocity(BadmintonPhysics.stepVelocity(this.physicsVelocity, smashActive));
 		this.stepMovement();
 		this.updateRotationFromVec(this.physicsVelocity);
@@ -399,8 +409,11 @@ public class ShuttlecockEntity extends Entity {
 					this.getX(), this.getY() + 0.12, this.getZ(), 0.0, 0.0, 0.0);
 		}
 
+		if (this.smashFlightTicks > 0) {
+			this.smashFlightTicks--;
+		}
 		Vec3d velocity = this.getVelocity();
-		boolean smashActive = this.isSmashShot() && this.age < 10;
+		boolean smashActive = this.isSmashShot() && this.smashFlightTicks > 0;
 		Vec3d nextVel = BadmintonPhysics.stepVelocity(velocity, smashActive);
 		this.setVelocity(nextVel);
 		this.updateRotationFromVec(nextVel);
@@ -583,6 +596,7 @@ public class ShuttlecockEntity extends Entity {
 		this.setPointEnded(false);
 		this.setAwaitingServe(false);
 		this.pointHadSmash = actualSmash;
+		this.smashFlightTicks = actualSmash ? 10 : 0;
 		this.setSmashShot(actualSmash);
 		if (this.lastHitterSide < 0) {
 			this.lastNegSideHitterUuid = hitter.getUuid();

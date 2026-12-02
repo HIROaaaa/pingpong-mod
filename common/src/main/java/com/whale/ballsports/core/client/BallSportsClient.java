@@ -286,8 +286,13 @@ public final class BallSportsClient {
 		} else if (!attackDown && attackKeyWasDown) {
 			attackKeyWasDown = false;
 			double p = BallSportsClientState.endBadmintonPress();
+			boolean airborne = !client.player.isOnGround();
+			StrokeType shotStroke = (airborne && p >= 0.55) || p >= 0.88
+					? StrokeType.CHOP_FOREHAND
+					: (p >= 0.62 ? StrokeType.LOOP_FOREHAND : StrokeType.DRIVE_FOREHAND);
+			BallSportsClientState.setLastStroke(shotStroke);
 			BallSportsClientState.startSwing(Math.sqrt(p));
-			ModNetworking.sendBadmintonSwing(p, false, !client.player.isOnGround());
+			ModNetworking.sendBadmintonSwing(p, false, airborne);
 			swingCooldown = 3;
 		} else if (!attackDown) {
 			attackKeyWasDown = false;
@@ -299,6 +304,7 @@ public final class BallSportsClient {
 		} else if (!useDown && useKeyWasDown) {
 			useKeyWasDown = false;
 			double p = BallSportsClientState.endBadmintonPress();
+			BallSportsClientState.setLastStroke(StrokeType.PUSH_FOREHAND);
 			BallSportsClientState.startSwing(Math.sqrt(p));
 			ModNetworking.sendBadmintonSwing(p, true, !client.player.isOnGround());
 			swingCooldown = 3;
@@ -390,6 +396,20 @@ public final class BallSportsClient {
 	/** HUD 预览用：当前会打出哪一类击球（null = 没在蓄力）。 */
 	public static StrokeType previewStroke(MinecraftClient client) {
 		if (client.player == null) {
+			return null;
+		}
+		if (client.player.getMainHandStack().getItem() instanceof BadmintonRacketItem) {
+			double curPower = BallSportsClientState.isBadmintonPressed()
+					? BallSportsClientState.badmintonHoldChargePower()
+					: com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(BallSportsClientState.badmintonTier());
+			if (useKeyWasDown) {
+				return StrokeType.PUSH_FOREHAND;
+			}
+			if (attackKeyWasDown) {
+				return (!client.player.isOnGround() && curPower >= 0.55) || curPower >= 0.88
+						? StrokeType.CHOP_FOREHAND
+						: (curPower >= 0.62 ? StrokeType.LOOP_FOREHAND : StrokeType.DRIVE_FOREHAND);
+			}
 			return null;
 		}
 		boolean backhand = BallSportsClientState.hand() == PlayerHand.BACKHAND;

@@ -111,6 +111,7 @@ public final class ModNetworking {
 			boolean prefAutoPower = buf.readBoolean();
 			int paddleSpeedLevel = Math.max(0, Math.min(4, buf.readVarInt()));
 			boolean showStaminaHud = !buf.isReadable() || buf.readBoolean();
+			int badmintonSpeedLevel = buf.isReadable() ? Math.max(0, Math.min(10, buf.readVarInt())) : 2;
 			server.execute(() -> {
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
 				state.serveMode = serveMode;
@@ -120,6 +121,7 @@ public final class ModNetworking {
 				state.prefAutoPower = prefAutoPower;
 				state.paddleSpeedLevel = paddleSpeedLevel;
 				state.showStaminaHud = showStaminaHud;
+				state.badmintonSpeedLevel = badmintonSpeedLevel;
 			});
 		});
 
@@ -272,8 +274,9 @@ public final class ModNetworking {
 	/** 同步客户端设置菜单选项到服务端。 */
 	public static void sendPlayerSettings(boolean serveMode, boolean autoHand, boolean autoTilt,
 										  boolean autoSide, boolean autoPower, int paddleSpeedLevel,
-										  boolean showStaminaHud) {
+										  boolean showStaminaHud, int badmintonSpeedLevel) {
 		final int clampedSpeed = Math.max(0, Math.min(4, paddleSpeedLevel));
+		final int clampedBadmintonSpeed = Math.max(0, Math.min(10, badmintonSpeedLevel));
 		BallSportsServices.PLATFORM.sendToServer(SETTINGS_CHANNEL, buf -> {
 			buf.writeBoolean(serveMode);
 			buf.writeBoolean(autoHand);
@@ -282,6 +285,7 @@ public final class ModNetworking {
 			buf.writeBoolean(autoPower);
 			buf.writeVarInt(clampedSpeed);
 			buf.writeBoolean(showStaminaHud);
+			buf.writeVarInt(clampedBadmintonSpeed);
 		});
 	}
 
@@ -711,6 +715,11 @@ public final class ModNetworking {
 		PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
 		double power = Math.max(0.12, Math.min(1.0, Double.isNaN(charge) ? 0.55 : charge));
 		boolean actualAirborne = airborne || !player.isOnGround();
+		StrokeType animStroke = rightButton
+				? StrokeType.PUSH_FOREHAND
+				: ((actualAirborne && power >= 0.55) || power >= 0.88
+				? StrokeType.CHOP_FOREHAND
+				: (power >= 0.62 ? StrokeType.LOOP_FOREHAND : StrokeType.DRIVE_FOREHAND));
 
 		Vec3d eyePos = player.getEyePos();
 		Vec3d look = player.getRotationVec(1.0F).normalize();
@@ -733,6 +742,8 @@ public final class ModNetworking {
 			}
 		}
 
+		state.hand = PlayerHand.FOREHAND;
+		state.lastStroke = animStroke;
 		state.swingUntil = now + 8;
 		state.swingPower = 0.40F + 0.60F * (float) power;
 		player.swingHand(Hand.MAIN_HAND);

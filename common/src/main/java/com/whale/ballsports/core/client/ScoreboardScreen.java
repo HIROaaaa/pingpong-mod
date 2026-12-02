@@ -260,8 +260,11 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 					this.backgroundWidth / 2, 28, 0xFFFFFF);
 			return;
 		}
-		context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.backgroundWidth / 2, 8, 0xFFFFFF);
 		ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
+		Text dynamicTitle = Text.translatable(board != null
+				? (board.isBadmintonMode() ? "block.ballsports.scoreboard.badminton" : "block.ballsports.scoreboard.pingpong")
+				: "block.ballsports.scoreboard");
+		context.drawCenteredTextWithShadow(this.textRenderer, dynamicTitle, this.backgroundWidth / 2, 8, 0xFFFFFF);
 		if (board == null) {
 			return;
 		}

@@ -359,55 +359,95 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		double myU = Math.abs(maid.getPos().subtract(court.center).dotProduct(uAxis));
 		boolean doubles = activeMatch != null && activeMatch.isDoublesMode();
 
-		// 决定击球策略：发球 / 高远球 / 网前吊球 / 扣杀跳杀
-		boolean useSmash = !isServe && (jumpSmash || (this.smashMeter >= 0.999F
-				&& diff != MaidPingPongDifficulty.EASY && maid.getRandom().nextDouble() < 0.72));
-		boolean isDrop = !isServe && !useSmash && myU <= 5.0 && diff != MaidPingPongDifficulty.EASY
-				&& maid.getRandom().nextDouble() < 0.42;
+		// 1. 按 5 档难度决定战术倾向与落点精度（高难落点更刁钻，低难偏中且安全，均强制界内）
+		double dropProb = diff == MaidPingPongDifficulty.EASY ? 0.05
+				: (diff == MaidPingPongDifficulty.NORMAL ? 0.22
+				: (diff == MaidPingPongDifficulty.HARD ? 0.34
+				: (diff == MaidPingPongDifficulty.LUNATIC ? 0.42 : 0.48)));
+		double smashTriggerProb = diff == MaidPingPongDifficulty.EASY ? 0.0
+				: (diff == MaidPingPongDifficulty.NORMAL ? 0.25
+				: (diff == MaidPingPongDifficulty.HARD ? 0.55 : 0.85));
+		double aimNoise = diff == MaidPingPongDifficulty.EASY ? 0.85
+				: (diff == MaidPingPongDifficulty.NORMAL ? 0.50
+				: (diff == MaidPingPongDifficulty.HARD ? 0.28
+				: (diff == MaidPingPongDifficulty.LUNATIC ? 0.15 : 0.06)));
 
-		double maxW = (doubles ? court.halfAcrossDoubles : court.halfAcrossSingles) - 0.65;
-		double targetW = (maid.getRandom().nextDouble() * 2.0 - 1.0) * maxW;
+		boolean useSmash = !isServe && (jumpSmash || (this.smashMeter >= 0.999F
+				&& maid.getRandom().nextDouble() < smashTriggerProb));
+		boolean isDrop = !isServe && !useSmash && myU <= 5.4
+				&& maid.getRandom().nextDouble() < dropProb;
+
+		double safeHalfW = (doubles ? court.halfAcrossDoubles : court.halfAcrossSingles) - 0.85;
+		double targetW;
 		double targetU;
+		double degMin;
+		double degMax;
+		double preferDeg;
 		double basePower;
-		boolean rightButtonMode = isDrop;
 		if (isServe) {
 			boolean highServe = !doubles || maid.getRandom().nextBoolean();
-			targetU = highServe ? (court.halfAlong - 1.55) : 3.2;
+			targetU = highServe ? (court.halfAlong - 1.55) : 3.20;
+			targetW = (maid.getRandom().nextDouble() * 2.0 - 1.0) * (safeHalfW * 0.55);
+			degMin = highServe ? 32.0 : 18.0;
+			degMax = highServe ? 54.0 : 38.0;
+			preferDeg = highServe ? 44.0 : 28.0;
 			basePower = highServe ? 0.78 : 0.36;
-			rightButtonMode = !highServe;
 		} else if (useSmash) {
-			targetU = 6.2 + maid.getRandom().nextDouble() * 4.2;
+			targetU = 6.0 + maid.getRandom().nextDouble() * 4.0;
+			double cornerBias = (diff == MaidPingPongDifficulty.GODLIKE || diff == MaidPingPongDifficulty.LUNATIC) ? 0.85 : 0.55;
+			targetW = (maid.getRandom().nextBoolean() ? 1.0 : -1.0) * safeHalfW * cornerBias;
+			degMin = jumpSmash ? -16.0 : -8.0;
+			degMax = 18.0;
+			preferDeg = jumpSmash ? -4.0 : 4.0;
 			basePower = diff == MaidPingPongDifficulty.GODLIKE ? 1.00 : 0.92;
 		} else if (isDrop) {
-			targetU = 1.9 + maid.getRandom().nextDouble() * 2.2;
+			targetU = 2.05 + maid.getRandom().nextDouble() * 1.95;
+			targetW = (maid.getRandom().nextDouble() * 2.0 - 1.0) * (safeHalfW * 0.80);
+			degMin = 12.0;
+			degMax = 38.0;
+			preferDeg = 24.0;
 			basePower = 0.28 + maid.getRandom().nextDouble() * 0.12;
 		} else {
-			// 拉高远或快平抽深区
-			targetU = 8.4 + maid.getRandom().nextDouble() * 3.1;
-			basePower = 0.68 + maid.getRandom().nextDouble() * 0.24;
+			double clearFloor = diff == MaidPingPongDifficulty.EASY ? 6.8 : 8.6;
+			double clearSpan = diff == MaidPingPongDifficulty.EASY ? 2.8 : 2.5;
+			targetU = clearFloor + maid.getRandom().nextDouble() * clearSpan;
+			targetW = (maid.getRandom().nextDouble() * 2.0 - 1.0) * (safeHalfW * 0.85);
+			degMin = 30.0;
+			degMax = 56.0;
+			preferDeg = 42.0;
+			basePower = 0.70 + maid.getRandom().nextDouble() * 0.20;
 		}
-		targetU = MathHelper.clamp(targetU, 1.8, court.halfAlong - 0.55);
+
+		// 若女仆疲劳则收缩目标深浅，而非盲目把求解初速砍半导致撞网或乱偏
+		if (staminaActive && stamina < MatchStamina.EXHAUSTED_THRESHOLD && !isServe) {
+			double shrink = MatchStamina.shotSpeedMultiplier(stamina);
+			targetU = MathHelper.lerp(shrink, 3.2, targetU);
+		}
+		targetU += (maid.getRandom().nextDouble() * 2.0 - 1.0) * aimNoise;
+		targetW += (maid.getRandom().nextDouble() * 2.0 - 1.0) * aimNoise;
+
+		// 强制收束在安全界内边距里（绝对不出底线与边线）
+		targetU = MathHelper.clamp(targetU, 1.85, court.halfAlong - 1.05);
+		targetW = MathHelper.clamp(targetW, -safeHalfW, safeHalfW);
+
 		Vec3d targetPoint = new Vec3d(
 				court.center.x + oppDir.x * targetU + rightAxis.x * targetW,
 				court.floorY,
 				court.center.z + oppDir.z * targetU + rightAxis.z * targetW);
-		Vec3d lookDir = targetPoint.add(0.0, useSmash ? 0.2 : 1.4, 0.0).subtract(sPos).normalize();
-		double stamMul = staminaActive ? MatchStamina.shotSpeedMultiplier(stamina) : 1.0;
 
-		BadmintonCourtGeometry.SolvedShot solved = BadmintonCourtGeometry.solvePlayerShot(
-				world, sPos, maid.getPos(), lookDir, basePower, rightButtonMode, jumpSmash,
-				true, useSmash, stamMul);
+		Vec3d solvedVelocity = BadmintonCourtGeometry.solveMaidShot(
+				sPos, targetPoint, court, oppDir, degMin, degMax, preferDeg, useSmash, doubles);
 
 		snapFacingToward(maid, targetPoint);
 		maid.swingHand(Hand.MAIN_HAND);
-		boolean hitOk = shuttle.hitByRacket(maid, solved.velocity, basePower, solved.smash, solved.jumpSmash);
+		boolean hitOk = shuttle.hitByRacket(maid, solvedVelocity, basePower, useSmash, jumpSmash);
 		if (hitOk) {
 			this.hitCooldownTicks = diff == MaidPingPongDifficulty.GODLIKE ? 4 : 6;
 			if (staminaActive) {
 				ScoreboardMatchRegistry.consumeStamina(world, maid.getUuid(),
-						MatchStamina.badmintonHitCost(basePower, solved.smash, solved.jumpSmash));
+						MatchStamina.badmintonHitCost(basePower, useSmash, jumpSmash));
 			}
-			if (solved.smash) {
+			if (useSmash) {
 				this.smashMeter = 0.0F;
 			} else if (!isServe) {
 				float gain = diff == MaidPingPongDifficulty.GODLIKE ? 0.45F : 0.22F;

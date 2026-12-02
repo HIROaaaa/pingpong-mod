@@ -6,27 +6,26 @@ import com.github.tartaricacid.touhoulittlemaid.util.SoundUtil;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
 import com.whale.ballsports.BallSportsMod;
-import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
 import com.whale.ballsports.core.registry.ModItems;
+import com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
+import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
 import net.minecraft.entity.ai.brain.task.Task;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.screen.NamedScreenHandlerFactory;
-import net.minecraft.screen.ScreenHandler;
 import net.minecraft.sound.SoundEvent;
-import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
 import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * 车万女仆「乒乓球对战」专属工作模式。
+ * 车万女仆「球类运动」统一工作模式：
+ * 根据女仆主手装备的球拍类型（乒乓球拍 / 大型女仆球拍 / 羽毛球拍）自动分派对应运动 AI，
+ * 共用同一套 5 档难度配置界面与数据存档，便于后续扩展网球、排球等更多球类。
  */
-public class MaidPingPongTask implements IMaidTask {
+public class MaidBallSportsTask implements IMaidTask {
 
-	public static final Identifier UID = BallSportsMod.id("ping_pong");
+	public static final Identifier UID = BallSportsMod.id("ball_sports");
 
 	@Override
 	public Identifier getUid() {
@@ -35,7 +34,7 @@ public class MaidPingPongTask implements IMaidTask {
 
 	@Override
 	public ItemStack getIcon() {
-		return ModItems.MAID_PINGPONG_PADDLE.getDefaultStack();
+		return ModItems.PINGPONG_GUIDEBOOK.getDefaultStack();
 	}
 
 	@Override
@@ -46,8 +45,14 @@ public class MaidPingPongTask implements IMaidTask {
 	@Override
 	public List<Pair<String, Predicate<EntityMaid>>> getConditionDescription(EntityMaid maid) {
 		return Lists.newArrayList(
-				Pair.of("hold_maid_paddle", m -> m != null && MaidPingPongPaddleItem.isAnyMaidPaddle(m.getMainHandStack()))
+				Pair.of("hold_ball_sports_racket", m -> m != null && isAnySportsRacket(m.getMainHandStack()))
 		);
+	}
+
+	public static boolean isAnySportsRacket(ItemStack stack) {
+		return stack != null && !stack.isEmpty()
+				&& (MaidPingPongPaddleItem.isAnyMaidPaddle(stack)
+				|| stack.getItem() instanceof MaidBadmintonRacketItem);
 	}
 
 	@Override
@@ -57,7 +62,10 @@ public class MaidPingPongTask implements IMaidTask {
 
 	@Override
 	public List<Pair<Integer, Task<? super EntityMaid>>> createBrainTasks(EntityMaid maid) {
-		return Lists.newArrayList(Pair.of(5, new MaidPingPongBehavior()));
+		return Lists.newArrayList(
+				Pair.of(5, new MaidPingPongBehavior()),
+				Pair.of(5, new MaidBadmintonBehavior())
+		);
 	}
 
 	@Override
@@ -67,6 +75,6 @@ public class MaidPingPongTask implements IMaidTask {
 
 	@Override
 	public String getMaidActionSummary() {
-		return "Play ping pong against the player with adjustable difficulty";
+		return "Play ball sports (Ping Pong, Badminton, and future sports) matching equipped racket with shared difficulty settings";
 	}
 }
