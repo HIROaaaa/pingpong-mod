@@ -42,6 +42,7 @@ public final class BadmintonPredictionCache {
 		public final Vec3d jumpTakeoffSpot;
 		public final int jumpSmashTick;
 		public final boolean incomingOnSide;
+		public final UUID designatedStrikerUuid;
 		public final UUID primaryAssignee;
 		public final UUID secondaryAssignee;
 		public final double landU;
@@ -70,6 +71,7 @@ public final class BadmintonPredictionCache {
 			this.jumpTakeoffSpot = jumpTakeoffSpot;
 			this.jumpSmashTick = jumpSmashTick;
 			this.incomingOnSide = incomingOnSide;
+			this.designatedStrikerUuid = primaryAssignee;
 			this.primaryAssignee = primaryAssignee;
 			this.secondaryAssignee = secondaryAssignee;
 			this.landU = landU;
@@ -78,8 +80,22 @@ public final class BadmintonPredictionCache {
 			this.hasGroundLanding = hasGroundLanding;
 		}
 
+		public ShotPlan withAssignees(UUID newPrimary, UUID newSecondary) {
+			return new ShotPlan(
+					this.shotRevision, this.sideSign, this.createdTick,
+					this.posTable, this.velTable, this.simLength,
+					this.standPos, this.standTick, this.lowScoopShot,
+					this.hasJumpSmashWindow, this.jumpSmashPos, this.jumpTakeoffSpot, this.jumpSmashTick,
+					this.incomingOnSide, newPrimary, newSecondary,
+					this.landU, this.landW, this.landTick, this.hasGroundLanding);
+		}
+
+		public boolean isDesignatedStriker(UUID uuid) {
+			return uuid != null && uuid.equals(this.designatedStrikerUuid);
+		}
+
 		public boolean isAssigned(UUID uuid) {
-			return uuid != null && (uuid.equals(this.primaryAssignee) || uuid.equals(this.secondaryAssignee));
+			return isDesignatedStriker(uuid);
 		}
 
 		public int ticksLeftForStand(long nowTick) {
@@ -158,6 +174,17 @@ public final class BadmintonPredictionCache {
 		ShotPlan existing = CACHE.get(shuttle.getUuid());
 		if (existing != null && existing.shotRevision == shotRev && existing.sideSign == sideSign
 				&& !shuttle.isAwaitingServe()) {
+			if (existing.designatedStrikerUuid != null) {
+				Entity strikerEntity = world.getEntity(existing.designatedStrikerUuid);
+				if (strikerEntity instanceof EntityMaid && strikerEntity.isAlive()
+						&& ((EntityMaid) strikerEntity).getMainHandStack().getItem() instanceof MaidBadmintonRacketItem) {
+					return existing;
+				}
+				UUID[] repaired = findBestAssignees(world, court, sideSign, existing, activeMatch);
+				ShotPlan rebound = existing.withAssignees(repaired[0], repaired[1]);
+				CACHE.put(shuttle.getUuid(), rebound);
+				return rebound;
+			}
 			return existing;
 		}
 		long now = world.getTime();
@@ -173,14 +200,8 @@ public final class BadmintonPredictionCache {
 		ShotPlan base = computeShotPlan(shuttle.getPos(), shuttle.getPhysicsVelocity(),
 				shuttle.isSmashShot(), shuttle.getSmashFlightTicks(),
 				court, sideSign, now, shotRev);
-		UUID[] pair = findBestAssignees(world, court, sideSign, base.standPos, activeMatch);
-		ShotPlan bound = new ShotPlan(
-				base.shotRevision, base.sideSign, base.createdTick,
-				base.posTable, base.velTable, base.simLength,
-				base.standPos, base.standTick, base.lowScoopShot,
-				base.hasJumpSmashWindow, base.jumpSmashPos, base.jumpTakeoffSpot, base.jumpSmashTick,
-				base.incomingOnSide, pair[0], pair[1],
-				base.landU, base.landW, base.landTick, base.hasGroundLanding);
+		UUID[] pair = findBestAssignees(world, court, sideSign, base, activeMatch);
+		ShotPlan bound = base.withAssignees(pair[0], pair[1]);
 		CACHE.put(shuttle.getUuid(), bound);
 		return bound;
 	}
@@ -332,11 +353,17 @@ public final class BadmintonPredictionCache {
 	}
 
 	private static UUID[] findBestAssignees(ServerWorld world, BadmintonCourtGeometry.CourtSpec court,
-											int sideSign, Vec3d intercept, ScoreboardBlockEntity activeMatch) {
+											int sideSign, ShotPlan plan, ScoreboardBlockEntity activeMatch) {
 		UUID first = null;
 		UUID second = null;
-		double d1 = Double.MAX_VALUE;
-		double d2 = Double.MAX_VALUE;
+		double s1 = Double.MAX_VALUE;
+		double s2 = Double.MAX_VALUE;
+
+		Vec3d uAxis = court.uAxis();
+		Vec3d maidAxis = uAxis.multiply(sideSign);
+		Vec3d wAxis = court.wAxis();
+		double standU = plan.standPos.subtract(court.center).dotProduct(maidAxis);
+		double standW = plan.standPos.subtract(court.center).dotProduct(wAxis);
 
 		if (activeMatch != null && activeMatch.isNoRulesMode()) {
 			List<UUID> team = activeMatch.getNoRulesTeamCopy(sideSign);
@@ -347,14 +374,14 @@ public final class BadmintonPredictionCache {
 					if (!(m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem)) {
 						continue;
 					}
-					double distSq = Math.pow(m.getX() - intercept.x, 2) + Math.pow(m.getZ() - intercept.z, 2);
-					if (distSq < d1) {
-						d2 = d1;
+					double sc = scoreStrikerCandidate(m, court, maidAxis, wAxis, plan, standU, standW);
+					if (sc < s1) {
+						s2 = s1;
 						second = first;
-						d1 = distSq;
+						s1 = sc;
 						first = m.getUuid();
-					} else if (distSq < d2) {
-						d2 = distSq;
+					} else if (sc < s2) {
+						s2 = sc;
 						second = m.getUuid();
 					}
 				}
@@ -362,7 +389,6 @@ public final class BadmintonPredictionCache {
 			return new UUID[]{first, second};
 		}
 
-		Vec3d uAxis = court.uAxis();
 		Box box = Box.of(court.center, 56.0, 32.0, 56.0);
 		List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box,
 				m -> m != null && m.isAlive()
@@ -375,62 +401,197 @@ public final class BadmintonPredictionCache {
 			if (mSide != sideSign) {
 				continue;
 			}
-			double distSq = Math.pow(m.getX() - intercept.x, 2) + Math.pow(m.getZ() - intercept.z, 2);
-			if (distSq < d1) {
-				d2 = d1;
+			double sc = scoreStrikerCandidate(m, court, maidAxis, wAxis, plan, standU, standW);
+			if (sc < s1) {
+				s2 = s1;
 				second = first;
-				d1 = distSq;
+				s1 = sc;
 				first = m.getUuid();
-			} else if (distSq < d2) {
-				d2 = distSq;
+			} else if (sc < s2) {
+				s2 = sc;
 				second = m.getUuid();
 			}
 		}
 		return new UUID[]{first, second};
 	}
 
+	private static double scoreStrikerCandidate(EntityMaid m, BadmintonCourtGeometry.CourtSpec court,
+												Vec3d maidAxis, Vec3d wAxis, ShotPlan plan,
+												double standU, double standW) {
+		MaidPingPongDifficulty diff = MaidPingPongDifficulty.NORMAL;
+		try {
+			diff = m.getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT).difficulty();
+		} catch (Throwable ignored) {
+		}
+		boolean canJump = plan.hasJumpSmashWindow && plan.jumpTakeoffSpot != null
+				&& (diff == MaidPingPongDifficulty.HARD || diff == MaidPingPongDifficulty.LUNATIC || diff == MaidPingPongDifficulty.GODLIKE);
+		Vec3d target = canJump ? plan.jumpTakeoffSpot : plan.standPos;
+		double dist = Math.hypot(m.getX() - target.x, m.getZ() - target.z);
+		double speed = Math.max(0.28, diff.moveSpeed * 1.18 * (canJump ? 1.05 : 1.0));
+		double eta = dist / speed;
+
+		Vec3d mRel = m.getPos().subtract(court.center);
+		double mU = mRel.dotProduct(maidAxis);
+		double mW = mRel.dotProduct(wAxis);
+
+		// 分区权责加权：前场球优先网前队员，后场球优先后场队员，同侧半区优先
+		double zoneBias = 0.0;
+		if (standU < 6.5) {
+			if (mU < 6.5) {
+				zoneBias -= 1.8;
+			} else if (mU >= 7.0) {
+				zoneBias += 1.2;
+			}
+		} else {
+			if (mU >= 6.5) {
+				zoneBias -= 1.8;
+			} else if (mU < 5.5) {
+				zoneBias += 1.2;
+			}
+		}
+		if (Math.abs(standW) > 0.75) {
+			zoneBias += (standW * mW >= 0.0) ? -0.75 : 0.65;
+		}
+		return eta + zoneBias;
+	}
+
 	public static Vec3d computeDynamicSupportSpot(ServerWorld world, EntityMaid maid,
 												  BadmintonCourtGeometry.CourtSpec court, int sideSign,
-												  Vec3d baseSpot, Vec3d shuttlePos, boolean onOurHalf) {
+												  Vec3d baseSpot, Vec3d shuttlePos, Vec3d shuttleVel,
+												  ShotPlan plan, boolean onOurHalf, boolean doubles) {
 		Vec3d uAxis = court.uAxis();
 		Vec3d maidAxis = uAxis.multiply(sideSign);
 		Vec3d wAxis = court.wAxis();
-		double targetU = onOurHalf ? 5.6 : 6.4;
-		if (shuttlePos != null) {
-			double relW = shuttlePos.subtract(court.center).dotProduct(wAxis);
-			double baseW = baseSpot.subtract(court.center).dotProduct(wAxis);
-			double blendedW = MathHelper.lerp(0.28, baseW, MathHelper.clamp(relW, -court.halfAcrossDoubles, court.halfAcrossDoubles));
-			Vec3d p = court.center.add(maidAxis.multiply(targetU)).add(wAxis.multiply(blendedW));
-			Vec3d separated = applyTeammateSeparation(world, maid, new Vec3d(p.x, court.floorY, p.z));
-			double safeU = MathHelper.clamp(separated.subtract(court.center).dotProduct(maidAxis), 1.1, court.halfAlong + 2.8);
-			double safeW = MathHelper.clamp(separated.subtract(court.center).dotProduct(wAxis),
-					-(court.halfAcrossDoubles + 2.0), court.halfAcrossDoubles + 2.0);
-			Vec3d clamped = court.center.add(maidAxis.multiply(safeU)).add(wAxis.multiply(safeW));
-			return new Vec3d(clamped.x, court.floorY, clamped.z);
+
+		Vec3d strikerTarget = null;
+		double targetU = 6.2;
+		double baseW = baseSpot.subtract(court.center).dotProduct(wAxis);
+		double targetW = baseW;
+
+		if (doubles) {
+			if (onOurHalf && plan != null) {
+				boolean useJumpRef = plan.hasJumpSmashWindow && plan.jumpTakeoffSpot != null;
+				strikerTarget = useJumpRef ? plan.jumpTakeoffSpot : plan.standPos;
+				double strikerU = strikerTarget.subtract(court.center).dotProduct(maidAxis);
+				double strikerW = strikerTarget.subtract(court.center).dotProduct(wAxis);
+				boolean heavyOpponentAttack = shuttleVel != null && shuttleVel.y < -0.045 && strikerU >= 5.6 && strikerU < 7.2 && !useJumpRef;
+				if (heavyOpponentAttack) {
+					// 防守左右平行站位
+					targetU = 7.6;
+					targetW = strikerW >= 0.0 ? -3.0 : 3.0;
+				} else if (strikerU >= 6.8) {
+					// 队友退居后场强攻/拉吊 -> 我方推进网前中路封网
+					targetU = 3.9;
+					targetW = MathHelper.clamp(strikerW * 0.30, -1.6, 1.6);
+				} else if (strikerU < 5.6) {
+					// 队友扑前处理网前球 -> 我方退守中后场补位
+					targetU = 8.6;
+					targetW = MathHelper.clamp(-strikerW * 0.25, -1.8, 1.8);
+				} else {
+					// 中场平抽转左右平行防守
+					targetU = 7.5;
+					targetW = strikerW >= 0.0 ? -3.0 : 3.0;
+				}
+			} else if (shuttlePos != null) {
+				double sW = shuttlePos.subtract(court.center).dotProduct(wAxis);
+				boolean liftedHighToOpponent = shuttleVel != null && shuttleVel.y > 0.16;
+				if (liftedHighToOpponent) {
+					// 我方挑高给对方 -> 双打左右平行防守
+					targetU = 7.6;
+					targetW = baseW >= 0.0 ? 3.0 : -3.0;
+				} else {
+					// 我方进攻下压/平抽 -> 双打前后进攻阵型（近网者守前，靠后者守后）
+					EntityMaid partner = findNearestTeammate(world, maid, court, sideSign);
+					double myU = maid.getPos().subtract(court.center).dotProduct(maidAxis);
+					boolean takeFront;
+					if (partner != null) {
+						double mateU = partner.getPos().subtract(court.center).dotProduct(maidAxis);
+						takeFront = Math.abs(myU - mateU) > 0.4 ? (myU < mateU) : (maid.getUuid().compareTo(partner.getUuid()) < 0);
+					} else {
+						takeFront = baseW >= 0.0;
+					}
+					if (takeFront) {
+						targetU = 3.9;
+						targetW = MathHelper.clamp(sW * 0.28, -1.6, 1.6);
+					} else {
+						targetU = 8.7;
+						targetW = MathHelper.clamp(-sW * 0.25, -1.8, 1.8);
+					}
+				}
+			}
+		} else {
+			targetU = onOurHalf ? 5.8 : 6.4;
+			if (shuttlePos != null) {
+				double relW = shuttlePos.subtract(court.center).dotProduct(wAxis);
+				targetW = MathHelper.lerp(0.28, baseW, MathHelper.clamp(relW, -court.halfAcrossDoubles, court.halfAcrossDoubles));
+			}
 		}
-		return baseSpot;
+
+		Vec3d rawDesired = court.center.add(maidAxis.multiply(targetU)).add(wAxis.multiply(targetW));
+		Vec3d separated = applyTeammateSeparation(world, maid, new Vec3d(rawDesired.x, court.floorY, rawDesired.z), strikerTarget);
+		double safeU = MathHelper.clamp(separated.subtract(court.center).dotProduct(maidAxis), 1.2, court.halfAlong + 2.4);
+		double safeW = MathHelper.clamp(separated.subtract(court.center).dotProduct(wAxis),
+				-(court.halfAcrossDoubles + 1.8), court.halfAcrossDoubles + 1.8);
+		Vec3d clamped = court.center.add(maidAxis.multiply(safeU)).add(wAxis.multiply(safeW));
+		return new Vec3d(clamped.x, court.floorY, clamped.z);
 	}
 
-	private static Vec3d applyTeammateSeparation(ServerWorld world, EntityMaid self, Vec3d desired) {
+	private static EntityMaid findNearestTeammate(ServerWorld world, EntityMaid self,
+													BadmintonCourtGeometry.CourtSpec court, int sideSign) {
+		Vec3d uAxis = court.uAxis();
 		List<EntityMaid> nearby = world.getEntitiesByClass(EntityMaid.class,
-				self.getBoundingBox().expand(2.8, 2.0, 2.8),
+				Box.of(court.center, 44.0, 20.0, 44.0),
 				other -> other != self && other.isAlive()
 						&& other.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem);
-		if (nearby.isEmpty()) {
-			return desired;
-		}
-		double pushX = 0.0;
-		double pushZ = 0.0;
+		EntityMaid best = null;
+		double bestDist = Double.MAX_VALUE;
 		for (int i = 0; i < nearby.size(); i++) {
 			EntityMaid other = nearby.get(i);
-			double dx = desired.x - other.getX();
-			double dz = desired.z - other.getZ();
+			int oSide = other.getPos().subtract(court.center).dotProduct(uAxis) >= 0.0 ? 1 : -1;
+			if (oSide != sideSign) {
+				continue;
+			}
+			double d = self.squaredDistanceTo(other);
+			if (d < bestDist) {
+				bestDist = d;
+				best = other;
+			}
+		}
+		return best;
+	}
+
+	private static Vec3d applyTeammateSeparation(ServerWorld world, EntityMaid self, Vec3d desired, Vec3d strikerTarget) {
+		double minSep = 2.45;
+		double minSepSq = minSep * minSep;
+		double pushX = 0.0;
+		double pushZ = 0.0;
+		if (strikerTarget != null) {
+			double dx = desired.x - strikerTarget.x;
+			double dz = desired.z - strikerTarget.z;
 			double distSq = dx * dx + dz * dz;
 			if (distSq < 0.001) {
-				pushX += (self.getUuid().hashCode() & 1) == 0 ? 0.8 : -0.8;
-			} else if (distSq < 6.25) {
+				pushX += (self.getUuid().hashCode() & 1) == 0 ? 1.8 : -1.8;
+			} else if (distSq < minSepSq) {
 				double dist = Math.sqrt(distSq);
-				double factor = (2.5 - dist) / 2.5 * 0.7;
+				double factor = (minSep - dist);
+				pushX += (dx / dist) * factor;
+				pushZ += (dz / dist) * factor;
+			}
+		}
+		List<EntityMaid> nearby = world.getEntitiesByClass(EntityMaid.class,
+				self.getBoundingBox().expand(3.2, 2.0, 3.2),
+				other -> other != self && other.isAlive()
+						&& other.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem);
+		for (int i = 0; i < nearby.size(); i++) {
+			EntityMaid other = nearby.get(i);
+			double dx = (desired.x + pushX) - other.getX();
+			double dz = (desired.z + pushZ) - other.getZ();
+			double distSq = dx * dx + dz * dz;
+			if (distSq < 0.001) {
+				pushX += (self.getUuid().hashCode() & 1) == 0 ? 1.4 : -1.4;
+			} else if (distSq < minSepSq) {
+				double dist = Math.sqrt(distSq);
+				double factor = (minSep - dist) * 0.90;
 				pushX += (dx / dist) * factor;
 				pushZ += (dz / dist) * factor;
 			}

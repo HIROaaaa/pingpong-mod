@@ -28,6 +28,9 @@ public final class EntityAnimCache {
 		public float swingEnvelope;
 		public float badmintonWindup;
 		public float badmintonStrike;
+		public float pingpongWindup;
+		public float pingpongStrike;
+		public float pingpongFollow;
 		public byte sportType;
 		public PlayerHand hand = PlayerHand.FOREHAND;
 		public StrokeType stroke = StrokeType.DRIVE_FOREHAND;
@@ -226,54 +229,58 @@ public final class EntityAnimCache {
 			out.swingEnvelope = bw;
 			out.badmintonWindup = bw;
 			out.badmintonStrike = 0.0F;
+			out.pingpongWindup = bw;
+			out.pingpongStrike = 0.0F;
+			out.pingpongFollow = 0.0F;
 
+			// 规范 Bedrock 坐标系：-X 前抬/前屈（前臂始终 <=0），+X 后摆；+Y 右转开肩，-Y 左转前甩；RightArm +Z 外展
 			if (e.windupStroke == StrokeType.BADMINTON_WINDUP_SMASH) {
-				out.rightArmRotX = (-182.0F * bw) * deg2Rad;
-				out.rightArmRotY = (-12.0F * bw) * deg2Rad;
+				out.rightArmRotX = (-178.0F * bw) * deg2Rad;
+				out.rightArmRotY = (14.0F * bw) * deg2Rad;
 				out.rightArmRotZ = (16.0F * bw) * deg2Rad;
 				out.rightForeArmRotX = (-76.0F * bw) * deg2Rad;
 				out.leftArmRotX = (-68.0F * bw) * deg2Rad;
 				out.leftArmRotZ = (-26.0F * bw) * deg2Rad;
 				out.leftForeArmRotX = (-26.0F * bw) * deg2Rad;
-				out.bodyRotX = (-18.0F * bw) * deg2Rad;
-				out.bodyRotY = (-14.0F * bw) * deg2Rad;
+				out.bodyRotX = (-16.0F * bw) * deg2Rad;
+				out.bodyRotY = (14.0F * bw) * deg2Rad;
 			} else if (e.windupStroke == StrokeType.BADMINTON_WINDUP_SCOOP) {
 				out.rightArmRotX = (26.0F * bw) * deg2Rad;
-				out.rightArmRotY = 0.0F;
+				out.rightArmRotY = (8.0F * bw) * deg2Rad;
 				out.rightArmRotZ = (14.0F * bw) * deg2Rad;
 				out.rightForeArmRotX = (-14.0F * bw) * deg2Rad;
 				out.leftArmRotX = (-30.0F * bw) * deg2Rad;
 				out.leftArmRotZ = (-22.0F * bw) * deg2Rad;
 				out.leftForeArmRotX = (-18.0F * bw) * deg2Rad;
 				out.bodyRotX = (24.0F * bw) * deg2Rad;
-				out.bodyRotY = (-8.0F * bw) * deg2Rad;
+				out.bodyRotY = (8.0F * bw) * deg2Rad;
 			} else if (e.windupStroke == StrokeType.BADMINTON_WINDUP_HIGH) {
 				out.rightArmRotX = (-156.0F * bw) * deg2Rad;
-				out.rightArmRotY = (-14.0F * bw) * deg2Rad;
+				out.rightArmRotY = (14.0F * bw) * deg2Rad;
 				out.rightArmRotZ = (20.0F * bw) * deg2Rad;
 				out.rightForeArmRotX = (-84.0F * bw) * deg2Rad;
 				out.leftArmRotX = (-68.0F * bw) * deg2Rad;
 				out.leftArmRotZ = (-18.0F * bw) * deg2Rad;
 				out.leftForeArmRotX = (-16.0F * bw) * deg2Rad;
 				out.bodyRotX = (-10.0F * bw) * deg2Rad;
-				out.bodyRotY = (-18.0F * bw) * deg2Rad;
+				out.bodyRotY = (18.0F * bw) * deg2Rad;
 			} else if (e.windupStroke == StrokeType.PINGPONG_WINDUP_BACKHAND) {
-				out.rightArmRotX = (-38.0F * bw) * deg2Rad;
-				out.rightArmRotY = (42.0F * bw) * deg2Rad;
-				out.rightArmRotZ = (-24.0F * bw) * deg2Rad;
-				out.rightForeArmRotX = (-82.0F * bw) * deg2Rad;
+				out.rightArmRotX = (-36.0F * bw) * deg2Rad;
+				out.rightArmRotY = (-38.0F * bw) * deg2Rad;
+				out.rightArmRotZ = (-22.0F * bw) * deg2Rad;
+				out.rightForeArmRotX = (-80.0F * bw) * deg2Rad;
 				out.leftArmRotX = (-24.0F * bw) * deg2Rad;
 				out.leftArmRotZ = (-16.0F * bw) * deg2Rad;
-				out.bodyRotY = (20.0F * bw) * deg2Rad;
-				out.bodyRotX = (6.0F * bw) * deg2Rad;
+				out.bodyRotY = (-20.0F * bw) * deg2Rad;
+				out.bodyRotX = (8.0F * bw) * deg2Rad;
 			} else {
 				out.rightArmRotX = (22.0F * bw) * deg2Rad;
-				out.rightArmRotY = (-36.0F * bw) * deg2Rad;
-				out.rightArmRotZ = (34.0F * bw) * deg2Rad;
+				out.rightArmRotY = (36.0F * bw) * deg2Rad;
+				out.rightArmRotZ = (32.0F * bw) * deg2Rad;
 				out.rightForeArmRotX = (-24.0F * bw) * deg2Rad;
 				out.leftArmRotX = (-26.0F * bw) * deg2Rad;
 				out.leftArmRotZ = (-18.0F * bw) * deg2Rad;
-				out.bodyRotY = (-30.0F * bw) * deg2Rad;
+				out.bodyRotY = (30.0F * bw) * deg2Rad;
 				out.bodyRotX = (12.0F * bw) * deg2Rad;
 			}
 			return out;
@@ -329,101 +336,104 @@ public final class EntityAnimCache {
 			out.badmintonWindup = bw;
 			out.badmintonStrike = bs;
 			if (e.stroke == StrokeType.BADMINTON_SERVE_BACKHAND) {
-				// 反手发球：左手胸前持球放落，右臂屈肘横置于胸腹前随后紧凑向前弹出
+				// 反手发球：左手胸前中央稳稳持球放落，右臂屈肘横收胸前随后向前右侧弹出
 				float offHold = MathHelper.clamp(bw * 1.25F + bs * 0.25F, 0.0F, 1.0F);
 				out.rightArmRotX = (-34.0F * bw - 72.0F * bs) * deg2Rad;
-				out.rightArmRotY = (24.0F * bw - 12.0F * bs) * deg2Rad;
+				out.rightArmRotY = (-22.0F * bw + 14.0F * bs) * deg2Rad;
 				out.rightArmRotZ = (-18.0F * bw + 12.0F * bs) * deg2Rad;
 				out.rightForeArmRotX = (-62.0F * bw - 18.0F * bs) * deg2Rad;
 				out.leftArmRotX = (-68.0F * offHold) * deg2Rad;
-				out.leftArmRotY = (-28.0F * offHold) * deg2Rad;
+				out.leftArmRotY = (26.0F * offHold) * deg2Rad;
 				out.leftArmRotZ = (-10.0F * offHold) * deg2Rad;
 				out.leftForeArmRotX = (-54.0F * offHold) * deg2Rad;
 				out.bodyRotX = (6.0F * bw) * deg2Rad;
 				out.bodyRotY = 0.0F;
 			} else if (e.stroke == StrokeType.BADMINTON_SERVE_FOREHAND) {
-				// 正手发球：左手侧伸至右侧做水平放球，右大臂大幅向右后下方后摆，随即伴随转体送肩从下往前上方挥起
+				// 正手发球：左手向中前侧伸展水平放球，右大臂向右后下方后摆，随即转体送肩从下往前左上方挥起
 				float offHold = MathHelper.clamp(bw * 1.25F + bs * 0.25F, 0.0F, 1.0F);
 				out.rightArmRotX = (44.0F * bw - 112.0F * bs) * deg2Rad;
-				out.rightArmRotY = (-26.0F * bw + 20.0F * bs) * deg2Rad;
-				out.rightArmRotZ = (24.0F * bw - 8.0F * bs) * deg2Rad;
+				out.rightArmRotY = (24.0F * bw - 20.0F * bs) * deg2Rad;
+				out.rightArmRotZ = (24.0F * bw - 10.0F * bs) * deg2Rad;
 				out.rightForeArmRotX = (-14.0F * bw - 34.0F * bs) * deg2Rad;
 				out.leftArmRotX = (-56.0F * offHold + 10.0F * bs) * deg2Rad;
-				out.leftArmRotY = (-34.0F * offHold) * deg2Rad;
+				out.leftArmRotY = (28.0F * offHold) * deg2Rad;
 				out.leftArmRotZ = (-12.0F * offHold) * deg2Rad;
 				out.leftForeArmRotX = (-30.0F * offHold) * deg2Rad;
 				out.bodyRotX = (8.0F * bw - 6.0F * bs) * deg2Rad;
-				out.bodyRotY = (-22.0F * bw + 20.0F * bs) * deg2Rad;
+				out.bodyRotY = (22.0F * bw - 20.0F * bs) * deg2Rad;
 			} else if (e.stroke == StrokeType.PUSH_FOREHAND) {
-				// 羽毛球低手捞球：上身明显前倾压低，右臂先沉至腰膝低位，再由下往上大弧度兜起，左臂外展平衡
+				// 羽毛球低手捞球：上身前倾压低，右臂先沉至腰膝低位，再由下往上大弧度兜起，左臂外展平衡
 				out.rightArmRotX = (24.0F * bw - 132.0F * bs) * deg2Rad;
-				out.rightArmRotY = 0.0F;
+				out.rightArmRotY = (8.0F * bw - 10.0F * bs) * deg2Rad;
 				out.rightArmRotZ = (14.0F * bw) * deg2Rad;
 				out.rightForeArmRotX = (-12.0F * bw - 56.0F * bs) * deg2Rad;
 				out.leftArmRotX = (-26.0F * bw - 22.0F * bs) * deg2Rad;
 				out.leftArmRotZ = (-24.0F * Math.max(bw, bs)) * deg2Rad;
 				out.leftForeArmRotX = (-22.0F * Math.max(bw, bs)) * deg2Rad;
 				out.bodyRotX = (22.0F * bw - 10.0F * bs) * deg2Rad;
-				out.bodyRotY = (-8.0F * bw + 8.0F * bs) * deg2Rad;
+				out.bodyRotY = (8.0F * bw - 8.0F * bs) * deg2Rad;
 			} else if (e.stroke == StrokeType.CHOP_FOREHAND) {
-				// 羽毛球空中跳杀：高举过头顶后倒蓄势 -> 爆发性下劈并伴随躯干明显前倾压下
-				out.rightArmRotX = (-182.0F * bw + 18.0F * bs) * deg2Rad;
-				out.rightArmRotY = (-12.0F * bw + 14.0F * bs) * deg2Rad;
-				out.rightArmRotZ = (16.0F * bw) * deg2Rad;
+				// 羽毛球空中跳杀：高举过头顶后倒右展蓄势 -> 爆发向前下方下劈（终点留在胸前 -24° 而非甩到身后），躯干前倾压下
+				out.rightArmRotX = (-178.0F * bw - 24.0F * bs) * deg2Rad;
+				out.rightArmRotY = (14.0F * bw - 16.0F * bs) * deg2Rad;
+				out.rightArmRotZ = (16.0F * bw - 6.0F * bs) * deg2Rad;
 				out.rightForeArmRotX = (-76.0F * bw - 14.0F * bs) * deg2Rad;
-				out.leftArmRotX = (-64.0F * bw + 22.0F * bs) * deg2Rad;
+				out.leftArmRotX = (-64.0F * bw + 14.0F * bs) * deg2Rad;
 				out.leftArmRotZ = (-28.0F * Math.max(bw, bs)) * deg2Rad;
 				out.leftForeArmRotX = (-30.0F * bw) * deg2Rad;
-				out.bodyRotX = (-18.0F * bw + 26.0F * bs) * deg2Rad;
-				out.bodyRotY = (-14.0F * bw + 16.0F * bs) * deg2Rad;
+				out.bodyRotX = (-16.0F * bw + 26.0F * bs) * deg2Rad;
+				out.bodyRotY = (14.0F * bw - 18.0F * bs) * deg2Rad;
 			} else {
-				// 羽毛球高远 / 平抽：右臂高举过肩后引，干脆向前下方甩臂鞭打，左臂外展、上身轻微转体
-				out.rightArmRotX = (-162.0F * bw - 25.0F * bs) * pwr * deg2Rad;
-				out.rightArmRotY = (-14.0F * bw + 16.0F * bs) * deg2Rad;
+				// 羽毛球高远 / 平抽：右臂高举右展后引，干脆向前左下方甩臂鞭打，左臂外展、上身自然转体
+				out.rightArmRotX = (-158.0F * bw - 26.0F * bs) * pwr * deg2Rad;
+				out.rightArmRotY = (14.0F * bw - 18.0F * bs) * deg2Rad;
 				out.rightArmRotZ = (20.0F * bw) * deg2Rad;
 				out.rightForeArmRotX = (-86.0F * bw - 16.0F * bs) * deg2Rad;
 				out.leftArmRotX = (-42.0F * Math.max(bw, bs)) * deg2Rad;
 				out.leftArmRotZ = (-26.0F * Math.max(bw, bs)) * deg2Rad;
 				out.leftForeArmRotX = (-24.0F * Math.max(bw, bs)) * deg2Rad;
-				out.bodyRotX = (-12.0F * bw + 16.0F * bs) * deg2Rad;
-				out.bodyRotY = (-18.0F * bw + 16.0F * bs) * deg2Rad;
+				out.bodyRotX = (-10.0F * bw + 16.0F * bs) * deg2Rad;
+				out.bodyRotY = (18.0F * bw - 18.0F * bs) * deg2Rad;
 			}
 			return out;
 		}
 
-		// 乒乓球：大幅分化正手侧身大弧圈 / 反手胸前快拨 / 必杀爆冲，彻底告别原版干撸
+		// 乒乓球：规范 Bedrock 符号契约（+Y 右转引拍，-Y 左挥随挥；反手 -Y 胸前内收蓄力，+Y 向右前外侧爆发快拨）
+		out.pingpongWindup = w;
+		out.pingpongStrike = f;
+		out.pingpongFollow = fo;
 		boolean backhand = e.hand == PlayerHand.BACKHAND || e.stroke.isBackhand();
 		if (e.stroke == StrokeType.CHOP_FOREHAND || e.stroke == StrokeType.CHOP_BACKHAND) {
-			// 必杀 / 重劈：高举大臂猛烈前压暴扣
-			out.rightArmRotX = (-158.0F * w + 8.0F * f) * deg2Rad;
-			out.rightArmRotY = ((backhand ? 28.0F : -32.0F) * w + (backhand ? -38.0F : 42.0F) * f) * deg2Rad;
-			out.rightArmRotZ = (backhand ? -18.0F : 28.0F) * env * deg2Rad;
-			out.rightForeArmRotX = (-74.0F * w - 28.0F * f) * deg2Rad;
-			out.bodyRotY = ((backhand ? 24.0F : -30.0F) * w + (backhand ? -30.0F : 36.0F) * f) * deg2Rad;
+			// 重杀 / 削切：高举蓄势后干脆劈向身前（-26°），严禁越过竖直摆至背后
+			out.rightArmRotX = (-148.0F * w - 26.0F * f - 10.0F * fo) * deg2Rad;
+			out.rightArmRotY = ((backhand ? -28.0F : 32.0F) * w + (backhand ? 36.0F : -40.0F) * f) * deg2Rad;
+			out.rightArmRotZ = (backhand ? -18.0F : 26.0F) * env * deg2Rad;
+			out.rightForeArmRotX = (-70.0F * w - 28.0F * f) * deg2Rad;
+			out.bodyRotY = ((backhand ? -22.0F : 28.0F) * w + (backhand ? 28.0F : -34.0F) * f) * deg2Rad;
 			out.bodyRotX = (-8.0F * w + 18.0F * f) * deg2Rad;
 		} else if (backhand) {
-			// 反手快拨 / 横撕：手肘横收胸腹前向内蓄力，再向前外侧爆发快拨
-			out.rightArmRotX = (-38.0F * w - 96.0F * f - 38.0F * fo) * pwr * deg2Rad;
-			out.rightArmRotY = (44.0F * w - 34.0F * f - 14.0F * fo) * deg2Rad;
-			out.rightArmRotZ = (-26.0F * w + 22.0F * f) * deg2Rad;
-			out.rightForeArmRotX = (-84.0F * w - 30.0F * f) * deg2Rad;
-			out.bodyRotY = (20.0F * w - 24.0F * f) * deg2Rad;
-			out.bodyRotX = (10.0F * f) * deg2Rad;
+			// 反手快拨 / 横撕：右肘先横收胸前左腰蓄力（-Y 内收 -Z），随即向前右外侧爆发拨出（+Y 外展）
+			out.rightArmRotX = (-36.0F * w - 92.0F * f - 30.0F * fo) * pwr * deg2Rad;
+			out.rightArmRotY = (-40.0F * w + 36.0F * f + 14.0F * fo) * deg2Rad;
+			out.rightArmRotZ = (-24.0F * w + 20.0F * f) * deg2Rad;
+			out.rightForeArmRotX = (-82.0F * w - 26.0F * f) * deg2Rad;
+			out.bodyRotY = (-20.0F * w + 24.0F * f) * deg2Rad;
+			out.bodyRotX = (6.0F * w + 10.0F * f) * deg2Rad;
 		} else if (e.stroke == StrokeType.LOOP_FOREHAND) {
-			// 正手侧身大弧圈：大幅右后沉肩拉手，伴随明显转体自右后下方扫向左前上方眉梢
-			out.rightArmRotX = (22.0F * w - 132.0F * f - 56.0F * fo) * pwr * deg2Rad;
-			out.rightArmRotY = (-38.0F * w + 44.0F * f + 18.0F * fo) * deg2Rad;
-			out.rightArmRotZ = (36.0F * w - 10.0F * f) * deg2Rad;
-			out.rightForeArmRotX = (-24.0F * w - 88.0F * f) * deg2Rad;
-			out.bodyRotY = (-32.0F * w + 36.0F * f) * deg2Rad;
+			// 正手侧身大弧圈：右转沉肩向右后下方大幅拉手（+Y/+X/+Z），随后左转蹬跨自右后下方拉向左前上方眉梢（-Y/-X）
+			out.rightArmRotX = (24.0F * w - 122.0F * f - 48.0F * fo) * pwr * deg2Rad;
+			out.rightArmRotY = (38.0F * w - 44.0F * f - 18.0F * fo) * deg2Rad;
+			out.rightArmRotZ = (34.0F * w - 14.0F * f) * deg2Rad;
+			out.rightForeArmRotX = (-24.0F * w - 86.0F * f) * deg2Rad;
+			out.bodyRotY = (32.0F * w - 36.0F * f) * deg2Rad;
 			out.bodyRotX = (14.0F * w - 6.0F * f) * deg2Rad;
 		} else {
-			// 正手快攻 / 搓球：干脆引拍转体前挥迎击
-			out.rightArmRotX = (-24.0F * w - 104.0F * f - 42.0F * fo) * pwr * deg2Rad;
-			out.rightArmRotY = (-28.0F * w + 34.0F * f + 14.0F * fo) * deg2Rad;
-			out.rightArmRotZ = (26.0F * w) * deg2Rad;
-			out.rightForeArmRotX = (-46.0F * w - 66.0F * f) * deg2Rad;
-			out.bodyRotY = (-22.0F * w + 26.0F * f) * deg2Rad;
+			// 正手快攻 / 搓球：干脆向右后引拍转体（+Y），随即向左前上方迎前快带（-Y/-X）
+			out.rightArmRotX = (10.0F * w - 98.0F * f - 38.0F * fo) * pwr * deg2Rad;
+			out.rightArmRotY = (28.0F * w - 34.0F * f - 14.0F * fo) * deg2Rad;
+			out.rightArmRotZ = (26.0F * w - 6.0F * f) * deg2Rad;
+			out.rightForeArmRotX = (-46.0F * w - 64.0F * f) * deg2Rad;
+			out.bodyRotY = (22.0F * w - 26.0F * f) * deg2Rad;
 			out.bodyRotX = (8.0F * env) * deg2Rad;
 		}
 		out.leftArmRotX = (-26.0F * env) * deg2Rad;

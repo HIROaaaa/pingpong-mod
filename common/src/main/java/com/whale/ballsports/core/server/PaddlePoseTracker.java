@@ -53,6 +53,10 @@ public final class PaddlePoseTracker {
 		public boolean showStaminaHud = true;
 		public boolean wasSprinting = false;
 		public boolean wasOnGround = true;
+		public boolean hasPrevStaminaPos = false;
+		public double prevStaminaX = 0.0D;
+		public double prevStaminaZ = 0.0D;
+		public int staminaRecoverDelayTicks = 0;
 		public float lastSyncedStamina = com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
 		public boolean lastSyncedStaminaActive = false;
 		/** 羽毛球专属发球延迟释放计时（约 4 tick 放球瞬间出球）。 */

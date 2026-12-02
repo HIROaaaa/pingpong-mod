@@ -737,19 +737,22 @@ public final class BallSportsAnimations {
 				}
 				matrices.translate(0.0F, 0.06F, 0.0F);
 			} else {
+				// 乒乓球第 2 层手腕增强：严格分离引拍（pw）与前冲随挥（pf/pfo），确保正反手与压拍方向一致
+				float pw = cached.pingpongWindup;
+				float fwd = MathHelper.clamp(cached.pingpongStrike + 0.65F * cached.pingpongFollow, 0.0F, 1.25F);
 				float sideSign = (backhand ? -1.0F : 1.0F) * handSign;
 				if (stroke == StrokeType.PINGPONG_WINDUP_FOREHAND || stroke == StrokeType.PINGPONG_WINDUP_BACKHAND) {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-18.0F * s));
-					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-28.0F * s * sideSign));
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(22.0F * pw));
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-30.0F * pw * sideSign));
 				} else if (stroke.isChop()) {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-62.0F * s));
-					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(34.0F * s * sideSign));
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(30.0F * pw - 62.0F * fwd));
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-26.0F * pw * sideSign + 32.0F * fwd * sideSign));
 				} else if (stroke.isLoop()) {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-48.0F * s));
-					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(38.0F * s * sideSign));
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(24.0F * pw - 46.0F * fwd));
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-34.0F * pw * sideSign + 42.0F * fwd * sideSign));
 				} else {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-36.0F * s));
-					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(36.0F * s * sideSign));
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(16.0F * pw - 34.0F * fwd));
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-28.0F * pw * sideSign + 34.0F * fwd * sideSign));
 				}
 			}
 			return;

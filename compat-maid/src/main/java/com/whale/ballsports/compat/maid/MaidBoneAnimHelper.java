@@ -92,28 +92,36 @@ public final class MaidBoneAnimHelper {
 		AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body");
 
 		// 权威写入 initialSnapshot + pose，彻底不被 GeckoLib idle / swing_hand 动画控制器覆盖或抵消
+		// 注意：TLM GeckoLib 的 RawBoneKeyFrame 与 GeoBuilder 对 X/Y 轴旋转取反、Z 轴保持不变（对应 LivingEntityRenderer scale(-1,-1,1)），
+		// 因此将 Bedrock 规范角（-X 前抬，+Y 右转，+Z 右臂外展）映射至 GeoBone 须对 pose.rotX 与 pose.rotY 取反、pose.rotZ 保持正号。
 		if (rightArm != null) {
 			float initX = rightArm.getInitialSnapshot().rotationValueX;
 			float initY = rightArm.getInitialSnapshot().rotationValueY;
 			float initZ = rightArm.getInitialSnapshot().rotationValueZ;
 			float extraPitch = (!pose.celebrateActive && rightFore == null) ? (0.45F * pose.rightForeArmRotX) : 0.0F;
-			rightArm.setRotation(initX + pose.rightArmRotX + extraPitch, initY + pose.rightArmRotY, initZ + pose.rightArmRotZ);
+			rightArm.setRotation(
+					initX - (pose.rightArmRotX + extraPitch),
+					initY - pose.rightArmRotY,
+					initZ + pose.rightArmRotZ);
 		}
 		if (rightFore != null) {
-			rightFore.setRotationX(rightFore.getInitialSnapshot().rotationValueX + pose.rightForeArmRotX);
+			rightFore.setRotationX(rightFore.getInitialSnapshot().rotationValueX - pose.rightForeArmRotX);
 		}
 		if (leftArm != null) {
 			float initX = leftArm.getInitialSnapshot().rotationValueX;
 			float initY = leftArm.getInitialSnapshot().rotationValueY;
 			float initZ = leftArm.getInitialSnapshot().rotationValueZ;
 			float extraLeft = (!pose.celebrateActive && leftFore == null) ? (0.35F * pose.leftForeArmRotX) : 0.0F;
-			leftArm.setRotation(initX + pose.leftArmRotX + extraLeft, initY + pose.leftArmRotY, initZ + pose.leftArmRotZ);
+			leftArm.setRotation(
+					initX - (pose.leftArmRotX + extraLeft),
+					initY - pose.leftArmRotY,
+					initZ + pose.leftArmRotZ);
 		}
 		if (leftFore != null) {
-			leftFore.setRotationX(leftFore.getInitialSnapshot().rotationValueX + pose.leftForeArmRotX);
+			leftFore.setRotationX(leftFore.getInitialSnapshot().rotationValueX - pose.leftForeArmRotX);
 		}
 		if (body != null) {
-			body.addRotation(pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);
+			body.addRotation(-pose.bodyRotX, -pose.bodyRotY, pose.bodyRotZ);
 		}
 	}
 

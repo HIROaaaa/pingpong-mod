@@ -207,8 +207,16 @@ public final class ArenaBallPredictionCache {
 		long now = world.getTime();
 		long stamp = computeStamp(ball, targetSideSign);
 		Prediction existing = CACHE.get(ball.getUuid());
-		if (existing != null && existing.stamp == stamp && (now - existing.computedTick) < 25L) {
-			return existing;
+		if (existing != null && existing.stamp == stamp && (now - existing.computedTick) < 80L) {
+			if (existing.primaryAssignee != null) {
+				Entity curPrimary = world.getEntity(existing.primaryAssignee);
+				if (curPrimary instanceof EntityMaid && curPrimary.isAlive()
+						&& MaidPingPongPaddleItem.isAnyMaidPaddle(((EntityMaid) curPrimary).getMainHandStack())) {
+					return existing;
+				}
+			} else {
+				return existing;
+			}
 		}
 
 		Vec3d uAxis = table.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
@@ -254,6 +262,7 @@ public final class ArenaBallPredictionCache {
 				}
 			}
 		} else {
+			UUID lastTeamHitter = ball.getLastTeamHitterUuid(targetSideSign);
 			double boxSpan = table.isGiant ? 136.0 : 28.0;
 			List<EntityMaid> nearby = world.getEntitiesByClass(
 					EntityMaid.class,
@@ -269,6 +278,10 @@ public final class ArenaBallPredictionCache {
 					continue;
 				}
 				double dSq = candidate.getPos().squaredDistanceTo(interceptPos);
+				if (!table.isGiant && lastTeamHitter != null && candidate.getUuid().equals(lastTeamHitter)) {
+					// 双打优先轮流由另一名队友接击，避免连续抢击
+					dSq += 144.0;
+				}
 				if (dSq < d1) {
 					d3 = d2; best3 = best2;
 					d2 = d1; best2 = best1;

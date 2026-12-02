@@ -112,15 +112,29 @@ public final class BallSportsMod {
 					}
 				}
 
-				// 比赛体力推进与跳跃软惩罚
+				// 比赛体力推进与跳跃软惩罚（使用真实位移增量判定走路/横移持续消耗，静止略延迟后平滑恢复）
 				ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(player.getWorld(), player.getUuid());
 				boolean staminaActiveNow = activeMatch != null && activeMatch.isStaminaEnabled();
 				state.staminaActive = staminaActiveNow;
+				double curX = player.getX();
+				double curZ = player.getZ();
+				double horizDelta = 0.0D;
+				if (state.hasPrevStaminaPos) {
+					double d = Math.hypot(curX - state.prevStaminaX, curZ - state.prevStaminaZ);
+					horizDelta = d <= 4.0D ? d : 0.0D;
+				}
+				state.prevStaminaX = curX;
+				state.prevStaminaZ = curZ;
+				state.hasPrevStaminaPos = true;
+
 				if (staminaActiveNow) {
 					state.stamina = ScoreboardMatchRegistry.getStamina(player.getUuid());
 					boolean onGroundNow = player.isOnGround();
+					long worldNow = player.getWorld().getTime();
+					boolean swingingNow = state.isSwinging(worldNow) || state.pendingBadmintonServeTicks > 0;
 					if (state.wasOnGround && !onGroundNow && player.getVelocity().y > 0.10) {
 						state.stamina = MatchStamina.drain(state.stamina, MatchStamina.JUMP_DRAIN);
+						state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
 						double jumpScale = MatchStamina.jumpVelocityScale(state.stamina);
 						if (jumpScale < 0.999) {
 							net.minecraft.util.math.Vec3d v = player.getVelocity();
@@ -131,10 +145,18 @@ public final class BallSportsMod {
 					state.wasOnGround = onGroundNow;
 					if (player.isSprinting()) {
 						state.stamina = MatchStamina.drain(state.stamina, MatchStamina.SPRINT_DRAIN_PER_TICK);
-					} else {
-						double horizSq = player.getVelocity().x * player.getVelocity().x + player.getVelocity().z * player.getVelocity().z;
-						float rate = horizSq < 0.002 ? MatchStamina.IDLE_RECOVER_PER_TICK : MatchStamina.WALK_RECOVER_PER_TICK;
-						state.stamina = MatchStamina.recover(state.stamina, rate);
+						state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
+					} else if (onGroundNow && horizDelta > MatchStamina.WALK_MOVE_DEADZONE) {
+						state.stamina = MatchStamina.drain(state.stamina, MatchStamina.WALK_DRAIN_PER_TICK);
+						state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
+					} else if (horizDelta <= MatchStamina.WALK_MOVE_DEADZONE && !swingingNow) {
+						if (state.staminaRecoverDelayTicks > 0) {
+							state.staminaRecoverDelayTicks--;
+						} else {
+							state.stamina = MatchStamina.recover(state.stamina, MatchStamina.IDLE_RECOVER_PER_TICK);
+						}
+					} else if (swingingNow) {
+						state.staminaRecoverDelayTicks = Math.max(state.staminaRecoverDelayTicks, 4);
 					}
 					ScoreboardMatchRegistry.setStamina((net.minecraft.server.world.ServerWorld) player.getWorld(), player.getUuid(), state.stamina);
 					if (state.stamina <= MatchStamina.EXHAUSTED_THRESHOLD && player.isSprinting()) {
@@ -142,6 +164,7 @@ public final class BallSportsMod {
 					}
 				} else {
 					state.stamina = MatchStamina.MAX_STAMINA;
+					state.staminaRecoverDelayTicks = 0;
 					state.wasOnGround = player.isOnGround();
 				}
 

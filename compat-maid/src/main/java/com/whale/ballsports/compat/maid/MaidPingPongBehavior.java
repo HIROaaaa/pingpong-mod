@@ -294,15 +294,18 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		float maidStamina = staminaActive ? ScoreboardMatchRegistry.getStamina(maid.getUuid())
 				: com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
 		if (staminaActive) {
-			double hSpeedSq = maid.getVelocity().x * maid.getVelocity().x + maid.getVelocity().z * maid.getVelocity().z;
-			if (hSpeedSq > 0.018) {
+			double hDelta = Math.hypot(maid.getX() - maid.prevX, maid.getZ() - maid.prevZ);
+			double hVel = Math.hypot(maid.getVelocity().x, maid.getVelocity().z);
+			double moveMag = Math.max(hDelta, hVel);
+			if (moveMag > 0.22D) {
 				maidStamina = com.whale.ballsports.core.match.MatchStamina.drain(
 						maidStamina, com.whale.ballsports.core.match.MatchStamina.SPRINT_DRAIN_PER_TICK * 0.65F);
+			} else if (maid.isOnGround() && moveMag > com.whale.ballsports.core.match.MatchStamina.WALK_MOVE_DEADZONE) {
+				maidStamina = com.whale.ballsports.core.match.MatchStamina.drain(
+						maidStamina, com.whale.ballsports.core.match.MatchStamina.WALK_DRAIN_PER_TICK * 0.75F);
 			} else {
 				maidStamina = com.whale.ballsports.core.match.MatchStamina.recover(
-						maidStamina, hSpeedSq < 0.002
-								? com.whale.ballsports.core.match.MatchStamina.IDLE_RECOVER_PER_TICK
-								: com.whale.ballsports.core.match.MatchStamina.WALK_RECOVER_PER_TICK);
+						maidStamina, com.whale.ballsports.core.match.MatchStamina.IDLE_RECOVER_PER_TICK);
 			}
 			ScoreboardMatchRegistry.setStamina(world, maid.getUuid(), maidStamina);
 		}
@@ -583,21 +586,22 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			if (isNoRulesChaos) {
 				ArenaBallPredictionCache.Prediction pred = ArenaBallPredictionCache.getOrCompute(
 						world, ball, table, this.maidSideSign, activeMatch, maid);
-				double backupSq = isGiantTable ? 196.0 : 25.0;
-				boolean isPrimaryOrSecondary = pred != null && (maid.getUuid().equals(pred.primaryAssignee)
-						|| (maid.getUuid().equals(pred.secondaryAssignee)
-						&& maid.getPos().squaredDistanceTo(pred.interceptPos) < backupSq));
-				boolean isAssigned = isPrimaryOrSecondary
-						|| (pred != null && maid.getUuid().equals(pred.tertiaryAssignee)
+				double backupSq = isGiantTable ? 196.0 : 20.25;
+				boolean isPrimary = pred != null && maid.getUuid().equals(pred.primaryAssignee);
+				boolean isAssigned = isPrimary || (isGiantTable && pred != null
+						&& maid.getUuid().equals(pred.secondaryAssignee)
 						&& maid.getPos().squaredDistanceTo(pred.interceptPos) < backupSq);
 				if (isAssigned && pred.interceptPos != null) {
 					if (this.smoothedIntercept == null || pred.interceptPos.squaredDistanceTo(this.smoothedIntercept) > 0.03) {
 						this.smoothedIntercept = pred.interceptPos;
 					}
-					boolean allowRescue = isGiantTable && isPrimaryOrSecondary && pred.allowOnTableRescue;
+					boolean allowRescue = isGiantTable && isPrimary && pred.allowOnTableRescue;
 					keepHomeRangeUnlocked(maid, table, readySpot, true);
 					moveMaidSafely(maid, table, this.smoothedIntercept, maidAxis, wAxis, groundY, effectiveMoveSpeed, detourPrefSide, false, allowRescue);
 				} else {
+					if (!isGiantTable) {
+						myTurnToHit = false;
+					}
 					this.smoothedIntercept = null;
 					Vec3d dynamicSpot = noRulesSlot != null
 							? ArenaBallPredictionCache.computeDynamicSupportSpot(
@@ -605,6 +609,33 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 							: readySpot;
 					keepHomeRangeUnlocked(maid, table, dynamicSpot, true);
 					moveMaidSafely(maid, table, dynamicSpot, maidAxis, wAxis, groundY, effectiveMoveSpeed * 0.94F, detourPrefSide, true, false);
+				}
+			} else if (hasPartner) {
+				// 双打同样基于 ArenaBallPredictionCache 锁定唯一主接球手，非主接球手立即让位，绝不双人同抢一球
+				ArenaBallPredictionCache.Prediction pred = ArenaBallPredictionCache.getOrCompute(
+						world, ball, table, this.maidSideSign, activeMatch, maid);
+				boolean expectedLocked = isDoublesMatch && activeMatch != null && activeMatch.getDoublesExpectedHitterUuid() != null;
+				boolean isStriker = expectedLocked ? myTurnToHit : (pred == null || maid.getUuid().equals(pred.primaryAssignee));
+				if (isStriker) {
+					Vec3d rawIntercept = (pred != null && pred.interceptPos != null)
+							? pred.interceptPos
+							: ArenaBallPredictionCache.predictInterceptForSpec(
+									ball.getPos(), ballVel, ball.getSpin(), table, maidAxis, wAxis, groundY);
+					if (this.smoothedIntercept == null || rawIntercept.squaredDistanceTo(this.smoothedIntercept) > 0.03) {
+						this.smoothedIntercept = rawIntercept;
+					}
+					boolean allowRescue = isGiantTable && this.smoothedIntercept.y >= (tableCenter.y - 0.25);
+					moveMaidSafely(maid, table, this.smoothedIntercept, maidAxis, wAxis, groundY, effectiveMoveSpeed, detourPrefSide, false, allowRescue);
+				} else {
+					myTurnToHit = false;
+					this.smoothedIntercept = null;
+					double ballRight = ballPos.subtract(tableCenter).dotProduct(serverRight);
+					double mateRight = teammate != null ? teammate.getPos().subtract(tableCenter).dotProduct(serverRight) : laneOffset;
+					double clearDir = Math.abs(ballRight) > 0.20 ? (ballRight >= 0.0 ? -1.0 : 1.0) : (mateRight >= 0.0 ? -1.0 : 1.0);
+					Vec3d waitSpot = groundPoint(tableCenter
+							.add(maidAxis.multiply((table.halfAlong + 0.85) + 1.15))
+							.add(serverRight.multiply(clearDir * (table.halfAcross + 0.25))), groundY);
+					moveMaidSafely(maid, table, waitSpot, maidAxis, wAxis, groundY, Math.max(effectiveMoveSpeed, 0.56F), detourPrefSide, true, false);
 				}
 			} else {
 				Vec3d rawIntercept = ArenaBallPredictionCache.predictInterceptForSpec(

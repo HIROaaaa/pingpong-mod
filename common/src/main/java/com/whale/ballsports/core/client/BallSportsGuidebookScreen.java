@@ -19,13 +19,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 匠魂风格的双页教程手册界面：《乒乓图鉴》（简洁实用版：操作与快捷键、比赛规则、物品配方功能、女仆与难度）。
+ * 匠魂风格的双页教程手册界面：《球类运动图鉴》（操作与快捷键、乒乓球/羽毛球规则、配方、场馆与女仆 AI）。
  */
 public class BallSportsGuidebookScreen extends Screen {
 
 	private static final int BOOK_W = 308;
 	private static final int BOOK_H = 204;
-	private static final int TOTAL_SPREADS = 7;
+	private static final int TOTAL_SPREADS = 8;
 
 	private static final int COL_INK = 0xFF2B2118;
 	private static final int COL_SUB_INK = 0xFF5A4837;
@@ -185,6 +185,9 @@ public class BallSportsGuidebookScreen extends Screen {
 				renderBadmintonAndStamina(context, leftX, rightX, topY, pageW, mouseX, mouseY);
 				break;
 			case 6:
+				renderBadmintonHallAndCourt(context, leftX, rightX, topY, pageW, mouseX, mouseY);
+				break;
+			case 7:
 				renderMaidAndDifficulties(context, leftX, rightX, topY, pageW);
 				break;
 			default:
@@ -257,10 +260,10 @@ public class BallSportsGuidebookScreen extends Screen {
 	}
 
 	private int drawSection(DrawContext context, int x, int y, int w, String headingKey, String bodyKey, int headingColor) {
-		y = drawScaledLine(context, x, y, Text.translatable(headingKey).formatted(Formatting.BOLD), 0.90F, headingColor);
+		y = drawScaledLine(context, x, y, Text.translatable(headingKey).formatted(Formatting.BOLD), 0.88F, headingColor);
 		y += 2;
-		y = drawWrappedScaled(context, x, y, w, Text.translatable(bodyKey), 0.84F, COL_INK);
-		return y + 5;
+		y = drawWrappedScaled(context, x, y, w, Text.translatable(bodyKey), 0.80F, COL_INK);
+		return y + 4;
 	}
 
 	private int drawScaledLine(DrawContext context, int x, int y, Text text, float scale, int color) {
@@ -288,22 +291,22 @@ public class BallSportsGuidebookScreen extends Screen {
 		return y + lines.size() * step;
 	}
 
-	/** 首页：简介与快速上手 + 5 章可点击目录 */
+	/** 首页：简介与快速上手 + 7 章可点击目录 */
 	private void renderCoverAndIndex(DrawContext context, int lx, int rx, int y, int w, int mouseX, int mouseY) {
 		context.fill(lx, y, lx + w, y + 26, 0x221B4E8A);
 		context.drawBorder(lx, y, w, 26, 0xFF8FA6C8);
 		context.drawItem(PingPongPaddleItem.dyedStack(0xD93B40), lx + 4, y + 5);
-		context.drawItem(new ItemStack(ModItems.PINGPONG_BALL), lx + w - 20, y + 5);
+		context.drawItem(new ItemStack(ModItems.SHUTTLECOCK), lx + w - 20, y + 5);
 		context.drawCenteredTextWithShadow(this.textRenderer,
 				Text.translatable("guide.ballsports.cover.title").formatted(Formatting.BOLD),
 				lx + w / 2, y + 5, 0xFFFFFFFF);
-		drawScaledLine(context, lx + 26, y + 16,
-				Text.translatable("guide.ballsports.cover.subtitle"), 0.78F, COL_HEADING_BLUE);
+		drawScaledLine(context, lx + 23, y + 16,
+				Text.translatable("guide.ballsports.cover.subtitle"), 0.75F, COL_HEADING_BLUE);
 
-		int cy = y + 33;
+		int cy = y + 31;
 		cy = drawSection(context, lx, cy, w, "guide.ballsports.preface.h1", "guide.ballsports.preface.b1", COL_HEADING_RED);
 		cy = drawSection(context, lx, cy, w, "guide.ballsports.preface.h2", "guide.ballsports.preface.b2", COL_HEADING_BLUE);
-		drawWrappedScaled(context, lx, cy + 2, w, Text.translatable("guide.ballsports.preface.tip"), 0.80F, COL_SUB_INK);
+		drawWrappedScaled(context, lx, cy + 1, w, Text.translatable("guide.ballsports.preface.tip"), 0.78F, COL_SUB_INK);
 
 		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.toc.title", COL_HEADING_BLUE,
 				new ItemStack(ModItems.PINGPONG_GUIDEBOOK));
@@ -313,7 +316,8 @@ public class BallSportsGuidebookScreen extends Screen {
 				"guide.ballsports.toc.ch3",
 				"guide.ballsports.toc.ch4",
 				"guide.ballsports.toc.ch5",
-				"guide.ballsports.toc.ch6"
+				"guide.ballsports.toc.ch6",
+				"guide.ballsports.toc.ch7"
 		};
 		ItemStack[] icons = {
 				new ItemStack(ModItems.PINGPONG_PADDLE),
@@ -321,20 +325,21 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(ModItems.PINGPONG_BALL),
 				new ItemStack(ModItems.PINGPONG_HALL_BUILDER),
 				new ItemStack(ModItems.BADMINTON_RACKET),
-				new ItemStack(ModItems.MAID_PINGPONG_PADDLE)
+				new ItemStack(ModItems.BADMINTON_HALL_BUILDER),
+				new ItemStack(ModItems.MAID_BADMINTON_RACKET)
 		};
 		for (int i = 0; i < keys.length; i++) {
-			int rowY = ry + i * 21;
-			TocRegion region = new TocRegion(i + 1, rx, rowY, w, 18);
+			int rowY = ry + i * 19;
+			TocRegion region = new TocRegion(i + 1, rx, rowY, w, 17);
 			this.tocRegions.add(region);
 			boolean hover = region.contains(mouseX, mouseY);
-			context.fill(rx, rowY, rx + w, rowY + 18, hover ? 0x44E3B23C : 0x189C845B);
+			context.fill(rx, rowY, rx + w, rowY + 17, hover ? 0x44E3B23C : 0x189C845B);
 			if (hover) {
-				context.drawBorder(rx, rowY, w, 18, 0xFFC88A1E);
+				context.drawBorder(rx, rowY, w, 17, 0xFFC88A1E);
 			}
-			context.drawItem(icons[i], rx + 2, rowY + 1);
-			drawScaledLine(context, rx + 21, rowY + 5,
-					Text.translatable(keys[i]), 0.84F, hover ? COL_HEADING_RED : COL_INK);
+			context.drawItem(icons[i], rx + 2, rowY);
+			drawScaledLine(context, rx + 20, rowY + 5,
+					Text.translatable(keys[i]), 0.80F, hover ? COL_HEADING_RED : COL_INK);
 			context.drawText(this.textRenderer, ">", rx + w - 9, rowY + 5,
 					hover ? COL_HEADING_RED : COL_SUB_INK, false);
 		}
@@ -438,7 +443,7 @@ public class BallSportsGuidebookScreen extends Screen {
 		}
 	}
 
-	/** 第5章：羽毛球玩法、1~9 档位与体力机制 */
+	/** 第5章：羽毛球玩法、双发球、体力系统与配方 */
 	private void renderBadmintonAndStamina(DrawContext context, int lx, int rx, int y, int w, int mx, int my) {
 		int ly = drawPageHeader(context, lx, y, w, "guide.ballsports.ch_badminton.left.title", COL_HEADING_BLUE,
 				new ItemStack(ModItems.BADMINTON_RACKET));
@@ -453,17 +458,40 @@ public class BallSportsGuidebookScreen extends Screen {
 				ItemStack.EMPTY, new ItemStack(Items.WHITE_WOOL), ItemStack.EMPTY,
 				new ItemStack(ModItems.SHUTTLECOCK, 2));
 		ry += 3;
-		drawRecipeBox(context, rx, ry, w, "guide.ballsports.recipe.badminton_racket", mx, my,
+		ry = drawRecipeBox(context, rx, ry, w, "guide.ballsports.recipe.badminton_racket", mx, my,
 				ItemStack.EMPTY, new ItemStack(Items.STRING), new ItemStack(Items.IRON_INGOT),
 				ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), new ItemStack(Items.STRING),
 				new ItemStack(Items.LIGHT_BLUE_WOOL), ItemStack.EMPTY, ItemStack.EMPTY,
 				new ItemStack(ModItems.BADMINTON_RACKET));
+		drawWrappedScaled(context, rx, ry + 3, w, Text.translatable("guide.ballsports.ch_badminton.racket_note"), 0.78F, COL_INK);
 	}
 
-	/** 第6章：女仆功能使用与 5 档难度说明 */
+	/** 第6章：羽毛球场地线位、21 分制与 35×47×24 专业球馆 */
+	private void renderBadmintonHallAndCourt(DrawContext context, int lx, int rx, int y, int w, int mx, int my) {
+		int ly = drawPageHeader(context, lx, y, w, "guide.ballsports.ch_hall.left.title", COL_HEADING_BLUE,
+				new ItemStack(ModBlocks.BADMINTON_COURT_ITEM));
+		ly = drawRecipeBox(context, lx, ly, w, "guide.ballsports.recipe.badminton_court", mx, my,
+				new ItemStack(ModBlocks.GREEN_COURT_FLOOR), new ItemStack(ModBlocks.WHITE_COURT_FLOOR), new ItemStack(ModBlocks.GREEN_COURT_FLOOR),
+				new ItemStack(Items.STRING), new ItemStack(Items.STRING), new ItemStack(Items.STRING),
+				new ItemStack(ModBlocks.GREEN_COURT_FLOOR), new ItemStack(ModBlocks.WHITE_COURT_FLOOR), new ItemStack(ModBlocks.GREEN_COURT_FLOOR),
+				new ItemStack(ModBlocks.BADMINTON_COURT_ITEM));
+		ly += 3;
+		drawRecipeBox(context, lx, ly, w, "guide.ballsports.recipe.badminton_hall", mx, my,
+				new ItemStack(Items.GLOWSTONE), new ItemStack(ModBlocks.BADMINTON_COURT_ITEM), new ItemStack(Items.GLOWSTONE),
+				new ItemStack(ModBlocks.SCOREBOARD_ITEM), new ItemStack(Items.CHEST), new ItemStack(ModBlocks.SCOREBOARD_ITEM),
+				new ItemStack(Items.GLOWSTONE), new ItemStack(Items.GLOWSTONE), new ItemStack(Items.GLOWSTONE),
+				new ItemStack(ModItems.BADMINTON_HALL_BUILDER));
+
+		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.ch_hall.right.title", COL_HEADING_RED,
+				new ItemStack(ModItems.BADMINTON_HALL_BUILDER));
+		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_hall.h1", "guide.ballsports.ch_hall.b1", COL_HEADING_BLUE);
+		drawSection(context, rx, ry, w, "guide.ballsports.ch_hall.h2", "guide.ballsports.ch_hall.b2", COL_HEADING_RED);
+	}
+
+	/** 第7章：女仆 AI、双打轮转与 5 档难度说明 */
 	private void renderMaidAndDifficulties(DrawContext context, int lx, int rx, int y, int w) {
 		int ly = drawPageHeader(context, lx, y, w, "guide.ballsports.ch5.left.title", COL_HEADING_BLUE,
-				new ItemStack(ModItems.MAID_PINGPONG_PADDLE));
+				new ItemStack(ModItems.MAID_BADMINTON_RACKET));
 		ly = drawSection(context, lx, ly, w, "guide.ballsports.ch5.h1", "guide.ballsports.ch5.b1", COL_HEADING_RED);
 		drawSection(context, lx, ly, w, "guide.ballsports.ch5.h2", "guide.ballsports.ch5.b2", COL_HEADING_BLUE);
 

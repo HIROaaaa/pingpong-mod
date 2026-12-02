@@ -316,14 +316,30 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		Vec3d oppDir = maidAxis.multiply(-1.0);
 		Vec3d rightAxis = oppDir.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
 
+		boolean hasDoublesPartner = activeMatch != null && activeMatch.isEffectiveBadmintonDoubles();
+		if (!hasDoublesPartner && (activeMatch == null || !activeMatch.isNoRulesMode())) {
+			List<EntityMaid> sameSideMates = world.getEntitiesByClass(EntityMaid.class,
+					Box.of(court.center, 44.0, 20.0, 44.0),
+					other -> other != maid && other.isAlive()
+							&& other.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
+							&& ((activeMatch != null && activeMatch.assignedSideSign(other.getUuid()) != 0
+									? activeMatch.assignedSideSign(other.getUuid())
+									: (other.getPos().subtract(court.center).dotProduct(uAxis) >= 0.0 ? 1 : -1)) == this.maidSideSign));
+			hasDoublesPartner = !sameSideMates.isEmpty();
+		}
+
 		Vec3d readySpot;
 		int[] noRulesSlot = activeMatch != null ? activeMatch.getNoRulesSlotInfo(maid.getUuid()) : null;
 		if (noRulesSlot != null) {
 			readySpot = BadmintonPredictionCache.computeCourtGridSpot(court, this.maidSideSign, noRulesSlot[0], noRulesSlot[1]);
 		} else if (activeMatch != null && activeMatch.isDoublesMode() && activeMatch.isParticipant(maid.getUuid())) {
 			boolean slotOne = activeMatch.isSlotOne(maid.getUuid());
-			double lane = slotOne ? 1.85 : -1.85;
-			Vec3d p = court.center.add(maidAxis.multiply(5.8)).add(rightAxis.multiply(lane));
+			double lane = slotOne ? 2.4 : -2.4;
+			Vec3d p = court.center.add(maidAxis.multiply(6.8)).add(rightAxis.multiply(lane));
+			readySpot = new Vec3d(p.x, court.floorY, p.z);
+		} else if (hasDoublesPartner) {
+			double lane = ((maid.getUuid().hashCode() & 1) == 0) ? 2.4 : -2.4;
+			Vec3d p = court.center.add(maidAxis.multiply(6.8)).add(rightAxis.multiply(lane));
 			readySpot = new Vec3d(p.x, court.floorY, p.z);
 		} else {
 			Vec3d p = court.center.add(maidAxis.multiply(6.2));
@@ -331,13 +347,17 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		}
 		ensureHomeMode(world, maid, court, this.maidSideSign, computeSafeHomeAnchor(maid, court, this.maidSideSign));
 
-		// 更新女仆体力奔跑消耗与恢复
+		// 更新女仆体力走路/疾跑持续消耗与静止恢复
 		if (staminaActive) {
-			double hSpeedSq = maid.getVelocity().x * maid.getVelocity().x + maid.getVelocity().z * maid.getVelocity().z;
-			if (hSpeedSq > 0.018) {
+			double hDelta = Math.hypot(maid.getX() - maid.prevX, maid.getZ() - maid.prevZ);
+			double hVel = Math.hypot(maid.getVelocity().x, maid.getVelocity().z);
+			double moveMag = Math.max(hDelta, hVel);
+			if (moveMag > 0.22D) {
 				stamina = MatchStamina.drain(stamina, MatchStamina.SPRINT_DRAIN_PER_TICK * 0.72F);
+			} else if (maid.isOnGround() && moveMag > MatchStamina.WALK_MOVE_DEADZONE) {
+				stamina = MatchStamina.drain(stamina, MatchStamina.WALK_DRAIN_PER_TICK * 0.85F);
 			} else {
-				stamina = MatchStamina.recover(stamina, hSpeedSq < 0.002 ? MatchStamina.IDLE_RECOVER_PER_TICK : MatchStamina.WALK_RECOVER_PER_TICK);
+				stamina = MatchStamina.recover(stamina, MatchStamina.IDLE_RECOVER_PER_TICK);
 			}
 			ScoreboardMatchRegistry.setStamina(world, maid.getUuid(), stamina);
 		}
@@ -353,9 +373,21 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			this.lastObservedHitter = null;
 			this.lastWindupSentStroke = null;
 			boolean isServer = isAssignedServer(maid, court, uAxis, activeMatch, opponent);
-			Vec3d idleTarget = isServer
-					? new Vec3d(court.center.x + maidAxis.x * 4.2, court.floorY, court.center.z + maidAxis.z * 4.2)
-					: readySpot;
+			Vec3d idleTarget;
+			if (isServer) {
+				double serveLane = hasDoublesPartner
+						? ((activeMatch != null && activeMatch.isSlotOne(maid.getUuid())) ? 1.65 : -1.65)
+						: 0.0;
+				Vec3d p = court.center.add(maidAxis.multiply(4.2)).add(rightAxis.multiply(serveLane));
+				idleTarget = new Vec3d(p.x, court.floorY, p.z);
+			} else if (hasDoublesPartner) {
+				double baseLane = readySpot.subtract(court.center).dotProduct(wAxis);
+				double recvW = Math.abs(baseLane) >= 1.2 ? (baseLane >= 0.0 ? 2.1 : -2.1) : 2.1;
+				Vec3d p = court.center.add(maidAxis.multiply(7.8)).add(wAxis.multiply(recvW));
+				idleTarget = new Vec3d(p.x, court.floorY, p.z);
+			} else {
+				idleTarget = readySpot;
+			}
 
 			double maidPosU = maid.getPos().subtract(court.center).dotProduct(maidAxis);
 			double distToServe = Math.hypot(maid.getX() - idleTarget.x, maid.getZ() - idleTarget.z);
@@ -562,7 +594,13 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		}
 
 		long nowTime = world.getTime();
-		boolean isAssignedChase = plan == null || plan.isAssigned(maid.getUuid());
+		boolean isAssignedChase = plan == null || plan.isDesignatedStriker(maid.getUuid());
+		if (!isAssignedChase) {
+			this.planJumpSmash = false;
+			if (this.jumpSmashState != JumpSmashState.AIRBORNE_RISING) {
+				this.jumpSmashState = JumpSmashState.NONE;
+			}
+		}
 		if (myTurnToHit && !selfServeToss && !shuttle.isAwaitingServe()) {
 			if (isAssignedChase) {
 				boolean activeJumpPlan = this.planJumpSmash && plan != null && plan.hasJumpSmashWindow && plan.jumpTakeoffSpot != null;
@@ -616,18 +654,18 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				}
 			} else {
 				Vec3d support = BadmintonPredictionCache.computeDynamicSupportSpot(
-						world, maid, court, this.maidSideSign, readySpot, sPos, uShuttle > 0.0);
-				moveToward(maid, court, support, moveSpeed * 0.92F, false);
+						world, maid, court, this.maidSideSign, readySpot, sPos, sVel, plan, uShuttle > 0.0, hasDoublesPartner);
+				moveToward(maid, court, support, moveSpeed * 0.96F, false);
 			}
 		} else if (!selfServeToss) {
 			Vec3d support = BadmintonPredictionCache.computeDynamicSupportSpot(
-					world, maid, court, this.maidSideSign, readySpot, sPos, false);
-			moveToward(maid, court, support, moveSpeed * 0.92F, false);
+					world, maid, court, this.maidSideSign, readySpot, sPos, sVel, plan, false, hasDoublesPartner);
+			moveToward(maid, court, support, moveSpeed * 0.96F, false);
 		}
 		lookAtShuttleOrNet(maid, court, sPos, oppDir);
 
 		int swingWaitTicks = (diff == MaidPingPongDifficulty.EASY || diff == MaidPingPongDifficulty.NORMAL) ? this.reactionDelayTicks : 0;
-		if (!myTurnToHit || this.hitCooldownTicks > 0 || (!selfServeToss && swingWaitTicks > 0)) {
+		if (!myTurnToHit || (!selfServeToss && !isAssignedChase) || this.hitCooldownTicks > 0 || (!selfServeToss && swingWaitTicks > 0)) {
 			return;
 		}
 		if (selfServeToss && sVel.y > 0.06 && shuttle.age < 5) {

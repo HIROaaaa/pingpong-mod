@@ -13,8 +13,11 @@ public final class MatchStamina {
 	public static final float MAX_STAMINA = 100.0F;
 	public static final float EXHAUSTED_THRESHOLD = 20.0F;
 
+	public static final double WALK_MOVE_DEADZONE = 0.025D;
+	public static final float WALK_DRAIN_PER_TICK = 0.28F;
 	public static final float SPRINT_DRAIN_PER_TICK = 0.45F;
 	public static final float JUMP_DRAIN = 4.5F;
+	public static final int IDLE_RECOVER_DELAY_TICKS = 10;
 	public static final float IDLE_RECOVER_PER_TICK = 0.95F;
 	public static final float WALK_RECOVER_PER_TICK = 0.42F;
 	public static final float POINT_BREAK_RECOVER_PER_TICK = 3.50F;
