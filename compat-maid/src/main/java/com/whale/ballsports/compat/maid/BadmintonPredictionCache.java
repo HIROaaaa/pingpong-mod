@@ -128,14 +128,14 @@ public final class BadmintonPredictionCache {
 		return next;
 	}
 
-	private static final class InterceptResult {
-		final Vec3d pos;
-		final boolean incomingOnSide;
-		final double landU;
-		final double landW;
-		final boolean hasGroundLanding;
+	public static final class InterceptResult {
+		public final Vec3d pos;
+		public final boolean incomingOnSide;
+		public final double landU;
+		public final double landW;
+		public final boolean hasGroundLanding;
 
-		InterceptResult(Vec3d pos, boolean incomingOnSide, double landU, double landW, boolean hasGroundLanding) {
+		public InterceptResult(Vec3d pos, boolean incomingOnSide, double landU, double landW, boolean hasGroundLanding) {
 			this.pos = pos;
 			this.incomingOnSide = incomingOnSide;
 			this.landU = landU;
@@ -153,38 +153,55 @@ public final class BadmintonPredictionCache {
 	}
 
 	private static InterceptResult predictInterceptPoint(ShuttlecockEntity shuttle, BadmintonCourtGeometry.CourtSpec court, int sideSign) {
-		Vec3d p = shuttle.getPos();
-		Vec3d v = shuttle.getPhysicsVelocity();
-		boolean smash = shuttle.isSmashShot();
+		return predictTrajectory(shuttle.getPos(), shuttle.getPhysicsVelocity(),
+				shuttle.isSmashShot(), shuttle.getSmashFlightTicks(), court, sideSign);
+	}
+
+	/**
+	 * 基于 {@link BadmintonPhysics#advanceSingleTick} 的高保真落点与迎击点预测（前瞻 240 tick）：
+	 * 与 {@code ShuttlecockEntity} 使用完全一致的扣杀减阻计数、二次方阻尼及子步床面插值公式，
+	 * 并确保高远球不会因采样窗口或中途锁定导致拦截点滞留网前。
+	 */
+	public static InterceptResult predictTrajectory(Vec3d startPos, Vec3d startVel,
+												  boolean smashShot, int smashFlightTicks,
+												  BadmintonCourtGeometry.CourtSpec court, int sideSign) {
+		Vec3d p = startPos;
+		Vec3d v = startVel;
+		int smashTicks = smashFlightTicks;
 		Vec3d maidAxis = court.uAxis().multiply(sideSign);
 		Vec3d wAxis = court.wAxis();
 
 		boolean enteredSide = p.subtract(court.center).dotProduct(maidAxis) >= 0.05;
 		Vec3d best = p;
+		Vec3d latestOnSide = enteredSide ? p : null;
 		boolean lockedIntercept = false;
 		double landU = 0.0;
 		double landW = 0.0;
 		boolean hasGroundLanding = false;
-		for (int t = 0; t < 160; t++) {
-			Vec3d prevP = p;
-			v = BadmintonPhysics.stepVelocity(v, smash && t < 6);
-			p = p.add(v);
+		for (int t = 0; t < BadmintonPhysics.MAX_PREDICTION_TICKS; t++) {
+			BadmintonPhysics.StepResult step = BadmintonPhysics.advanceSingleTick(
+					p, v, smashShot, smashTicks, court.floorY);
+			p = step.pos;
+			v = step.vel;
+			smashTicks = step.remainingSmashTicks;
+
 			Vec3d relVec = p.subtract(court.center);
 			double relU = relVec.dotProduct(maidAxis);
 			if (relU >= 0.15) {
 				enteredSide = true;
 			}
-			double midY = p.y + 0.12;
-			if (!lockedIntercept && relU > 0.35 && midY <= court.floorY + 2.45 && midY >= court.floorY + 0.15) {
+			if (relU > 0.35) {
+				latestOnSide = p;
+			}
+			double midY = p.y + BadmintonPhysics.SHUTTLE_RADIUS;
+			if (!lockedIntercept && relU > 0.35 && midY <= court.floorY + 2.35 && midY >= court.floorY + 0.15) {
 				best = p;
-				if (midY <= court.floorY + 1.55 && v.y <= 0.05) {
+				if (midY <= court.floorY + 1.30 && v.y <= 0.05) {
 					lockedIntercept = true;
 				}
 			}
-			if (p.y <= court.floorY) {
-				double denom = prevP.y - p.y;
-				double alpha = denom > 1.0e-6 ? MathHelper.clamp((prevP.y - court.floorY) / denom, 0.0, 1.0) : 1.0;
-				Vec3d exactLand = prevP.lerp(p, alpha);
+			if (step.landed) {
+				Vec3d exactLand = step.landPos;
 				Vec3d exactRel = exactLand.subtract(court.center);
 				double exactRelU = exactRel.dotProduct(maidAxis);
 				if (exactRelU >= -0.25) {
@@ -199,10 +216,26 @@ public final class BadmintonPredictionCache {
 				break;
 			}
 		}
-		// 落在球身后方 0.55 格蓄势迎击；允许跑出边线与底线白线外 2.2~2.8 格以覆盖所有压线球
-		double rawRelU = best.subtract(court.center).dotProduct(maidAxis);
-		double relU = MathHelper.clamp(rawRelU + 0.55, 0.75, court.halfAlong + 2.8);
-		double relW = MathHelper.clamp(best.subtract(court.center).dotProduct(wAxis),
+		if (!hasGroundLanding) {
+			if (!enteredSide && v.dotProduct(maidAxis) > 0.02) {
+				enteredSide = true;
+			}
+			if (!lockedIntercept && latestOnSide != null) {
+				best = latestOnSide;
+			}
+		}
+		// 若中段锁定点仍显著浅于真实后场落点，自动向真实落点收敛，绝不在中场停步放掉后场高远球
+		double bestRelU = best.subtract(court.center).dotProduct(maidAxis);
+		double bestRelW = best.subtract(court.center).dotProduct(wAxis);
+		double aimU = bestRelU + 0.45;
+		if (hasGroundLanding && landU > 0.75) {
+			if (landU - bestRelU > 0.40) {
+				aimU = Math.max(aimU, landU + 0.20);
+			}
+			bestRelW = MathHelper.lerp(0.55, bestRelW, landW);
+		}
+		double relU = MathHelper.clamp(aimU, 0.75, court.halfAlong + 2.8);
+		double relW = MathHelper.clamp(bestRelW,
 				-(court.halfAcrossDoubles + 2.2), court.halfAcrossDoubles + 2.2);
 		Vec3d centerOnSide = court.center.add(maidAxis.multiply(relU)).add(wAxis.multiply(relW));
 		return new InterceptResult(new Vec3d(centerOnSide.x, court.floorY, centerOnSide.z),

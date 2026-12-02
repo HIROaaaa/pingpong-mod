@@ -42,7 +42,7 @@ import java.util.UUID;
  */
 public class MaidBadmintonBehavior extends MaidCheckRateTask {
 
-	private static final double HIT_REACH = 3.55;
+	private static final double HIT_REACH = 3.65;
 	private static final double JUMP_SMASH_REACH = 4.35;
 
 	private int hitCooldownTicks;
@@ -116,38 +116,58 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				&& BadmintonCourtGeometry.findCourtSpec(world, maid.getPos()) != null;
 	}
 
-	private static void ensureHomeMode(ServerWorld world, EntityMaid maid, BadmintonCourtGeometry.CourtSpec court, BlockPos safeHomeBlock) {
+	private static void ensureHomeMode(ServerWorld world, EntityMaid maid,
+									   BadmintonCourtGeometry.CourtSpec court, int sideSign, BlockPos safeHomeBlock) {
 		if (maid == null || safeHomeBlock == null) {
 			return;
 		}
+		BlockPos curWork = maid.getSchedulePos().getWorkPos();
+		boolean wrongWorkPos = curWork == null;
+		if (!wrongWorkPos && court != null) {
+			if (court.anchor.equals(curWork)) {
+				wrongWorkPos = true;
+			} else {
+				Vec3d workVec = Vec3d.ofCenter(curWork).subtract(court.center);
+				double workU = workVec.dotProduct(court.uAxis()) * sideSign;
+				double workW = Math.abs(workVec.dotProduct(court.wAxis()));
+				if (workU < 4.5 || workU > 9.5 || workW > 3.0 || Math.abs(curWork.getY() - Math.round(court.floorY)) > 2) {
+					wrongWorkPos = true;
+				}
+			}
+		}
+		boolean wrongDim = world != null && !world.getRegistryKey().getValue().equals(maid.getSchedulePos().getDimension());
 		boolean needInit = !maid.isHomeModeEnable()
+				|| maid.getSchedule() != MaidSchedule.ALL
 				|| !maid.getSchedulePos().isConfigured()
-				|| (court != null && court.anchor.equals(maid.getSchedulePos().getWorkPos()));
-		if (!needInit) {
-			return;
+				|| wrongWorkPos
+				|| wrongDim;
+		if (needInit) {
+			maid.setInSittingPose(false);
+			maid.setSchedule(MaidSchedule.ALL);
+			maid.setHomeModeEnable(true);
+			maid.getSchedulePos().setWorkPos(safeHomeBlock);
+			maid.getSchedulePos().setIdlePos(safeHomeBlock);
+			maid.getSchedulePos().setSleepPos(safeHomeBlock);
+			if (world != null) {
+				maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
+			}
+			maid.getSchedulePos().setConfigured(true);
+			maid.getSchedulePos().setHomeModeEnable(maid, safeHomeBlock);
+			maid.setPositionTarget(safeHomeBlock, 36);
+		} else if (!safeHomeBlock.equals(maid.getPositionTarget()) || maid.getPositionTargetRange() < 30.0F) {
+			// TLM SchedulePos.tick 每 40 ticks 会用 MAID_WORK_RANGE(12) 覆写半径，及时恢复 36 格防拦截冲突
+			maid.setPositionTarget(safeHomeBlock, 36);
 		}
-		maid.setInSittingPose(false);
-		maid.setSchedule(MaidSchedule.ALL);
-		maid.setHomeModeEnable(true);
-		maid.getSchedulePos().setWorkPos(safeHomeBlock);
-		maid.getSchedulePos().setIdlePos(safeHomeBlock);
-		maid.getSchedulePos().setSleepPos(safeHomeBlock);
-		if (world != null) {
-			maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
-		}
-		maid.getSchedulePos().setConfigured(true);
-		maid.getSchedulePos().setHomeModeEnable(maid, safeHomeBlock);
-		maid.setPositionTarget(safeHomeBlock, 36);
 	}
 
-	private static BlockPos computeSafeHomeAnchor(EntityMaid maid, BadmintonCourtGeometry.CourtSpec court, Vec3d fallbackSpot) {
-		Vec3d base = fallbackSpot != null ? fallbackSpot : maid.getPos();
+	/**
+	 * 将 Home 锚点锁定在己方半场中轴 u = 7.0 格处：
+	 * 从该点出发到全场边角与底线外救球区（u ∈ [0.75, 15.3], |w| <= 8.5）的最大欧氏距离 < 11.9 格，
+	 * 即使 TLM Default MaidWorkRange=12 触发也绝不会拉回或传送走正在追救底线球的女仆。
+	 */
+	private static BlockPos computeSafeHomeAnchor(EntityMaid maid, BadmintonCourtGeometry.CourtSpec court, int sideSign) {
 		if (court != null) {
-			double relU = base.subtract(court.center).dotProduct(court.uAxis());
-			if (Math.abs(relU) < 1.5) {
-				int s = relU >= 0.0 ? 1 : -1;
-				base = court.center.add(court.uAxis().multiply(s * 5.0));
-			}
+			Vec3d base = court.center.add(court.uAxis().multiply(sideSign * 7.0));
 			return BlockPos.ofFloored(base.x, court.floorY, base.z);
 		}
 		return maid.getBlockPos();
@@ -278,7 +298,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			Vec3d p = court.center.add(maidAxis.multiply(6.2));
 			readySpot = new Vec3d(p.x, court.floorY, p.z);
 		}
-		ensureHomeMode(world, maid, court, computeSafeHomeAnchor(maid, court, readySpot));
+		ensureHomeMode(world, maid, court, this.maidSideSign, computeSafeHomeAnchor(maid, court, this.maidSideSign));
 
 		// 更新女仆体力奔跑消耗与恢复
 		if (staminaActive) {
@@ -423,33 +443,9 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			pred = BadmintonPredictionCache.getOrCompute(world, shuttle, court, this.maidSideSign, activeMatch);
 			myTurnToHit = pred != null ? pred.incomingOnSide : (vu > -0.02 || uShuttle > 0.20);
 			if (myTurnToHit && activeMatch != null && activeMatch.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING
-					&& pred != null && pred.hasGroundLanding && pred.landU >= 0.0) {
-				double lineTol = BadmintonPhysics.SHUTTLE_RADIUS + 0.18;
-				double validHalfW = court.getEffectiveHalfAcross(activeMatch) + lineTol;
-				double validHalfU = court.halfAlong + lineTol;
-				double leaveMargin;
-				switch (diff) {
-					case GODLIKE:
-						leaveMargin = 0.30;
-						break;
-					case LUNATIC:
-						leaveMargin = 0.40;
-						break;
-					case HARD:
-						leaveMargin = 0.55;
-						break;
-					case NORMAL:
-						leaveMargin = 0.90;
-						break;
-					default:
-						leaveMargin = 1.25;
-						break;
-				}
-				boolean clearlyOut = pred.landU > (validHalfU + leaveMargin)
-						|| Math.abs(pred.landW) > (validHalfW + leaveMargin);
-				if (clearlyOut) {
-					myTurnToHit = false;
-				}
+					&& pred != null && shouldLeaveShuttle(diff, court, activeMatch.isEffectiveBadmintonDoubles(),
+					pred.landU, pred.landW, pred.hasGroundLanding)) {
+				myTurnToHit = false;
 			}
 		} else {
 			myTurnToHit = false;
@@ -472,7 +468,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			boolean isAssignedChase = pred == null || pred.isAssigned(maid.getUuid());
 			if (isAssignedChase) {
 				Vec3d chase = pred != null ? pred.interceptPos : new Vec3d(sPos.x, court.floorY, sPos.z);
-				moveToward(maid, court, chase, moveSpeed * 1.25F, true);
+				moveToward(maid, court, chase, moveSpeed * 1.32F, true);
 			} else {
 				Vec3d support = BadmintonPredictionCache.computeDynamicSupportSpot(
 						world, maid, court, this.maidSideSign, readySpot, sPos, uShuttle > 0.0);
@@ -509,7 +505,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				: (diff == MaidPingPongDifficulty.NORMAL ? 0.45
 				: (diff == MaidPingPongDifficulty.HARD ? 0.72
 				: (diff == MaidPingPongDifficulty.LUNATIC ? 0.88 : 0.96)));
-		boolean heightSmashable = !selfServeToss && uShuttle >= 0.45 && uShuttle <= court.halfAlong - 0.35
+		boolean heightSmashable = !selfServeToss && uShuttle >= 0.45 && uShuttle <= court.halfAlong + 0.25
 				&& sPos.y >= netTopY + 0.45;
 		boolean meterReady = !selfServeToss && this.smashMeter >= 0.72F && sPos.y >= netTopY + 0.20 && uShuttle >= 0.45;
 		boolean wantSmash = diff != MaidPingPongDifficulty.EASY && (heightSmashable || meterReady)
@@ -721,8 +717,8 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		this.sideSwitchWaitTicks = 0;
 
 		double horizDist = Math.hypot(maid.getX() - safe.x, maid.getZ() - safe.z);
-		double stopDist = chasing ? 0.85 : 0.70;
-		double resumeDist = chasing ? 1.35 : 1.05;
+		double stopDist = chasing ? 0.42 : 0.70;
+		double resumeDist = chasing ? 0.80 : 1.05;
 		if (horizDist <= stopDist || (this.chaseSettled && horizDist <= resumeDist)) {
 			this.chaseSettled = true;
 			maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
@@ -810,5 +806,32 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		maid.setYaw(yaw);
 		maid.setHeadYaw(yaw);
 		maid.bodyYaw = yaw;
+	}
+
+	/**
+	 * 判定女仆是否应当主动放掉明显出界球（严禁把 11.0 格双打后发球线或高吊悬空未落地来球误判为出界）：
+	 * 仅当完整弹道已收敛落地（hasGroundLanding）且落点显著越过有效边界 + 边线容差 + 难度放球边距时返回 true。
+	 */
+	public static boolean shouldLeaveShuttle(MaidPingPongDifficulty diff, BadmintonCourtGeometry.CourtSpec court,
+											  boolean doubles, double landU, double landW, boolean hasGroundLanding) {
+		if (!hasGroundLanding || landU < 0.0 || court == null) {
+			return false;
+		}
+		double lineTol = BadmintonPhysics.SHUTTLE_RADIUS + 0.18;
+		double validHalfW = court.halfAcross(doubles) + lineTol;
+		double validHalfU = court.halfAlong + lineTol;
+		double leaveMargin;
+		if (diff == MaidPingPongDifficulty.GODLIKE) {
+			leaveMargin = 0.28;
+		} else if (diff == MaidPingPongDifficulty.LUNATIC) {
+			leaveMargin = 0.36;
+		} else if (diff == MaidPingPongDifficulty.HARD) {
+			leaveMargin = 0.44;
+		} else if (diff == MaidPingPongDifficulty.NORMAL) {
+			leaveMargin = 0.85;
+		} else {
+			leaveMargin = 1.25;
+		}
+		return landU > (validHalfU + leaveMargin) || Math.abs(landW) > (validHalfW + leaveMargin);
 	}
 }

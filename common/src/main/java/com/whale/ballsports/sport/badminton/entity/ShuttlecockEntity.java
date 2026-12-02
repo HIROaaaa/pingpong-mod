@@ -59,7 +59,7 @@ public class ShuttlecockEntity extends Entity {
 	public static final int HIT_COOLDOWN_TICKS = 3;
 	public static final int RETURN_DELAY_TICKS = 14;
 	public static final int MAX_LIFE_TICKS = 1200;
-	public static final double MAX_STEP = 0.20;
+	public static final double MAX_STEP = BadmintonPhysics.MAX_STEP;
 	public static final double HIT_NUDGE = 0.22;
 	public static final double HIT_LIFT = 0.04;
 	public static final double MAX_CLEANUP_RADIUS = 64.0;
@@ -374,6 +374,10 @@ public class ShuttlecockEntity extends Entity {
 		return !this.isRemoved() && this.hitCooldown <= 0 && !this.isReturning() && !this.isPointEnded();
 	}
 
+	public int getSmashFlightTicks() {
+		return this.smashFlightTicks;
+	}
+
 	@Override
 	public boolean shouldRender(double distance) {
 		return distance < 192.0 * 192.0;
@@ -423,7 +427,7 @@ public class ShuttlecockEntity extends Entity {
 			this.clientPosInitialized = true;
 			this.clientMotionGraceTicks = 3;
 			this.clientMotionRevision = revision;
-			this.smashFlightTicks = smashShot ? 10 : 0;
+			this.smashFlightTicks = smashShot ? BadmintonPhysics.SMASH_FLIGHT_TICKS : 0;
 		}
 		this.dataTracker.set(SMASH_SHOT, smashShot);
 		this.setVelocity(vx, vy, vz);
@@ -578,11 +582,10 @@ public class ShuttlecockEntity extends Entity {
 	}
 
 	private void stepMovement() {
-		double dist = this.physicsVelocity.length();
-		if (dist < 1.0e-6) {
+		int steps = BadmintonPhysics.computeSubstepCount(this.physicsVelocity);
+		if (steps <= 0) {
 			return;
 		}
-		int steps = MathHelper.clamp((int) Math.ceil(dist / MAX_STEP), 1, 64);
 		Vec3d step = this.physicsVelocity.multiply(1.0 / steps);
 
 		for (int i = 0; i < steps; i++) {
@@ -865,7 +868,7 @@ public class ShuttlecockEntity extends Entity {
 		this.setPointEnded(false);
 		this.setAwaitingServe(false);
 		this.pointHadSmash = actualSmash;
-		this.smashFlightTicks = actualSmash ? 10 : 0;
+		this.smashFlightTicks = actualSmash ? BadmintonPhysics.SMASH_FLIGHT_TICKS : 0;
 		this.setSmashShot(actualSmash);
 		if (this.lastHitterSide < 0) {
 			this.lastNegSideHitterUuid = hitter.getUuid();

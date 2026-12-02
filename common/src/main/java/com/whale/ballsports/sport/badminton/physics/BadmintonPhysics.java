@@ -1,5 +1,6 @@
 package com.whale.ballsports.sport.badminton.physics;
 
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 /**
@@ -17,6 +18,31 @@ public final class BadmintonPhysics {
 	public static final double QUADRATIC_DRAG = 0.082;
 	/** 跳杀/必杀阶段前段小幅减阻倍率（让扣杀前段爆发穿透感更强，中后段仍急坠） */
 	public static final double SMASH_DRAG_SCALE = 0.74;
+	/** 服务端子步步长上限（与 {@code ShuttlecockEntity.stepMovement} 严格一致） */
+	public static final double MAX_STEP = 0.20;
+	/** 单 tick 最大子步数 */
+	public static final int MAX_SUBSTEPS = 64;
+	/** 扣杀减阻持续 tick 计数初值（hitByRacket 赋值 10，每 tick 先减 1 再判定 > 0） */
+	public static final int SMASH_FLIGHT_TICKS = 10;
+	/** 轨迹预测与弹道求解统一最大前瞻 tick 数（覆盖高远球/挑高球完整滞空时长） */
+	public static final int MAX_PREDICTION_TICKS = 240;
+
+	/** 单 tick 仿真步进结果（供实体运动与落点预测共用同一推进公式） */
+	public static final class StepResult {
+		public final Vec3d pos;
+		public final Vec3d vel;
+		public final int remainingSmashTicks;
+		public final boolean landed;
+		public final Vec3d landPos;
+
+		public StepResult(Vec3d pos, Vec3d vel, int remainingSmashTicks, boolean landed, Vec3d landPos) {
+			this.pos = pos;
+			this.vel = vel;
+			this.remainingSmashTicks = remainingSmashTicks;
+			this.landed = landed;
+			this.landPos = landPos;
+		}
+	}
 
 	/** 恢复系数（羽毛球落地/触网几乎不反弹） */
 	public static final double RESTITUTION_FLOOR = 0.14;
@@ -64,6 +90,48 @@ public final class BadmintonPhysics {
 		// 半隐式阻尼：v / (1 + k * |v|) 保证任何极高初速都不会出现数值翻转
 		double damp = 1.0 / (1.0 + k * speed);
 		return withGravity.multiply(damp);
+	}
+
+	/** 与实体运动严格一致的子步数量计算（<= 1.0e-6 时返回 0）。 */
+	public static int computeSubstepCount(Vec3d velocity) {
+		if (velocity == null) {
+			return 0;
+		}
+		double dist = velocity.length();
+		if (dist < 1.0e-6 || !Double.isFinite(dist)) {
+			return 0;
+		}
+		return MathHelper.clamp((int) Math.ceil(dist / MAX_STEP), 1, MAX_SUBSTEPS);
+	}
+
+	/**
+	 * 权威单 tick 步进（与 {@code ShuttlecockEntity.tick()} + {@code stepMovement()} 100% 同构）：
+	 * 1) 扣减 smashFlightTicks 并判定本 tick 是否处于扣杀减阻窗口；
+	 * 2) 调用 {@link #stepVelocity(Vec3d, boolean)} 更新速度；
+	 * 3) 按 {@link #computeSubstepCount(Vec3d)} 切分子步推进位置并精确插值 floorY 触地点。
+	 */
+	public static StepResult advanceSingleTick(Vec3d pos, Vec3d vel, boolean smashShot, int smashFlightTicks, double floorY) {
+		int nextSmashTicks = smashFlightTicks > 0 ? smashFlightTicks - 1 : 0;
+		boolean smashActive = smashShot && nextSmashTicks > 0;
+		Vec3d nextVel = stepVelocity(vel, smashActive);
+		int steps = computeSubstepCount(nextVel);
+		if (steps <= 0) {
+			boolean onFloor = pos.y <= floorY;
+			return new StepResult(pos, nextVel, nextSmashTicks, onFloor, onFloor ? pos : null);
+		}
+		Vec3d step = nextVel.multiply(1.0 / steps);
+		Vec3d cur = pos;
+		for (int i = 0; i < steps; i++) {
+			Vec3d prevSub = cur;
+			cur = cur.add(step);
+			if (cur.y <= floorY) {
+				double denom = prevSub.y - cur.y;
+				double alpha = denom > 1.0e-6 ? MathHelper.clamp((prevSub.y - floorY) / denom, 0.0, 1.0) : 1.0;
+				Vec3d exactLand = prevSub.lerp(cur, alpha);
+				return new StepResult(exactLand, nextVel, nextSmashTicks, true, exactLand);
+			}
+		}
+		return new StepResult(cur, nextVel, nextSmashTicks, false, null);
 	}
 
 	public static Vec3d bounce(Vec3d velocity, Vec3d normal, Surface surface) {

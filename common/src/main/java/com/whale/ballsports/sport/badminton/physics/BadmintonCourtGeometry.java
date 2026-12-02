@@ -166,8 +166,8 @@ public final class BadmintonCourtGeometry {
 		}
 
 		BlockPos centerBlock = BlockPos.ofFloored(pos);
-		for (int dx = -16; dx <= 16; dx++) {
-			for (int dz = -16; dz <= 16; dz++) {
+		for (int dx = -18; dx <= 18; dx++) {
+			for (int dz = -18; dz <= 18; dz++) {
 				for (int dy = -4; dy <= 2; dy++) {
 					BlockPos p = centerBlock.add(dx, dy, dz);
 					if (!world.isChunkLoaded(p)) {
@@ -494,11 +494,16 @@ public final class BadmintonCourtGeometry {
 		Vec3d wAxis = court.wAxis();
 		Vec3d p = startPos;
 		Vec3d v = startVel;
+		int smashTicks = smashPhase ? BadmintonPhysics.SMASH_FLIGHT_TICKS : 0;
 		boolean crossedNet = p.subtract(court.center).dotProduct(oppDir) > 0.15;
-		for (int t = 0; t < 160; t++) {
+		for (int t = 0; t < BadmintonPhysics.MAX_PREDICTION_TICKS; t++) {
 			Vec3d prev = p;
-			v = BadmintonPhysics.stepVelocity(v, smashPhase && t < 10);
-			p = p.add(v);
+			BadmintonPhysics.StepResult step = BadmintonPhysics.advanceSingleTick(
+					p, v, smashPhase, smashTicks, court.floorY);
+			p = step.pos;
+			v = step.vel;
+			smashTicks = step.remainingSmashTicks;
+
 			double prevU = prev.subtract(court.center).dotProduct(oppDir);
 			double curU = p.subtract(court.center).dotProduct(oppDir);
 			if (!crossedNet && curU >= -0.10) {
@@ -512,10 +517,8 @@ public final class BadmintonCourtGeometry {
 					crossedNet = true;
 				}
 			}
-			if (p.y <= court.floorY + 0.04 && v.y < 0.0) {
-				double denomY = prev.y - p.y;
-				double frac = Math.abs(denomY) > 1.0e-6 ? MathHelper.clamp((prev.y - court.floorY) / denomY, 0.0, 1.0) : 1.0;
-				Vec3d hitPos = prev.lerp(p, frac);
+			if (step.landed) {
+				Vec3d hitPos = step.landPos;
 				double landU = hitPos.subtract(court.center).dotProduct(oppDir);
 				double landW = hitPos.subtract(court.center).dotProduct(wAxis);
 				return new Vec3d(landU, landW, t + 1);
