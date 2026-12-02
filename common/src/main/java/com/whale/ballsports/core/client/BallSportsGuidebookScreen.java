@@ -25,7 +25,7 @@ public class BallSportsGuidebookScreen extends Screen {
 
 	private static final int BOOK_W = 308;
 	private static final int BOOK_H = 204;
-	private static final int TOTAL_SPREADS = 6;
+	private static final int TOTAL_SPREADS = 7;
 
 	private static final int COL_INK = 0xFF2B2118;
 	private static final int COL_SUB_INK = 0xFF5A4837;
@@ -182,6 +182,9 @@ public class BallSportsGuidebookScreen extends Screen {
 				renderItemsTwo(context, leftX, rightX, topY, pageW, mouseX, mouseY);
 				break;
 			case 5:
+				renderBadmintonAndStamina(context, leftX, rightX, topY, pageW, mouseX, mouseY);
+				break;
+			case 6:
 				renderMaidAndDifficulties(context, leftX, rightX, topY, pageW);
 				break;
 			default:
@@ -309,28 +312,30 @@ public class BallSportsGuidebookScreen extends Screen {
 				"guide.ballsports.toc.ch2",
 				"guide.ballsports.toc.ch3",
 				"guide.ballsports.toc.ch4",
-				"guide.ballsports.toc.ch5"
+				"guide.ballsports.toc.ch5",
+				"guide.ballsports.toc.ch6"
 		};
 		ItemStack[] icons = {
 				new ItemStack(ModItems.PINGPONG_PADDLE),
 				new ItemStack(ModBlocks.SCOREBOARD_ITEM),
 				new ItemStack(ModItems.PINGPONG_BALL),
 				new ItemStack(ModItems.PINGPONG_HALL_BUILDER),
+				new ItemStack(ModItems.BADMINTON_RACKET),
 				new ItemStack(ModItems.MAID_PINGPONG_PADDLE)
 		};
 		for (int i = 0; i < keys.length; i++) {
-			int rowY = ry + i * 24;
-			TocRegion region = new TocRegion(i + 1, rx, rowY, w, 20);
+			int rowY = ry + i * 21;
+			TocRegion region = new TocRegion(i + 1, rx, rowY, w, 18);
 			this.tocRegions.add(region);
 			boolean hover = region.contains(mouseX, mouseY);
-			context.fill(rx, rowY, rx + w, rowY + 20, hover ? 0x44E3B23C : 0x189C845B);
+			context.fill(rx, rowY, rx + w, rowY + 18, hover ? 0x44E3B23C : 0x189C845B);
 			if (hover) {
-				context.drawBorder(rx, rowY, w, 20, 0xFFC88A1E);
+				context.drawBorder(rx, rowY, w, 18, 0xFFC88A1E);
 			}
-			context.drawItem(icons[i], rx + 2, rowY + 2);
-			drawScaledLine(context, rx + 21, rowY + 6,
-					Text.translatable(keys[i]), 0.86F, hover ? COL_HEADING_RED : COL_INK);
-			context.drawText(this.textRenderer, ">", rx + w - 9, rowY + 6,
+			context.drawItem(icons[i], rx + 2, rowY + 1);
+			drawScaledLine(context, rx + 21, rowY + 5,
+					Text.translatable(keys[i]), 0.84F, hover ? COL_HEADING_RED : COL_INK);
+			context.drawText(this.textRenderer, ">", rx + w - 9, rowY + 5,
 					hover ? COL_HEADING_RED : COL_SUB_INK, false);
 		}
 	}
@@ -433,7 +438,29 @@ public class BallSportsGuidebookScreen extends Screen {
 		}
 	}
 
-	/** 第5章：女仆功能使用与 5 档难度说明 */
+	/** 第5章：羽毛球玩法、1~9 档位与体力机制 */
+	private void renderBadmintonAndStamina(DrawContext context, int lx, int rx, int y, int w, int mx, int my) {
+		int ly = drawPageHeader(context, lx, y, w, "guide.ballsports.ch_badminton.left.title", COL_HEADING_BLUE,
+				new ItemStack(ModItems.BADMINTON_RACKET));
+		ly = drawSection(context, lx, ly, w, "guide.ballsports.ch_badminton.h1", "guide.ballsports.ch_badminton.b1", COL_HEADING_RED);
+		drawSection(context, lx, ly, w, "guide.ballsports.ch_badminton.h2", "guide.ballsports.ch_badminton.b2", COL_HEADING_BLUE);
+
+		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.ch_badminton.right.title", COL_HEADING_RED,
+				new ItemStack(ModItems.SHUTTLECOCK));
+		ry = drawRecipeBox(context, rx, ry, w, "guide.ballsports.recipe.shuttlecock", mx, my,
+				ItemStack.EMPTY, new ItemStack(Items.FEATHER), ItemStack.EMPTY,
+				new ItemStack(Items.FEATHER), new ItemStack(Items.SLIME_BALL), new ItemStack(Items.FEATHER),
+				ItemStack.EMPTY, new ItemStack(Items.WHITE_WOOL), ItemStack.EMPTY,
+				new ItemStack(ModItems.SHUTTLECOCK, 2));
+		ry += 3;
+		drawRecipeBox(context, rx, ry, w, "guide.ballsports.recipe.badminton_racket", mx, my,
+				ItemStack.EMPTY, new ItemStack(Items.STRING), new ItemStack(Items.IRON_INGOT),
+				ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), new ItemStack(Items.STRING),
+				new ItemStack(Items.LIGHT_BLUE_WOOL), ItemStack.EMPTY, ItemStack.EMPTY,
+				new ItemStack(ModItems.BADMINTON_RACKET));
+	}
+
+	/** 第6章：女仆功能使用与 5 档难度说明 */
 	private void renderMaidAndDifficulties(DrawContext context, int lx, int rx, int y, int w) {
 		int ly = drawPageHeader(context, lx, y, w, "guide.ballsports.ch5.left.title", COL_HEADING_BLUE,
 				new ItemStack(ModItems.MAID_PINGPONG_PADDLE));

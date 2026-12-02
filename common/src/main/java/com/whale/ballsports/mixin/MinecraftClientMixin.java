@@ -29,6 +29,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(MinecraftClient.class)
 public class MinecraftClientMixin {
 
+	@Inject(method = "handleInputEvents", at = @At("HEAD"))
+	private void ballsports$handleBadmintonTierHotkeys(CallbackInfo ci) {
+		MinecraftClient client = (MinecraftClient) (Object) this;
+		if (client.player == null || client.currentScreen != null || client.player.isSneaking()) {
+			return;
+		}
+		if (!(client.player.getMainHandStack().getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem)) {
+			return;
+		}
+		BallSportsClient.processBadmintonTierHotkeys(client);
+	}
+
 	@Inject(method = "doAttack", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onAttack(CallbackInfoReturnable<Boolean> cir) {
 		MinecraftClient client = (MinecraftClient) (Object) this;
@@ -36,10 +48,14 @@ public class MinecraftClientMixin {
 			return;
 		}
 		ItemStack stack = client.player.getMainHandStack();
-		if (!(stack.getItem() instanceof com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem)) {
+		boolean holdingPingPong = stack.getItem() instanceof com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
+		boolean holdingBadminton = stack.getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
+		if (!holdingPingPong && !holdingBadminton) {
 			return;
 		}
-		BallSportsClient.onAttackPressed();
+		if (holdingPingPong) {
+			BallSportsClient.onAttackPressed();
+		}
 		// 取消原版攻击：不做攻击判定、不播原版挥手动画。返回 false 表示"这一下没有攻击"。
 		cir.setReturnValue(false);
 		cir.cancel();
@@ -69,7 +85,8 @@ public class MinecraftClientMixin {
 		if (client.player == null || client.interactionManager == null) {
 			return;
 		}
-		if (!com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.isHoldingAnyPaddle(client.player)) {
+		if (!com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.isHoldingAnyPaddle(client.player)
+				&& !com.whale.ballsports.sport.badminton.item.BadmintonRacketItem.isHoldingAnyRacket(client.player)) {
 			return;
 		}
 		// 清掉可能残留的挖掘进度（cancelBlockBreaking 只在真在挖时发包，不会每 tick 刷包）

@@ -2552,13 +2552,26 @@ public class PingPongBallEntity extends Entity {
 
 	private boolean finishBallHit(LivingEntity player, Vec3d velocity, Vec3d spin,
 								  Vec3d fallbackDir, double hitPower, boolean smashShot) {
+		boolean wasServe = this.isAwaitingServe();
+		if (player != null && !this.getWorld().isClient
+				&& com.whale.ballsports.core.match.ScoreboardMatchRegistry.isStaminaActiveFor(this.getWorld(), player.getUuid())) {
+			float curStamina = com.whale.ballsports.core.match.ScoreboardMatchRegistry.getStamina(player.getUuid());
+			double stamMul = (smashShot && !wasServe)
+					? Math.min(com.whale.ballsports.core.match.MatchStamina.shotSpeedMultiplier(curStamina),
+					com.whale.ballsports.core.match.MatchStamina.smashPowerMultiplier(curStamina))
+					: com.whale.ballsports.core.match.MatchStamina.shotSpeedMultiplier(curStamina);
+			if (stamMul < 0.999) {
+				velocity = velocity.multiply(stamMul);
+			}
+			float cost = com.whale.ballsports.core.match.MatchStamina.pingPongHitCost(hitPower, smashShot && !wasServe);
+			com.whale.ballsports.core.match.ScoreboardMatchRegistry.consumeStamina(this.getWorld(), player.getUuid(), cost);
+		}
 		this.setPhysicsVelocity(velocity);
 		this.setSpin(PingPongPhysics.clampSpin(spin));
 		Vec3d direction = velocity.lengthSquared() < 1.0e-9
 				? fallbackDir.normalize()
 				: velocity.normalize();
 
-		boolean wasServe = this.isAwaitingServe();
 		this.noClip = false;
 		this.hitCooldown = HIT_COOLDOWN_TICKS;
 		this.lifeTicks = 0;

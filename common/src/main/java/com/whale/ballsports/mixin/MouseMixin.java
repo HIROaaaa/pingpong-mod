@@ -23,7 +23,9 @@ public class MouseMixin {
 		if (client.player == null || client.currentScreen != null) {
 			return;
 		}
-		if (!client.player.getMainHandStack().isOf(ModItems.PINGPONG_PADDLE)) {
+		boolean holdingPingPong = client.player.getMainHandStack().isOf(ModItems.PINGPONG_PADDLE);
+		boolean holdingBadminton = client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET);
+		if (!holdingPingPong && !holdingBadminton) {
 			return;
 		}
 		// 潜行时交还给原版（切物品栏）
@@ -31,6 +33,12 @@ public class MouseMixin {
 			return;
 		}
 		if (vertical == 0.0) {
+			return;
+		}
+
+		if (holdingBadminton) {
+			com.whale.ballsports.core.client.BallSportsClient.onBadmintonScroll(vertical);
+			ci.cancel();
 			return;
 		}
 

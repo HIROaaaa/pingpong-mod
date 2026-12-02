@@ -1,6 +1,10 @@
 package com.whale.ballsports.core.net;
 
 import com.whale.ballsports.BallSportsMod;
+import com.whale.ballsports.core.match.MatchStamina;
+import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
+import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
+import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import com.whale.ballsports.core.platform.BallSportsServices;
@@ -43,6 +47,8 @@ public final class ModNetworking {
 	public static final Identifier ACTION_CHANNEL = BallSportsMod.id("paddle_action");
 	public static final Identifier POSE_CHANNEL = BallSportsMod.id("paddle_pose");
 	public static final Identifier MOTION_CHANNEL = BallSportsMod.id("ball_motion");
+	public static final Identifier SHUTTLE_MOTION_CHANNEL = BallSportsMod.id("shuttle_motion");
+	public static final Identifier BADMINTON_SWING_CHANNEL = BallSportsMod.id("badminton_swing");
 	public static final Identifier SCOREBOARD_ACTION_CHANNEL = BallSportsMod.id("scoreboard_action");
 	public static final Identifier SETTINGS_CHANNEL = BallSportsMod.id("player_settings");
 
@@ -104,6 +110,7 @@ public final class ModNetworking {
 			boolean prefAutoSide = buf.readBoolean();
 			boolean prefAutoPower = buf.readBoolean();
 			int paddleSpeedLevel = Math.max(0, Math.min(4, buf.readVarInt()));
+			boolean showStaminaHud = !buf.isReadable() || buf.readBoolean();
 			server.execute(() -> {
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
 				state.serveMode = serveMode;
@@ -112,7 +119,15 @@ public final class ModNetworking {
 				state.prefAutoSide = prefAutoSide;
 				state.prefAutoPower = prefAutoPower;
 				state.paddleSpeedLevel = paddleSpeedLevel;
+				state.showStaminaHud = showStaminaHud;
 			});
+		});
+
+		BallSportsServices.PLATFORM.registerC2S(BADMINTON_SWING_CHANNEL, (server, player, buf) -> {
+			float power = buf.readFloat();
+			boolean rightButton = buf.readBoolean();
+			boolean airborne = buf.readBoolean();
+			server.execute(() -> handleBadmintonSwing(player, power, rightButton, airborne));
 		});
 	}
 
@@ -135,9 +150,11 @@ public final class ModNetworking {
 			byte strokeId = buf.readByte();
 			float smashMeter = buf.readFloat();
 			boolean smashActive = buf.readBoolean();
+			float stamina = buf.isReadable() ? buf.readFloat() : MatchStamina.MAX_STAMINA;
+			boolean staminaActive = buf.isReadable() && buf.readBoolean();
 			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
 					applyPose(uuid, tilt, sideTilt, PlayerHand.byId(handId), swingPower, autoHand,
-							StrokeType.byId(strokeId), smashMeter, smashActive));
+							StrokeType.byId(strokeId), smashMeter, smashActive, stamina, staminaActive));
 		});
 
 		BallSportsServices.client().registerS2C(MOTION_CHANNEL, buf -> {
@@ -155,6 +172,20 @@ public final class ModNetworking {
 			int revision = buf.readVarInt();
 			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
 					applyMotion(entityId, px, py, pz, vx, vy, vz, sx, sy, sz, smashShot, revision));
+		});
+
+		BallSportsServices.client().registerS2C(SHUTTLE_MOTION_CHANNEL, buf -> {
+			int entityId = buf.readVarInt();
+			double px = buf.readDouble();
+			double py = buf.readDouble();
+			double pz = buf.readDouble();
+			double vx = buf.readDouble();
+			double vy = buf.readDouble();
+			double vz = buf.readDouble();
+			boolean smashShot = buf.readBoolean();
+			int revision = buf.readVarInt();
+			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
+					applyShuttleMotion(entityId, px, py, pz, vx, vy, vz, smashShot, revision));
 		});
 	}
 
@@ -240,7 +271,8 @@ public final class ModNetworking {
 
 	/** 同步客户端设置菜单选项到服务端。 */
 	public static void sendPlayerSettings(boolean serveMode, boolean autoHand, boolean autoTilt,
-										  boolean autoSide, boolean autoPower, int paddleSpeedLevel) {
+										  boolean autoSide, boolean autoPower, int paddleSpeedLevel,
+										  boolean showStaminaHud) {
 		final int clampedSpeed = Math.max(0, Math.min(4, paddleSpeedLevel));
 		BallSportsServices.PLATFORM.sendToServer(SETTINGS_CHANNEL, buf -> {
 			buf.writeBoolean(serveMode);
@@ -249,6 +281,16 @@ public final class ModNetworking {
 			buf.writeBoolean(autoSide);
 			buf.writeBoolean(autoPower);
 			buf.writeVarInt(clampedSpeed);
+			buf.writeBoolean(showStaminaHud);
+		});
+	}
+
+	/** 客户端发送羽毛球挥拍（短按档位/长按蓄力 + 左右键 + 空中跳杀）。 */
+	public static void sendBadmintonSwing(double power, boolean rightButton, boolean airborne) {
+		BallSportsServices.PLATFORM.sendToServer(BADMINTON_SWING_CHANNEL, buf -> {
+			buf.writeFloat((float) power);
+			buf.writeBoolean(rightButton);
+			buf.writeBoolean(airborne);
 		});
 	}
 
@@ -277,7 +319,56 @@ public final class ModNetworking {
 			buf.writeByte((byte) state.lastStroke.ordinal());
 			buf.writeFloat(state.smashMeter);
 			buf.writeBoolean(state.smashActive);
+			buf.writeFloat(state.stamina);
+			buf.writeBoolean(state.staminaActive);
 		});
+	}
+
+	/** 服务端：把羽毛球的最新位置 / 速度 / 扣杀标记与修订号推给所有能看到它的玩家。 */
+	public static void broadcastShuttleMotion(ShuttlecockEntity shuttle) {
+		if (!(shuttle.getWorld() instanceof ServerWorld)) {
+			return;
+		}
+		final ServerWorld serverWorld = (ServerWorld) shuttle.getWorld();
+		final int shuttleId = shuttle.getId();
+		final Vec3d pos = shuttle.getPos();
+		final Vec3d vel = shuttle.getPhysicsVelocity();
+		final boolean smashShot = shuttle.isSmashShot();
+		final int revision = shuttle.getMotionRevision();
+
+		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
+				BallSportsServices.PLATFORM.trackingPlayers(shuttle));
+		UUID owner = shuttle.getOwnerUuid();
+		if (owner != null) {
+			ServerPlayerEntity ownerPlayer = serverWorld.getServer().getPlayerManager().getPlayer(owner);
+			if (ownerPlayer != null) {
+				receivers.add(ownerPlayer);
+			}
+		}
+
+		for (ServerPlayerEntity player : receivers) {
+			BallSportsServices.PLATFORM.sendToPlayer(player, SHUTTLE_MOTION_CHANNEL, buf -> {
+				buf.writeVarInt(shuttleId);
+				buf.writeDouble(pos.x);
+				buf.writeDouble(pos.y);
+				buf.writeDouble(pos.z);
+				buf.writeDouble(vel.x);
+				buf.writeDouble(vel.y);
+				buf.writeDouble(vel.z);
+				buf.writeBoolean(smashShot);
+				buf.writeVarInt(revision);
+			});
+		}
+	}
+
+	public static void broadcastShuttleMotionIfPeriodic(ShuttlecockEntity shuttle) {
+		if (!(shuttle.getWorld() instanceof ServerWorld) || shuttle.isPointEnded() || shuttle.isReturning()) {
+			return;
+		}
+		if (shuttle.age % MOTION_RESYNC_TICKS != 0) {
+			return;
+		}
+		broadcastShuttleMotion(shuttle);
 	}
 
 	/** 服务端：把球的最新位置 / 速度 / 自旋 / 必杀标记与修订号原子推给所有能看到它的玩家。 */
@@ -603,9 +694,81 @@ public final class ModNetworking {
 	// 客户端应用下行数据
 	// ==================================================================
 
+	private static void handleBadmintonSwing(ServerPlayerEntity player, float charge, boolean rightButton, boolean airborne) {
+		if (player.isRemoved() || player.isSpectator()) {
+			return;
+		}
+		if (!(player.getMainHandStack().getItem() instanceof BadmintonRacketItem)) {
+			return;
+		}
+		long now = player.getWorld().getTime();
+		Long last = LAST_SWING.get(player.getUuid());
+		if (last != null && now - last < SWING_COOLDOWN_TICKS) {
+			return;
+		}
+		LAST_SWING.put(player.getUuid(), now);
+
+		PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
+		double power = Math.max(0.12, Math.min(1.0, Double.isNaN(charge) ? 0.55 : charge));
+		boolean actualAirborne = airborne || !player.isOnGround();
+
+		Vec3d eyePos = player.getEyePos();
+		Vec3d look = player.getRotationVec(1.0F).normalize();
+		Vec3d reachCenter = eyePos.add(look.multiply(1.35));
+		Box searchBox = Box.of(reachCenter, 8.0, 7.5, 8.0);
+		double maxReach = actualAirborne ? 4.35 : 3.55;
+
+		ShuttlecockEntity target = null;
+		double bestDist = Double.MAX_VALUE;
+		for (ShuttlecockEntity shuttle : player.getWorld().getEntitiesByClass(
+				ShuttlecockEntity.class, searchBox, ShuttlecockEntity::canBeHitNow)) {
+			Vec3d prev = new Vec3d(shuttle.prevX, shuttle.prevY, shuttle.prevZ).add(0.0, 0.12, 0.0);
+			Vec3d cur = shuttle.getPos().add(0.0, 0.12, 0.0);
+			double d = Math.min(
+					TableGeometry.distToSegment(reachCenter, prev, cur),
+					TableGeometry.distToSegment(eyePos, prev, cur));
+			if (d <= maxReach && hasLineOfSight(player, cur) && d < bestDist) {
+				bestDist = d;
+				target = shuttle;
+			}
+		}
+
+		state.swingUntil = now + 8;
+		state.swingPower = 0.40F + 0.60F * (float) power;
+		player.swingHand(Hand.MAIN_HAND);
+
+		boolean hitOk = false;
+		if (target != null) {
+			boolean wasServe = target.isAwaitingServe();
+			boolean assist = state.prefAutoPower || state.prefAutoTilt;
+			double stamMul = state.staminaActive ? MatchStamina.shotSpeedMultiplier(state.stamina) : 1.0;
+			boolean smashBuff = state.smashActive && !wasServe;
+			BadmintonCourtGeometry.SolvedShot solved = BadmintonCourtGeometry.solvePlayerShot(
+					player.getWorld(), target.getPos().add(0.0, 0.12, 0.0), player.getPos(), look,
+					power, rightButton, actualAirborne, assist, smashBuff, stamMul);
+			hitOk = target.hitByRacket(player, solved.velocity, power, solved.smash, solved.jumpSmash);
+			if (hitOk) {
+				if (smashBuff) {
+					state.smashActive = false;
+					state.smashMeter = 0.0F;
+				} else {
+					float gain = wasServe ? 0.08F : (0.12F + 0.25F * (float) power);
+					state.smashMeter = Math.min(1.0F, state.smashMeter + gain);
+				}
+			}
+		}
+		PaddlePoseTracker.broadcast(player.getServer(), player, true);
+		if (!hitOk) {
+			player.getWorld().playSound(null, player.getX(), player.getY(), player.getZ(),
+					net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_WEAK,
+					net.minecraft.sound.SoundCategory.PLAYERS, 0.25F, 1.9F);
+		}
+	}
+
 	private static void applyPose(UUID uuid, float tilt, float sideTilt, PlayerHand hand,
 								  float swingPower, boolean autoHand, StrokeType stroke,
-								  float smashMeter, boolean smashActive) {
+								  float smashMeter, boolean smashActive,
+								  float stamina, boolean staminaActive) {
 		com.whale.ballsports.core.client.PaddlePoseCache.update(uuid, tilt, sideTilt, hand, swingPower, autoHand, stroke);
 
 		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
@@ -616,6 +779,20 @@ public final class ModNetworking {
 			// 自己：服务端已确认，清掉 dirty 标记，避免每 tick 重复发包
 			com.whale.ballsports.core.client.BallSportsClientState.markSynced(tilt, sideTilt, hand);
 			com.whale.ballsports.core.client.BallSportsClientState.updateSmashState(smashMeter, smashActive);
+			com.whale.ballsports.core.client.BallSportsClientState.updateStaminaState(stamina, staminaActive);
+		}
+	}
+
+	private static void applyShuttleMotion(int entityId, double px, double py, double pz,
+										   double vx, double vy, double vz,
+										   boolean smashShot, int revision) {
+		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+		if (client.world == null) {
+			return;
+		}
+		Entity entity = client.world.getEntityById(entityId);
+		if (entity instanceof ShuttlecockEntity) {
+			((ShuttlecockEntity) entity).applyAuthoritativeMotion(px, py, pz, vx, vy, vz, smashShot, revision);
 		}
 	}
 

@@ -15,5 +15,9 @@ public interface MaidLoaderBridge {
 
 	boolean consumePingPongBallInInv(EntityMaid maid);
 
+	boolean hasShuttlecockInInv(EntityMaid maid);
+
+	boolean consumeShuttlecockInInv(EntityMaid maid);
+
 	NamedScreenHandlerFactory createTaskConfigProvider(EntityMaid maid);
 }

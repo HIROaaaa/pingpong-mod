@@ -402,7 +402,8 @@ public final class BallSportsClientState {
 			//
 			// 右键的条件与 handleSwing 里的判定保持一致：副手没举球（举球时右键归抛球）、
 			// 且没有潜行（潜行右键是回收球）。
-			boolean holdingBallOffhand = client.player.getOffHandStack().isOf(ModItems.PINGPONG_BALL);
+			boolean holdingBallOffhand = client.player.getOffHandStack().isOf(ModItems.PINGPONG_BALL)
+					|| client.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK);
 			boolean rightCharging = client.options.useKey.isPressed()
 					&& !holdingBallOffhand && !client.player.isSneaking();
 			if (client.options.attackKey.isPressed() || rightCharging) {
@@ -468,5 +469,95 @@ public final class BallSportsClientState {
 		predictedAutoSide = 0.0;
 		smashMeter = 0.0F;
 		smashActive = false;
+		badmintonTier = 5;
+		badmintonPressed = false;
+		badmintonPressRight = false;
+		badmintonPressStartNanos = 0L;
+		matchStamina = com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
+		matchStaminaActive = false;
+	}
+
+	// ==================================================================
+	// 羽毛球 1~9 档位 / 短按瞬发+长按蓄力 / 比赛体力客户端状态
+	// ==================================================================
+
+	public static final long BADMINTON_TAP_THRESHOLD_NANOS = 150_000_000L;
+	public static final long BADMINTON_HOLD_FULL_NANOS = 900_000_000L;
+
+	private static int badmintonTier = 5;
+	private static boolean badmintonPressed = false;
+	private static boolean badmintonPressRight = false;
+	private static long badmintonPressStartNanos = 0L;
+	private static float matchStamina = com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
+	private static boolean matchStaminaActive = false;
+
+	public static int badmintonTier() {
+		return badmintonTier;
+	}
+
+	public static void setBadmintonTier(int tier) {
+		badmintonTier = MathHelper.clamp(tier, 1, 9);
+	}
+
+	public static int adjustBadmintonTier(int delta) {
+		setBadmintonTier(badmintonTier + delta);
+		return badmintonTier;
+	}
+
+	public static void startBadmintonPress(boolean rightButton) {
+		badmintonPressed = true;
+		badmintonPressRight = rightButton;
+		badmintonPressStartNanos = System.nanoTime();
+	}
+
+	public static boolean isBadmintonPressed() {
+		return badmintonPressed;
+	}
+
+	public static boolean isBadmintonPressRight() {
+		return badmintonPressRight;
+	}
+
+	public static boolean isBadmintonHoldActive() {
+		return badmintonPressed && (System.nanoTime() - badmintonPressStartNanos) >= BADMINTON_TAP_THRESHOLD_NANOS;
+	}
+
+	public static double badmintonHoldChargePower() {
+		if (!badmintonPressed) {
+			return com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(badmintonTier);
+		}
+		long elapsed = System.nanoTime() - badmintonPressStartNanos;
+		if (elapsed < BADMINTON_TAP_THRESHOLD_NANOS) {
+			return com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(badmintonTier);
+		}
+		double frac = MathHelper.clamp(
+				(double) (elapsed - BADMINTON_TAP_THRESHOLD_NANOS) / (double) (BADMINTON_HOLD_FULL_NANOS - BADMINTON_TAP_THRESHOLD_NANOS),
+				0.0, 1.0);
+		return MathHelper.lerp(frac, 0.15, 1.00);
+	}
+
+	public static double endBadmintonPress() {
+		double power = badmintonHoldChargePower();
+		badmintonPressed = false;
+		badmintonPressStartNanos = 0L;
+		return power;
+	}
+
+	public static void cancelBadmintonPress() {
+		badmintonPressed = false;
+		badmintonPressStartNanos = 0L;
+	}
+
+	public static float matchStamina() {
+		return matchStamina;
+	}
+
+	public static boolean isMatchStaminaActive() {
+		return matchStaminaActive;
+	}
+
+	public static void updateStaminaState(float stamina, boolean active) {
+		matchStamina = com.whale.ballsports.core.match.MatchStamina.clamp(stamina);
+		matchStaminaActive = active;
 	}
 }

@@ -4,6 +4,8 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.whale.ballsports.compat.maid.MaidPingPongDifficulty;
+import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
+import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
@@ -39,6 +41,16 @@ public final class BallSportsCommands {
 						  String teamTarget, String modelId);
 
 		String diagnoseArenaMaids(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board);
+
+		int spawnBadmintonTeams(ServerWorld world, ServerPlayerEntity actor, BadmintonCourtGeometry.CourtSpec court,
+								ScoreboardBlockEntity board, int perSide, MaidPingPongDifficulty difficulty);
+
+		int clearBadmintonMaids(ServerWorld world, BadmintonCourtGeometry.CourtSpec court);
+
+		int setBadmintonSkins(ServerWorld world, BadmintonCourtGeometry.CourtSpec court, ScoreboardBlockEntity board,
+							  String teamTarget, String modelId);
+
+		String diagnoseBadmintonMaids(ServerWorld world, BadmintonCourtGeometry.CourtSpec court, ScoreboardBlockEntity board);
 	}
 
 	private static volatile ArenaMaidHandler maidHandler;
@@ -126,11 +138,23 @@ public final class BallSportsCommands {
 								.executes(ctx -> executeClear(ctx.getSource())))));
 	}
 
+	private static boolean preferBadmintonVenue(Vec3d origin, TableGeometry.TableSpec table, BadmintonCourtGeometry.CourtSpec court) {
+		if (court == null) {
+			return false;
+		}
+		if (table == null) {
+			return true;
+		}
+		return court.center.squaredDistanceTo(origin) < table.center.squaredDistanceTo(origin);
+	}
+
 	private static int executeBind(ServerCommandSource source) {
 		ServerWorld world = source.getWorld();
 		Vec3d origin = source.getPosition();
 		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, origin);
-		Vec3d ref = table != null ? table.center : origin;
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, origin);
+		boolean useBadminton = preferBadmintonVenue(origin, table, court);
+		Vec3d ref = useBadminton ? court.center : (table != null ? table.center : origin);
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(world, ref);
 		if (board == null) {
 			source.sendError(Text.translatable("message.ballsports.arena.no_scoreboard"));
@@ -138,7 +162,10 @@ public final class BallSportsCommands {
 		}
 		ServerPlayerEntity actor = source.getEntity() instanceof ServerPlayerEntity
 				? (ServerPlayerEntity) source.getEntity() : null;
-		board.switchToNoRulesMode(board.getTargetPoints());
+		if (useBadminton && !board.isBadmintonMode()) {
+			board.configureForBadminton();
+		}
+		board.switchToNoRulesMode(board.isBadmintonMode() ? 21 : board.getTargetPoints());
 		int countA = board.batchBindHalfCourt(world, actor, true);
 		int countB = board.batchBindHalfCourt(world, actor, false);
 		source.sendFeedback(() -> Text.translatable("message.ballsports.arena.bound", countA, countB)
@@ -159,14 +186,26 @@ public final class BallSportsCommands {
 			return 0;
 		}
 		ServerWorld world = source.getWorld();
-		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, source.getPosition());
-		if (table == null) {
+		Vec3d origin = source.getPosition();
+		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, origin);
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, origin);
+		boolean useBadminton = preferBadmintonVenue(origin, table, court);
+		if (!useBadminton && table == null) {
 			source.sendError(Text.translatable("message.ballsports.arena.no_table"));
 			return 0;
 		}
-		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(world, table.center);
 		MaidPingPongDifficulty diff = parseDifficulty(diffArg);
-		int spawned = handler.spawnArenaTeams(world, actor, table, board, perSide, diff);
+		int spawned;
+		if (useBadminton) {
+			ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(world, court.center);
+			if (board != null && !board.isBadmintonMode()) {
+				board.configureForBadminton();
+			}
+			spawned = handler.spawnBadmintonTeams(world, actor, court, board, perSide, diff);
+		} else {
+			ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(world, table.center);
+			spawned = handler.spawnArenaTeams(world, actor, table, board, perSide, diff);
+		}
 		final MaidPingPongDifficulty usedDiff = diff;
 		source.sendFeedback(() -> Text.translatable("message.ballsports.arena.spawned",
 				spawned, usedDiff.label()).formatted(Formatting.GOLD), true);
@@ -175,18 +214,30 @@ public final class BallSportsCommands {
 
 	private static int executeClear(ServerCommandSource source) {
 		ServerWorld world = source.getWorld();
-		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, source.getPosition());
-		Vec3d center = table != null ? table.center : source.getPosition();
+		Vec3d origin = source.getPosition();
+		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, origin);
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, origin);
+		boolean useBadminton = preferBadmintonVenue(origin, table, court);
+		Vec3d center = useBadminton ? court.center : (table != null ? table.center : origin);
 		int removedMaids = 0;
 		ArenaMaidHandler handler = maidHandler;
 		if (handler != null) {
-			removedMaids = handler.clearArenaMaids(world, table);
+			removedMaids = useBadminton
+					? handler.clearBadmintonMaids(world, court)
+					: handler.clearArenaMaids(world, table);
 		}
-		double radius = (table != null && table.isGiant) ? 72.0 : 20.0;
+		double radius = useBadminton ? 38.0 : ((table != null && table.isGiant) ? 72.0 : 20.0);
 		Box box = Box.of(center, radius * 2.0, 24.0, radius * 2.0);
-		List<PingPongBallEntity> balls = world.getEntitiesByClass(PingPongBallEntity.class, box, b -> true);
-		for (int i = 0; i < balls.size(); i++) {
-			balls.get(i).discard();
+		if (useBadminton) {
+			List<ShuttlecockEntity> shuttles = world.getEntitiesByClass(ShuttlecockEntity.class, box, s -> true);
+			for (int i = 0; i < shuttles.size(); i++) {
+				shuttles.get(i).discard();
+			}
+		} else {
+			List<PingPongBallEntity> balls = world.getEntitiesByClass(PingPongBallEntity.class, box, b -> true);
+			for (int i = 0; i < balls.size(); i++) {
+				balls.get(i).discard();
+			}
 		}
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(world, center);
 		if (board != null) {
@@ -213,10 +264,15 @@ public final class BallSportsCommands {
 			return 0;
 		}
 		ServerWorld world = source.getWorld();
-		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, source.getPosition());
-		Vec3d ref = table != null ? table.center : source.getPosition();
+		Vec3d origin = source.getPosition();
+		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, origin);
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, origin);
+		boolean useBadminton = preferBadmintonVenue(origin, table, court);
+		Vec3d ref = useBadminton ? court.center : (table != null ? table.center : origin);
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(world, ref);
-		int updated = handler.setArenaSkins(world, table, board, team, modelRaw);
+		int updated = useBadminton
+				? handler.setBadmintonSkins(world, court, board, team, modelRaw)
+				: handler.setArenaSkins(world, table, board, team, modelRaw);
 		if (updated <= 0) {
 			source.sendError(Text.translatable("message.ballsports.arena.skin_none"));
 			return 0;
@@ -230,21 +286,32 @@ public final class BallSportsCommands {
 
 	private static int executeDiag(ServerCommandSource source) {
 		ServerWorld world = source.getWorld();
-		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, source.getPosition());
-		Vec3d ref = table != null ? table.center : source.getPosition();
+		Vec3d origin = source.getPosition();
+		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, origin);
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, origin);
+		boolean useBadminton = preferBadmintonVenue(origin, table, court);
+		Vec3d ref = useBadminton ? court.center : (table != null ? table.center : origin);
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(world, ref);
 		StringBuilder sb = new StringBuilder();
-		sb.append("[ArenaDiag] table=").append(table == null ? "none"
-				: (table.isGiant ? "giant(" + table.anchor.toShortString() + ")" : "std(" + table.anchor.toShortString() + ")"));
+		if (useBadminton) {
+			sb.append("[ArenaDiag] court=badminton(").append(court.anchor.toShortString()).append(")");
+		} else {
+			sb.append("[ArenaDiag] table=").append(table == null ? "none"
+					: (table.isGiant ? "giant(" + table.anchor.toShortString() + ")" : "std(" + table.anchor.toShortString() + ")"));
+		}
 		sb.append(" board=").append(board == null ? "none"
-				: ("mode=" + (board.isNoRulesMode() ? "NO_RULES" : (board.isDoublesMode() ? "DOUBLES" : "SINGLES"))
+				: ("sport=" + (board.isBadmintonMode() ? "BADMINTON" : "PINGPONG")
+				+ ",mode=" + (board.isNoRulesMode() ? "NO_RULES" : (board.isDoublesMode() ? "DOUBLES" : "SINGLES"))
 				+ ",phase=" + board.getPhase()
+				+ ",stamina=" + board.isStaminaEnabled()
 				+ ",A=" + board.getNoRulesTeamCopy(-1).size()
 				+ ",B=" + board.getNoRulesTeamCopy(1).size()
 				+ ",srv=" + board.getCurrentServerUuid()));
 		ArenaMaidHandler handler = maidHandler;
 		if (handler != null) {
-			sb.append('\n').append(handler.diagnoseArenaMaids(world, table, board));
+			sb.append('\n').append(useBadminton
+					? handler.diagnoseBadmintonMaids(world, court, board)
+					: handler.diagnoseArenaMaids(world, table, board));
 		} else {
 			sb.append("\nmaidHandler=null");
 		}

@@ -13,6 +13,7 @@ public class BallSportsSettingsScreen extends Screen {
 	private final Screen parent;
 	private ButtonWidget serveModeBtn;
 	private ButtonWidget speedLevelBtn;
+	private ButtonWidget staminaHudBtn;
 
 	public BallSportsSettingsScreen(Screen parent) {
 		super(Text.translatable("gui.ballsports.settings.title"));
@@ -40,8 +41,13 @@ public class BallSportsSettingsScreen extends Screen {
 			}
 		}).dimensions(cx - 110, y + 52, 220, 20).build());
 
+		this.staminaHudBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+			BallSportsClientSettings.toggleShowStaminaHud();
+			refreshLabels();
+		}).dimensions(cx - 110, y + 78, 220, 20).build());
+
 		this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), b -> close())
-				.dimensions(cx - 60, y + 88, 120, 20).build());
+				.dimensions(cx - 60, y + 112, 120, 20).build());
 
 		refreshLabels();
 	}
@@ -54,6 +60,8 @@ public class BallSportsSettingsScreen extends Screen {
 				? Text.translatable("gui.ballsports.settings.speed_off")
 				: Text.translatable("gui.ballsports.settings.speed_lvl", spdLevel);
 		this.speedLevelBtn.setMessage(Text.translatable("gui.ballsports.settings.paddle_speed", spdText));
+		this.staminaHudBtn.setMessage(Text.translatable("gui.ballsports.settings.stamina_hud",
+				stateText(BallSportsClientSettings.isShowStaminaHud())));
 	}
 
 	private static Text stateText(boolean on) {
@@ -72,8 +80,8 @@ public class BallSportsSettingsScreen extends Screen {
 		this.renderBackground(context);
 		int cx = this.width / 2;
 		int top = this.height / 2 - 90;
-		context.fill(cx - 132, top - 8, cx + 132, top + 144, 0xCC161A22);
-		context.drawBorder(cx - 132, top - 8, 264, 152, 0xFF4F5A6E);
+		context.fill(cx - 132, top - 8, cx + 132, top + 168, 0xCC161A22);
+		context.drawBorder(cx - 132, top - 8, 264, 176, 0xFF4F5A6E);
 		context.drawCenteredTextWithShadow(this.textRenderer, this.title, cx, top, 0xFFFFFF);
 		super.render(context, mouseX, mouseY, delta);
 	}

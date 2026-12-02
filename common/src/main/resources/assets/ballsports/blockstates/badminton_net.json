@@ -1,0 +1,46 @@
+{
+	"variants": {
+		"along_x=true,post=0,upper=false": {
+			"model": "ballsports:block/badminton_net_lower"
+		},
+		"along_x=true,post=1,upper=false": {
+			"model": "ballsports:block/badminton_net_post_lower"
+		},
+		"along_x=true,post=2,upper=false": {
+			"model": "ballsports:block/badminton_net_post_lower"
+		},
+		"along_x=true,post=0,upper=true": {
+			"model": "ballsports:block/badminton_net_upper"
+		},
+		"along_x=true,post=1,upper=true": {
+			"model": "ballsports:block/badminton_net_post_upper"
+		},
+		"along_x=true,post=2,upper=true": {
+			"model": "ballsports:block/badminton_net_post_upper"
+		},
+		"along_x=false,post=0,upper=false": {
+			"model": "ballsports:block/badminton_net_lower",
+			"y": 90
+		},
+		"along_x=false,post=1,upper=false": {
+			"model": "ballsports:block/badminton_net_post_lower",
+			"y": 90
+		},
+		"along_x=false,post=2,upper=false": {
+			"model": "ballsports:block/badminton_net_post_lower",
+			"y": 90
+		},
+		"along_x=false,post=0,upper=true": {
+			"model": "ballsports:block/badminton_net_upper",
+			"y": 90
+		},
+		"along_x=false,post=1,upper=true": {
+			"model": "ballsports:block/badminton_net_post_upper",
+			"y": 90
+		},
+		"along_x=false,post=2,upper=true": {
+			"model": "ballsports:block/badminton_net_post_upper",
+			"y": 90
+		}
+	}
+}

@@ -1,9 +1,13 @@
 package com.whale.ballsports;
 
+import com.whale.ballsports.core.match.MatchStamina;
+import com.whale.ballsports.core.match.ScoreboardBlockEntity;
+import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
 import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.core.registry.ModEntities;
 import com.whale.ballsports.core.registry.ModItemGroups;
 import com.whale.ballsports.core.registry.ModItems;
+import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import com.whale.ballsports.core.net.ModNetworking;
 import com.whale.ballsports.core.platform.BallSportsServices;
@@ -53,10 +57,14 @@ public final class BallSportsMod {
 		ModItemGroups.register();
 		ModEntities.register();
 		ModNetworking.registerCommon();
-		BallSportsServices.PLATFORM.registerCommonSetup(() ->
-				net.minecraft.block.cauldron.CauldronBehavior.WATER_CAULDRON_BEHAVIOR.put(
-						ModItems.PINGPONG_PADDLE,
-						net.minecraft.block.cauldron.CauldronBehavior.CLEAN_DYEABLE_ITEM));
+		BallSportsServices.PLATFORM.registerCommonSetup(() -> {
+			net.minecraft.block.cauldron.CauldronBehavior.WATER_CAULDRON_BEHAVIOR.put(
+					ModItems.PINGPONG_PADDLE,
+					net.minecraft.block.cauldron.CauldronBehavior.CLEAN_DYEABLE_ITEM);
+			net.minecraft.block.cauldron.CauldronBehavior.WATER_CAULDRON_BEHAVIOR.put(
+					ModItems.BADMINTON_RACKET,
+					net.minecraft.block.cauldron.CauldronBehavior.CLEAN_DYEABLE_ITEM);
+		});
 		registerServerEvents();
 		com.whale.ballsports.core.server.BallSportsCommands.register();
 		if (BallSportsServices.PLATFORM.isModLoaded("touhou_little_maid")) {
@@ -84,14 +92,57 @@ public final class BallSportsMod {
 
 		// 手持球拍时禁止破坏方块（服务端权威兜底）
 		BallSportsServices.PLATFORM.registerPlayerBlockBreakBefore(
-				(world, player, pos, state, blockEntity) -> !PingPongPaddleItem.isHoldingAnyPaddle(player));
+				(world, player, pos, state, blockEntity) ->
+						!PingPongPaddleItem.isHoldingAnyPaddle(player) && !BadmintonRacketItem.isHoldingAnyRacket(player));
 
-		// 手里没拿球拍时把姿态复位，并根据持拍移速设置施加等效速度属性倍率
+		// 手里没拿球拍时把姿态复位；更新持拍移速加成与权威比赛体力条
 		BallSportsServices.PLATFORM.registerEndServerTick(server -> {
 			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
-				boolean holdingMain = player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
+				boolean holdingPingPong = player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
+				boolean holdingBadminton = player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
+				boolean holdingMain = holdingPingPong || holdingBadminton;
 				updatePaddleSpeedModifier(player, holdingMain ? state.paddleSpeedLevel : 0);
+
+				// 比赛体力推进与跳跃软惩罚
+				ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(player.getWorld(), player.getUuid());
+				boolean staminaActiveNow = activeMatch != null && activeMatch.isStaminaEnabled();
+				state.staminaActive = staminaActiveNow;
+				if (staminaActiveNow) {
+					state.stamina = ScoreboardMatchRegistry.getStamina(player.getUuid());
+					boolean onGroundNow = player.isOnGround();
+					if (state.wasOnGround && !onGroundNow && player.getVelocity().y > 0.10) {
+						state.stamina = MatchStamina.drain(state.stamina, MatchStamina.JUMP_DRAIN);
+						double jumpScale = MatchStamina.jumpVelocityScale(state.stamina);
+						if (jumpScale < 0.999) {
+							net.minecraft.util.math.Vec3d v = player.getVelocity();
+							player.setVelocity(v.x, v.y * jumpScale, v.z);
+							player.velocityModified = true;
+						}
+					}
+					state.wasOnGround = onGroundNow;
+					if (player.isSprinting()) {
+						state.stamina = MatchStamina.drain(state.stamina, MatchStamina.SPRINT_DRAIN_PER_TICK);
+					} else {
+						double horizSq = player.getVelocity().x * player.getVelocity().x + player.getVelocity().z * player.getVelocity().z;
+						float rate = horizSq < 0.002 ? MatchStamina.IDLE_RECOVER_PER_TICK : MatchStamina.WALK_RECOVER_PER_TICK;
+						state.stamina = MatchStamina.recover(state.stamina, rate);
+					}
+					ScoreboardMatchRegistry.setStamina((net.minecraft.server.world.ServerWorld) player.getWorld(), player.getUuid(), state.stamina);
+					if (state.stamina <= MatchStamina.EXHAUSTED_THRESHOLD && player.isSprinting()) {
+						player.setSprinting(false);
+					}
+				} else {
+					state.stamina = MatchStamina.MAX_STAMINA;
+					state.wasOnGround = player.isOnGround();
+				}
+
+				if (state.lastSyncedStaminaActive != state.staminaActive
+						|| Math.abs(state.lastSyncedStamina - state.stamina) >= 1.25F) {
+					state.lastSyncedStaminaActive = state.staminaActive;
+					state.lastSyncedStamina = state.stamina;
+					PaddlePoseTracker.broadcast(server, player, true);
+				}
 
 				if (holdingMain) {
 					continue;

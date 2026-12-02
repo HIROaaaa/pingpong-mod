@@ -1,6 +1,9 @@
 package com.whale.ballsports.core.client;
 
+import com.whale.ballsports.core.match.MatchStamina;
 import com.whale.ballsports.core.registry.ModItems;
+import com.whale.ballsports.sport.badminton.item.ShuttlecockItem;
+import com.whale.ballsports.sport.badminton.physics.BadmintonPhysics;
 import com.whale.ballsports.sport.pingpong.item.PingPongBallItem;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
@@ -42,21 +45,33 @@ public final class BallSportsHud {
 
 		int centerX = client.getWindow().getScaledWidth() / 2;
 		drawScoreboardBanner(context, client, centerX);
+		drawMatchStaminaBar(context, client, centerX);
 
 		boolean holdingPaddle = client.player.getMainHandStack().isOf(ModItems.PINGPONG_PADDLE);
+		boolean holdingBadminton = client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET);
 		// 抛球蓄力时也要显示力度条
-		boolean chargingToss = client.player.isUsingItem()
+		boolean chargingPingPongToss = client.player.isUsingItem()
 				&& client.player.getActiveItem().isOf(ModItems.PINGPONG_BALL);
-		if (!holdingPaddle && !chargingToss) {
+		boolean chargingShuttleToss = client.player.isUsingItem()
+				&& client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK);
+		boolean chargingToss = chargingPingPongToss || chargingShuttleToss;
+		if (!holdingPaddle && !holdingBadminton && !chargingToss) {
 			return;
 		}
 
 		// 下沉停靠在血条/护甲条正上方区域，不遮挡中央球台与落点视野
 		boolean hasArmor = client.player.getArmor() > 0;
 		int bottomAnchor = client.getWindow().getScaledHeight() - (hasArmor ? 54 : 44);
+		if (BallSportsClientSettings.isShowStaminaHud() && BallSportsClientState.isMatchStaminaActive()) {
+			bottomAnchor -= 13;
+		}
 
 		if (chargingToss) {
-			drawTossCharge(context, client, centerX, bottomAnchor - 18);
+			drawTossCharge(context, client, centerX, bottomAnchor - 18, chargingShuttleToss);
+			return;
+		}
+		if (holdingBadminton) {
+			drawBadmintonHud(context, client, centerX, bottomAnchor);
 			return;
 		}
 
@@ -188,8 +203,11 @@ public final class BallSportsHud {
 		if (playing) {
 			String srvShort = ellipsize(client, board.getCurrentServerName(), 58);
 			Text serveInfo = board.isDeuce()
-					? Text.translatable("hud.ballsports.banner.compact_deuce", srvShort)
-					: Text.translatable("hud.ballsports.banner.compact_serve", srvShort, board.getRemainingServes());
+					? Text.translatable(board.isBadmintonMode()
+					? "hud.ballsports.banner.compact_deuce_badminton" : "hud.ballsports.banner.compact_deuce", srvShort)
+					: Text.translatable(board.isBadmintonMode()
+					? "hud.ballsports.banner.compact_serve_badminton" : "hud.ballsports.banner.compact_serve",
+					srvShort, board.getRemainingServes());
 			if (board.getRallyHits() > 0) {
 				subLine = Text.translatable("hud.ballsports.banner.compact_with_rally",
 						serveInfo, board.getRallyHits(), String.format("%.1f", board.getLastShotSpeedBps()));
@@ -239,17 +257,104 @@ public final class BallSportsHud {
 		context.drawCenteredTextWithShadow(client.textRenderer, line, centerX, y + 1, 0xFFFFFF);
 	}
 
-	/** 抛球蓄力条（需求 5）。 */
-	private static void drawTossCharge(DrawContext context, MinecraftClient client, int centerX, int baseY) {
+	/** 抛球蓄力条（乒乓球与羽毛球共用）。 */
+	private static void drawTossCharge(DrawContext context, MinecraftClient client, int centerX, int baseY, boolean shuttlecock) {
 		PlayerEntity player = client.player;
 		int usedTicks = player.getItemUseTime();
-		double ratio = PingPongBallItem.chargeRatio(usedTicks);
+		double ratio = shuttlecock
+				? ShuttlecockItem.chargeRatio(usedTicks)
+				: PingPongBallItem.chargeRatio(usedTicks);
 
 		context.drawCenteredTextWithShadow(client.textRenderer,
 				Text.translatable("hud.ballsports.toss_charge", (int) Math.round(ratio * 100.0))
 						.formatted(Formatting.YELLOW),
 				centerX, baseY, 0xFFFFFF);
 		drawPowerBar(context, client, centerX, baseY + 14, ratio);
+	}
+
+	/** 比赛模式专属底部体力条（非正式体力开启状态或设置关闭时自动隐藏）。 */
+	private static void drawMatchStaminaBar(DrawContext context, MinecraftClient client, int centerX) {
+		if (!BallSportsClientSettings.isShowStaminaHud() || !BallSportsClientState.isMatchStaminaActive()) {
+			return;
+		}
+		boolean hasArmor = client.player.getArmor() > 0;
+		int y = client.getWindow().getScaledHeight() - (hasArmor ? 55 : 45);
+		float stam = BallSportsClientState.matchStamina();
+		float frac = Math.max(0.0F, Math.min(1.0F, stam / MatchStamina.MAX_STAMINA));
+		int barW = POWER_BAR_WIDTH;
+		int left = centerX - barW / 2;
+
+		boolean low = stam <= MatchStamina.EXHAUSTED_THRESHOLD;
+		boolean pulse = (System.currentTimeMillis() / 220L) % 2L == 0L;
+		int border = low ? (pulse ? 0xFFFF4D4D : 0xFF991B1B) : 0xD80A0E16;
+		drawFramedTrack(context, left, y, barW, 5, border, 0xC4151B26);
+
+		int filled = Math.round(barW * frac);
+		if (filled > 0) {
+			int body = low ? 0xFFEF4444 : (stam <= 45.0F ? 0xFFF59E0B : 0xFF22D3EE);
+			int sheen = low ? 0x60FCA5A5 : 0x55FFFFFF;
+			drawGlossFill(context, left, y, filled, 5, body, sheen);
+		}
+		Text label = Text.translatable(
+				low ? "hud.ballsports.stamina.low" : "hud.ballsports.stamina.bar",
+				Math.round(stam))
+				.formatted(low ? Formatting.RED : Formatting.AQUA);
+		context.drawCenteredTextWithShadow(client.textRenderer, label, centerX, y - 9, 0xFFFFFF);
+	}
+
+	/** 羽毛球拍专属底部 HUD：1~9 档位分段卡槽 + 长按蓄力叠加条 + 必杀条 + 跳杀状态胶囊。 */
+	private static void drawBadmintonHud(DrawContext context, MinecraftClient client, int centerX, int bottomAnchor) {
+		int tier = BallSportsClientState.badmintonTier();
+		boolean holdingCharge = BallSportsClientState.isBadmintonHoldActive();
+		double activePower = holdingCharge
+				? BallSportsClientState.badmintonHoldChargePower()
+				: BadmintonPhysics.powerForTier(tier);
+
+		int segW = 12;
+		int gap = 2;
+		int totalW = 9 * segW + 8 * gap;
+		int barY = bottomAnchor - 14;
+		int startX = centerX - totalW / 2;
+
+		for (int i = 0; i < 9; i++) {
+			int sx = startX + i * (segW + gap);
+			boolean selected = (i + 1) == tier && !holdingCharge;
+			boolean filled = holdingCharge
+					? ((i + 1) / 9.0 <= activePower + 0.04)
+					: ((i + 1) <= tier);
+			int border = selected ? 0xFF38BDF8 : 0xAA0F172A;
+			int bg = filled
+					? (i >= 7 ? 0xFFEF4444 : (i >= 4 ? 0xFFF59E0B : 0xFF10B981))
+					: 0xB0151B26;
+			drawFramedTrack(context, sx, barY, segW, 8, border, bg);
+			context.drawCenteredTextWithShadow(client.textRenderer, Text.literal(String.valueOf(i + 1)),
+					sx + segW / 2, barY, selected ? 0xFFFFFF : (filled ? 0xFFE2E8F0 : 0xFF64748B));
+		}
+
+		int smashLabelY = barY - 22;
+		drawSmashBar(context, client, centerX, smashLabelY);
+
+		int topHintY = smashLabelY - 13;
+		boolean airborne = client.player != null && !client.player.isOnGround();
+		Text infoLine;
+		if (holdingCharge) {
+			infoLine = Text.translatable("hud.ballsports.badminton.hold_power",
+					Math.round(activePower * 100.0)).formatted(Formatting.GOLD);
+		} else if (airborne && activePower >= 0.55) {
+			infoLine = Text.translatable("hud.ballsports.badminton.jump_smash_ready", tier)
+					.formatted(Formatting.RED, Formatting.BOLD);
+		} else {
+			infoLine = Text.translatable("hud.ballsports.badminton.tier_label", tier,
+					String.format("%.2f", activePower)).formatted(Formatting.AQUA);
+		}
+		int w = Math.max(96, client.textRenderer.getWidth(infoLine) + 12);
+		context.fill(centerX - w / 2, topHintY - 1, centerX + w / 2, topHintY + 10, 0x9E10141D);
+		context.drawBorder(centerX - w / 2, topHintY - 1, w, 11, 0x8838BDF8);
+		context.drawCenteredTextWithShadow(client.textRenderer, infoLine, centerX, topHintY + 1, 0xFFFFFF);
+
+		if (holdingCharge) {
+			drawPowerBar(context, client, centerX, topHintY - 9, activePower);
+		}
 	}
 
 	/** 绘制带外框与内凹槽底的胶囊槽位。 */

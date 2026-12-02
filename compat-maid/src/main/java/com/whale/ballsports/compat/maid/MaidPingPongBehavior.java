@@ -219,9 +219,28 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 
 		MaidPingPongDifficulty diff = maid.getOrCreateData(
 				MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT).difficulty();
-		float effectiveMoveSpeed = diff.moveSpeed * (isGiantTable ? 1.88F : (giantPaddle ? 1.25F : 1.0F));
-
 		ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchNear(world, tableCenter);
+		boolean staminaActive = activeMatch != null && activeMatch.isStaminaEnabled()
+				&& activeMatch.isParticipant(maid.getUuid());
+		float maidStamina = staminaActive ? ScoreboardMatchRegistry.getStamina(maid.getUuid())
+				: com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
+		if (staminaActive) {
+			double hSpeedSq = maid.getVelocity().x * maid.getVelocity().x + maid.getVelocity().z * maid.getVelocity().z;
+			if (hSpeedSq > 0.018) {
+				maidStamina = com.whale.ballsports.core.match.MatchStamina.drain(
+						maidStamina, com.whale.ballsports.core.match.MatchStamina.SPRINT_DRAIN_PER_TICK * 0.65F);
+			} else {
+				maidStamina = com.whale.ballsports.core.match.MatchStamina.recover(
+						maidStamina, hSpeedSq < 0.002
+								? com.whale.ballsports.core.match.MatchStamina.IDLE_RECOVER_PER_TICK
+								: com.whale.ballsports.core.match.MatchStamina.WALK_RECOVER_PER_TICK);
+			}
+			ScoreboardMatchRegistry.setStamina(world, maid.getUuid(), maidStamina);
+		}
+		float effectiveMoveSpeed = diff.moveSpeed * (isGiantTable ? 1.88F : (giantPaddle ? 1.25F : 1.0F));
+		if (staminaActive && maidStamina <= com.whale.ballsports.core.match.MatchStamina.EXHAUSTED_THRESHOLD) {
+			effectiveMoveSpeed *= 0.85F;
+		}
 		boolean isNoRulesChaos = (activeMatch != null && activeMatch.isNoRulesMode()) || isGiantTable;
 		if (activeMatch != null) {
 			int phaseNow = activeMatch.getPhase();

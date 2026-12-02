@@ -1,0 +1,91 @@
+{
+	"textures": {
+		"particle": "ballsports:block/badminton_net",
+		"net": "ballsports:block/badminton_net",
+		"leg": "ballsports:block/table_leg"
+	},
+	"elements": [
+		{
+			"from": [
+				7.6,
+				12,
+				0
+			],
+			"to": [
+				8.4,
+				16,
+				16
+			],
+			"faces": {
+				"west": {
+					"uv": [
+						0,
+						0,
+						16,
+						4
+					],
+					"texture": "#net"
+				},
+				"east": {
+					"uv": [
+						0,
+						0,
+						16,
+						4
+					],
+					"texture": "#net"
+				}
+			}
+		},
+		{
+			"from": [
+				6.8,
+				0,
+				6.8
+			],
+			"to": [
+				9.2,
+				16,
+				9.2
+			],
+			"faces": {
+				"north": {
+					"uv": [
+						0,
+						0,
+						2.4,
+						16
+					],
+					"texture": "#leg"
+				},
+				"south": {
+					"uv": [
+						0,
+						0,
+						2.4,
+						16
+					],
+					"texture": "#leg"
+				},
+				"west": {
+					"uv": [
+						0,
+						0,
+						2.4,
+						16
+					],
+					"texture": "#leg"
+				},
+				"east": {
+					"uv": [
+						0,
+						0,
+						2.4,
+						16
+					],
+					"texture": "#leg"
+				}
+			}
+		}
+	]
+}

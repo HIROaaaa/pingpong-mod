@@ -1,8 +1,13 @@
 package com.whale.ballsports.core.match;
 
+import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
+import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import com.whale.ballsports.sport.pingpong.physics.TableGeometry;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -24,8 +29,10 @@ public final class ScoreboardMatchRegistry {
 	private static final Set<ScoreboardBlockEntity> SERVER_BOARDS = ConcurrentHashMap.newKeySet();
 	private static final Set<ScoreboardBlockEntity> CLIENT_BOARDS = ConcurrentHashMap.newKeySet();
 	private static final Set<UUID> PENDING_MAID_SMASH_RESET = ConcurrentHashMap.newKeySet();
+	private static final java.util.Map<UUID, Float> PARTICIPANT_STAMINA = new ConcurrentHashMap<>();
 	private static final java.util.Map<BlockPos, FreePlayDoublesState> FREE_PLAY_DOUBLES = new ConcurrentHashMap<>();
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> maidTaskChecker;
+	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> maidBadmintonTaskChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> lunaticMaidChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> godlikeMaidChecker;
 
@@ -45,8 +52,17 @@ public final class ScoreboardMatchRegistry {
 		godlikeMaidChecker = godlikeChecker;
 	}
 
+	public static void registerBadmintonMaidHook(Predicate<net.minecraft.entity.mob.MobEntity> badmintonTaskChecker) {
+		maidBadmintonTaskChecker = badmintonTaskChecker;
+	}
+
 	public static boolean isMaidInPingPongTask(net.minecraft.entity.mob.MobEntity mob) {
 		Predicate<net.minecraft.entity.mob.MobEntity> checker = maidTaskChecker;
+		return checker == null || checker.test(mob);
+	}
+
+	public static boolean isMaidInBadmintonTask(net.minecraft.entity.mob.MobEntity mob) {
+		Predicate<net.minecraft.entity.mob.MobEntity> checker = maidBadmintonTaskChecker;
 		return checker == null || checker.test(mob);
 	}
 
@@ -100,7 +116,8 @@ public final class ScoreboardMatchRegistry {
 		}
 		Set<ScoreboardBlockEntity> set = world.isClient ? CLIENT_BOARDS : SERVER_BOARDS;
 		boolean giantArea = TableGeometry.findGiantTableNear(world, pos, 32.0) != null;
-		double maxDistSq = giantArea ? GIANT_BIND_DISTANCE_SQ : MAX_BIND_DISTANCE_SQ;
+		boolean badmintonArea = !giantArea && BadmintonCourtGeometry.findCourtSpec(world, pos) != null;
+		double maxDistSq = giantArea ? GIANT_BIND_DISTANCE_SQ : (badmintonArea ? (34.0 * 34.0) : MAX_BIND_DISTANCE_SQ);
 		ScoreboardBlockEntity bestPlaying = null;
 		double bestPlayingDist = Double.MAX_VALUE;
 		ScoreboardBlockEntity bestAny = null;
@@ -473,5 +490,219 @@ public final class ScoreboardMatchRegistry {
 	/** 女仆 AI 消费一次来自记分牌的必杀清零标记。 */
 	public static boolean consumeMaidSmashReset(UUID maidUuid) {
 		return maidUuid != null && PENDING_MAID_SMASH_RESET.remove(maidUuid);
+	}
+
+	// ==================================================================
+	// 羽毛球比赛裁判 / 记分 / 发球权解析
+	// ==================================================================
+
+	public static ScoreboardBlockEntity findMatchBoardForShuttle(ShuttlecockEntity shuttle) {
+		if (shuttle == null || shuttle.getWorld() == null) {
+			return null;
+		}
+		if (shuttle.getMatchBoardPos() != null) {
+			net.minecraft.block.entity.BlockEntity be = shuttle.getWorld().getBlockEntity(shuttle.getMatchBoardPos());
+			if (be instanceof ScoreboardBlockEntity) {
+				ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
+				if (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
+					return board;
+				}
+			}
+		}
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(shuttle.getWorld(), shuttle.getPos());
+		Vec3d ref = court != null ? court.center : shuttle.getPos();
+		ScoreboardBlockEntity board = findActiveMatchNear(shuttle.getWorld(), ref);
+		if (board == null) {
+			board = findActiveMatchNear(shuttle.getWorld(), shuttle.getPos());
+		}
+		return board;
+	}
+
+	public static ScoreboardBlockEntity findJudgeBoardForBadminton(ShuttlecockEntity shuttle, Vec3d ref) {
+		if (shuttle == null || shuttle.getWorld().isClient) {
+			return null;
+		}
+		if (shuttle.getMatchBoardPos() != null) {
+			net.minecraft.block.entity.BlockEntity be = shuttle.getWorld().getBlockEntity(shuttle.getMatchBoardPos());
+			if (be instanceof ScoreboardBlockEntity
+					&& ((ScoreboardBlockEntity) be).getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
+				return (ScoreboardBlockEntity) be;
+			}
+		}
+		ScoreboardBlockEntity board = findActiveMatchNear(shuttle.getWorld(), ref != null ? ref : shuttle.getPos());
+		if (board == null) {
+			board = findActiveMatchNear(shuttle.getWorld(), shuttle.getPos());
+		}
+		if (board == null) {
+			double best = Double.MAX_VALUE;
+			for (ScoreboardBlockEntity candidate : SERVER_BOARDS) {
+				if (candidate.isRemoved() || candidate.getWorld() != shuttle.getWorld()
+						|| candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
+					continue;
+				}
+				if (!candidate.isParticipant(shuttle.getLastHitterUuid())
+						&& !candidate.isParticipant(shuttle.getServeOwnerUuid())) {
+					continue;
+				}
+				double d = Vec3d.ofCenter(candidate.getPos()).squaredDistanceTo(shuttle.getPos());
+				if (d < best) {
+					best = d;
+					board = candidate;
+				}
+			}
+		}
+		return board;
+	}
+
+	public static void notifyBadmintonPointWon(ShuttlecockEntity shuttle, int winnerSide, String reasonKey) {
+		if (shuttle == null || shuttle.getWorld().isClient || winnerSide == 0) {
+			return;
+		}
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(shuttle.getWorld(), shuttle.getPos());
+		Vec3d ref = court != null ? court.center : shuttle.getPos();
+		ScoreboardBlockEntity board = findJudgeBoardForBadminton(shuttle, ref);
+		if (board == null) {
+			return;
+		}
+		UUID serveOwner = shuttle.getServeOwnerUuid();
+		UUID lastHitter = shuttle.getLastHitterUuid();
+		if (!board.isParticipant(serveOwner) && !board.isParticipant(lastHitter)) {
+			return;
+		}
+		board.noteJudge(reasonKey + " 胜方侧=" + winnerSide);
+		board.awardPointBySideSign(shuttle.getUuid(), winnerSide, reasonKey, shuttle.hadSmashThisShot());
+	}
+
+	public static boolean onBadmintonShuttleHit(ShuttlecockEntity shuttle, LivingEntity hitter, boolean wasServe) {
+		if (shuttle == null || hitter == null || shuttle.getWorld().isClient) {
+			return true;
+		}
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(shuttle.getWorld(), shuttle.getPos());
+		Vec3d ref = court != null ? court.center : shuttle.getPos();
+		ScoreboardBlockEntity board = findActiveMatchNear(shuttle.getWorld(), ref);
+		if (board == null) {
+			return true;
+		}
+		if (board.isParticipant(hitter.getUuid())) {
+			shuttle.setMatchBoardPos(board.getPos());
+		}
+		double speedBps = shuttle.getPhysicsVelocity().length() * 20.0;
+		board.recordMatchHit(speedBps);
+		return true;
+	}
+
+	public static LivingEntity resolveShuttleMatchServerEntity(ShuttlecockEntity shuttle) {
+		if (shuttle == null || !(shuttle.getWorld() instanceof ServerWorld)) {
+			return null;
+		}
+		ScoreboardBlockEntity board = findMatchBoardForShuttle(shuttle);
+		if (board == null || board.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
+			return null;
+		}
+		return board.resolveCurrentServerEntity((ServerWorld) shuttle.getWorld());
+	}
+
+	// ==================================================================
+	// 比赛体力统一管理（玩家 + 车万女仆共用）
+	// ==================================================================
+
+	public static ScoreboardBlockEntity findActiveMatchForParticipant(World world, UUID uuid) {
+		if (world == null || uuid == null) {
+			return null;
+		}
+		Set<ScoreboardBlockEntity> set = world.isClient ? CLIENT_BOARDS : SERVER_BOARDS;
+		for (ScoreboardBlockEntity board : set) {
+			if (!board.isRemoved() && board.getWorld() == world
+					&& board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING
+					&& board.isParticipant(uuid)) {
+				return board;
+			}
+		}
+		return null;
+	}
+
+	public static boolean isStaminaActiveFor(World world, UUID uuid) {
+		ScoreboardBlockEntity board = findActiveMatchForParticipant(world, uuid);
+		return board != null && board.isStaminaEnabled();
+	}
+
+	public static float getStamina(UUID uuid) {
+		if (uuid == null) {
+			return MatchStamina.MAX_STAMINA;
+		}
+		Float val = PARTICIPANT_STAMINA.get(uuid);
+		return val != null ? val.floatValue() : MatchStamina.MAX_STAMINA;
+	}
+
+	public static void setStamina(ServerWorld world, UUID uuid, float value) {
+		if (uuid == null) {
+			return;
+		}
+		float clamped = MatchStamina.clamp(value);
+		PARTICIPANT_STAMINA.put(uuid, clamped);
+		if (world != null && world.getServer() != null) {
+			ServerPlayerEntity player = world.getServer().getPlayerManager().getPlayer(uuid);
+			if (player != null) {
+				com.whale.ballsports.core.server.PaddlePoseTracker.State st =
+						com.whale.ballsports.core.server.PaddlePoseTracker.get(player);
+				st.stamina = clamped;
+			}
+		}
+	}
+
+	public static float consumeStamina(World world, UUID uuid, float amount) {
+		if (uuid == null || amount <= 0.0F || !(world instanceof ServerWorld)) {
+			return getStamina(uuid);
+		}
+		if (!isStaminaActiveFor(world, uuid)) {
+			return MatchStamina.MAX_STAMINA;
+		}
+		float next = MatchStamina.clamp(getStamina(uuid) - amount);
+		setStamina((ServerWorld) world, uuid, next);
+		return next;
+	}
+
+	public static void restoreParticipantsStaminaFull(ServerWorld world, ScoreboardBlockEntity board) {
+		if (board == null) {
+			return;
+		}
+		applyToBoardParticipants(world, board, MatchStamina.MAX_STAMINA, true);
+	}
+
+	public static void restoreParticipantsStaminaOnPoint(ServerWorld world, ScoreboardBlockEntity board) {
+		if (board == null) {
+			return;
+		}
+		applyToBoardParticipants(world, board, MatchStamina.POINT_END_BONUS, false);
+	}
+
+	private static void applyToBoardParticipants(ServerWorld world, ScoreboardBlockEntity board, float amount, boolean setAbsolute) {
+		if (board.isNoRulesMode()) {
+			for (UUID uid : board.getNoRulesTeamCopy(-1)) {
+				updateParticipantStamina(world, uid, amount, setAbsolute);
+			}
+			for (UUID uid : board.getNoRulesTeamCopy(1)) {
+				updateParticipantStamina(world, uid, amount, setAbsolute);
+			}
+			return;
+		}
+		updateParticipantStamina(world, board.getParticipantA(), amount, setAbsolute);
+		updateParticipantStamina(world, board.getParticipantA2(), amount, setAbsolute);
+		updateParticipantStamina(world, board.getParticipantB(), amount, setAbsolute);
+		updateParticipantStamina(world, board.getParticipantB2(), amount, setAbsolute);
+	}
+
+	private static void updateParticipantStamina(ServerWorld world, UUID uid, float amount, boolean setAbsolute) {
+		if (uid == null) {
+			return;
+		}
+		float target = setAbsolute ? amount : MatchStamina.clamp(getStamina(uid) + amount);
+		setStamina(world, uid, target);
+		if (world != null && world.getServer() != null) {
+			ServerPlayerEntity player = world.getServer().getPlayerManager().getPlayer(uid);
+			if (player != null) {
+				com.whale.ballsports.core.server.PaddlePoseTracker.broadcast(world.getServer(), player, true);
+			}
+		}
 	}
 }

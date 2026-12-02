@@ -16,6 +16,7 @@ import net.minecraft.util.Formatting;
  */
 public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 
+	private ButtonWidget sportTypeBtn;
 	private ButtonWidget modeBtn;
 	private ButtonWidget formatBtn;
 	private ButtonWidget autoRulesBtn;
@@ -40,6 +41,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 	private ButtonWidget ruleTiltBtn;
 	private ButtonWidget ruleSideBtn;
 	private ButtonWidget rulePowerBtn;
+	private ButtonWidget staminaRuleBtn;
 	private ButtonWidget backToMainBtn;
 
 	public ScoreboardScreen(ScoreboardScreenHandler handler, PlayerInventory inventory, Text title) {
@@ -54,16 +56,18 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		int left = this.x;
 		int top = this.y;
 
+		this.sportTypeBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(22))
+				.dimensions(left + 12, top + 24, 48, 18).build());
 		this.modeBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(12))
-				.dimensions(left + 12, top + 24, 58, 18).build());
+				.dimensions(left + 62, top + 24, 52, 18).build());
 		this.formatBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(6))
-				.dimensions(left + 74, top + 24, 72, 18).build());
+				.dimensions(left + 116, top + 24, 54, 18).build());
 		this.autoRulesBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.scoreboard.auto_rules"), b -> {
 			this.showAutoRulesPage = true;
 			refreshButtons();
-		}).dimensions(left + 150, top + 24, 64, 18).build());
+		}).dimensions(left + 172, top + 24, 56, 18).build());
 		this.resetBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.scoreboard.reset"), b -> sendAction(7))
-				.dimensions(left + 218, top + 24, 62, 18).build());
+				.dimensions(left + 230, top + 24, 50, 18).build());
 
 		// 红方 1/2 号位按钮
 		this.joinABtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(2))
@@ -99,17 +103,19 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 				.dimensions(left + 150, top + 154, 86, 16).build());
 
 		this.ruleHandBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(8))
-				.dimensions(left + 36, top + 52, 220, 20).build());
+				.dimensions(left + 36, top + 46, 220, 20).build());
 		this.ruleTiltBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(9))
-				.dimensions(left + 36, top + 76, 220, 20).build());
+				.dimensions(left + 36, top + 68, 220, 20).build());
 		this.ruleSideBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(10))
-				.dimensions(left + 36, top + 100, 220, 20).build());
+				.dimensions(left + 36, top + 90, 220, 20).build());
 		this.rulePowerBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(11))
-				.dimensions(left + 36, top + 124, 220, 20).build());
+				.dimensions(left + 36, top + 112, 220, 20).build());
+		this.staminaRuleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(21))
+				.dimensions(left + 36, top + 134, 220, 20).build());
 		this.backToMainBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.scoreboard.back"), b -> {
 			this.showAutoRulesPage = false;
 			refreshButtons();
-		}).dimensions(left + 86, top + 162, 120, 20).build());
+		}).dimensions(left + 86, top + 164, 120, 20).build());
 
 		refreshButtons();
 	}
@@ -131,8 +137,10 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		}
 		boolean doubles = board.isDoublesMode();
 		boolean noRules = board.isNoRulesMode();
+		boolean badminton = board.isBadmintonMode();
 		boolean mainVisible = !this.showAutoRulesPage;
 		boolean waiting = board.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING;
+		this.sportTypeBtn.visible = mainVisible;
 		this.modeBtn.visible = mainVisible;
 		this.formatBtn.visible = mainVisible;
 		this.autoRulesBtn.visible = mainVisible;
@@ -152,12 +160,18 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.targetPointsBtn.visible = mainVisible && noRules && waiting;
 		this.clearNoRulesBtn.visible = mainVisible && noRules && waiting;
 
-		this.ruleHandBtn.visible = this.showAutoRulesPage;
-		this.ruleTiltBtn.visible = this.showAutoRulesPage;
-		this.ruleSideBtn.visible = this.showAutoRulesPage;
+		this.ruleHandBtn.visible = this.showAutoRulesPage && !badminton;
+		this.ruleTiltBtn.visible = this.showAutoRulesPage && !badminton;
+		this.ruleSideBtn.visible = this.showAutoRulesPage && !badminton;
 		this.rulePowerBtn.visible = this.showAutoRulesPage;
+		this.staminaRuleBtn.visible = this.showAutoRulesPage;
 		this.backToMainBtn.visible = this.showAutoRulesPage;
 
+		this.sportTypeBtn.active = waiting;
+		this.sportTypeBtn.setMessage(Text.translatable(badminton
+				? "gui.ballsports.scoreboard.sport_badminton"
+				: "gui.ballsports.scoreboard.sport_pingpong")
+				.formatted(badminton ? Formatting.GREEN : Formatting.AQUA));
 		this.modeBtn.active = waiting;
 		String modeKey = noRules ? "gui.ballsports.scoreboard.mode_no_rules"
 				: (doubles ? "gui.ballsports.scoreboard.mode_doubles" : "gui.ballsports.scoreboard.mode_singles");
@@ -186,11 +200,13 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.ruleTiltBtn.active = waiting;
 		this.ruleSideBtn.active = waiting;
 		this.rulePowerBtn.active = waiting;
+		this.staminaRuleBtn.active = waiting;
 
 		this.ruleHandBtn.setMessage(ruleLabel("gui.ballsports.scoreboard.auto_hand", board.isAllowAutoHand()));
 		this.ruleTiltBtn.setMessage(ruleLabel("gui.ballsports.scoreboard.auto_tilt", board.isAllowAutoTilt()));
 		this.ruleSideBtn.setMessage(ruleLabel("gui.ballsports.scoreboard.auto_side", board.isAllowAutoSide()));
 		this.rulePowerBtn.setMessage(ruleLabel("gui.ballsports.scoreboard.auto_power", board.isAllowAutoPower()));
+		this.staminaRuleBtn.setMessage(ruleLabel("gui.ballsports.scoreboard.stamina_rule", board.isStaminaEnabled()));
 
 		java.util.UUID myId = (this.client != null && this.client.player != null) ? this.client.player.getUuid() : null;
 		boolean selfInA1 = myId != null && myId.equals(board.getParticipantA());

@@ -1,6 +1,9 @@
 package com.whale.ballsports.core.registry;
 
 
+import com.whale.ballsports.sport.badminton.block.BadmintonCoreBlock;
+import com.whale.ballsports.sport.badminton.block.BadmintonCourtBlock;
+import com.whale.ballsports.sport.badminton.block.BadmintonNetBlock;
 import com.whale.ballsports.sport.pingpong.block.GiantPingPongCoreBlock;
 import com.whale.ballsports.sport.pingpong.block.GiantPingPongNetBlock;
 import com.whale.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
@@ -35,6 +38,12 @@ public final class ModBlocks {
 	public static Item GIANT_PINGPONG_TABLE_ITEM;
 	public static Block GIANT_PINGPONG_CORE;
 	public static Block GIANT_PINGPONG_NET;
+
+	/** 标准羽毛球场：13×25 格多方块地胶、中心锚点与 1.80 格镂空球网。 */
+	public static Block BADMINTON_COURT;
+	public static Item BADMINTON_COURT_ITEM;
+	public static Block BADMINTON_CORE;
+	public static Block BADMINTON_NET;
 
 	/** 乒乓球记分牌：支持双方准备开启 11 分制比赛。 */
 	public static Block SCOREBOARD;
@@ -94,6 +103,25 @@ public final class ModBlocks {
 						.strength(0.5F)
 						.sounds(BlockSoundGroup.WOOL)
 						.nonOpaque()), v -> GIANT_PINGPONG_NET = v);
+		Registrar.block("badminton_court", () -> new BadmintonCourtBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.GREEN)
+						.strength(1.0F)
+						.sounds(BlockSoundGroup.WOOL)
+						.luminance(state -> 15)), v -> BADMINTON_COURT = v);
+		Registrar.item("badminton_court", () -> new BlockItem(BADMINTON_COURT, new Item.Settings()),
+				v -> BADMINTON_COURT_ITEM = v);
+		Registrar.block("badminton_core", () -> new BadmintonCoreBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.GREEN)
+						.strength(1.0F)
+						.sounds(BlockSoundGroup.WOOL)
+						.luminance(state -> 15)), v -> BADMINTON_CORE = v);
+		Registrar.block("badminton_net", () -> new BadmintonNetBlock(
+				AbstractBlock.Settings.create()
+						.strength(0.5F)
+						.sounds(BlockSoundGroup.WOOL)
+						.nonOpaque()), v -> BADMINTON_NET = v);
 		Registrar.block("scoreboard", () -> new ScoreboardBlock(
 				AbstractBlock.Settings.create()
 						.strength(1.0F)

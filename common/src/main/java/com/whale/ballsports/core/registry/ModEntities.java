@@ -1,6 +1,7 @@
 package com.whale.ballsports.core.registry;
 
 
+import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import com.whale.ballsports.core.platform.BallSportsServices;
 import com.whale.ballsports.core.registry.Registrar;
@@ -17,6 +18,9 @@ public final class ModEntities {
 	 */
 	public static EntityType<PingPongBallEntity> PINGPONG_BALL;
 
+	/** 羽毛球实体：气动阻力 + 高远/扣杀空气切变，trackRange = 128，每 tick 同步。 */
+	public static EntityType<ShuttlecockEntity> SHUTTLECOCK;
+
 	private ModEntities() {
 	}
 
@@ -27,6 +31,12 @@ public final class ModEntities {
 				() -> BallSportsServices.PLATFORM.createEntityType(
 						PingPongBallEntity::new, SpawnGroup.MISC, 0.20F, 0.20F, 128, 1),
 				v -> PINGPONG_BALL = v
+		);
+		Registrar.entityType(
+				"shuttlecock",
+				() -> BallSportsServices.PLATFORM.createEntityType(
+						ShuttlecockEntity::new, SpawnGroup.MISC, 0.24F, 0.24F, 128, 1),
+				v -> SHUTTLECOCK = v
 		);
 	}
 }

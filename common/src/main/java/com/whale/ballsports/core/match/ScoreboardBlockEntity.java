@@ -1,5 +1,7 @@
 package com.whale.ballsports.core.match;
 
+import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
+import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
 import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.sport.pingpong.block.PingPongTableBlock;
@@ -77,7 +79,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	private boolean doublesMode = false;
 	private int matchMode = MODE_SINGLES;
+	private SportType sportType = SportType.PINGPONG;
 	private int targetPoints = 11;
+	private boolean staminaEnabled = true;
+	private int lastPointWinnerIndex = -1;
 	private UUID doublesServerUuid;
 	private UUID doublesReceiverUuid;
 	private UUID doublesExpectedHitterUuid;
@@ -211,7 +216,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		nbt.putBoolean("ReadyB", this.readyB);
 		nbt.putBoolean("DoublesMode", this.matchMode == MODE_DOUBLES);
 		nbt.putInt("MatchMode", this.matchMode);
+		nbt.putInt("SportType", this.sportType.id);
 		nbt.putInt("TargetPoints", this.targetPoints);
+		nbt.putBoolean("StaminaEnabled", this.staminaEnabled);
+		nbt.putInt("LastPtWinner", this.lastPointWinnerIndex);
 		if (this.doublesServerUuid != null) {
 			nbt.putUuid("DoublesSrv", this.doublesServerUuid);
 		}
@@ -305,8 +313,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			this.matchMode = MODE_SINGLES;
 		}
 		this.doublesMode = (this.matchMode == MODE_DOUBLES);
+		this.sportType = nbt.contains("SportType") ? SportType.byId(nbt.getInt("SportType")) : SportType.PINGPONG;
 		int tp = nbt.getInt("TargetPoints");
-		this.targetPoints = (tp == 21 || tp == 50) ? tp : 11;
+		this.targetPoints = (tp == 21 || tp == 50) ? tp : (this.sportType.isBadminton() ? 21 : 11);
+		this.staminaEnabled = !nbt.contains("StaminaEnabled") || nbt.getBoolean("StaminaEnabled");
+		this.lastPointWinnerIndex = nbt.contains("LastPtWinner") ? nbt.getInt("LastPtWinner") : -1;
 		this.doublesServerUuid = nbt.containsUuid("DoublesSrv") ? nbt.getUuid("DoublesSrv") : null;
 		this.doublesReceiverUuid = nbt.containsUuid("DoublesRcv") ? nbt.getUuid("DoublesRcv") : null;
 		this.doublesExpectedHitterUuid = nbt.containsUuid("DoublesExp") ? nbt.getUuid("DoublesExp") : null;
@@ -472,8 +483,48 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		return this.matchMode;
 	}
 
+	public SportType getSportType() {
+		return this.sportType;
+	}
+
+	public boolean isBadmintonMode() {
+		return this.sportType != null && this.sportType.isBadminton();
+	}
+
+	public boolean isStaminaEnabled() {
+		return this.staminaEnabled;
+	}
+
+	public void configureForBadminton() {
+		if (this.phase == PHASE_PLAYING || this.phase == PHASE_MATCH_OVER) {
+			resetMatch();
+		}
+		this.sportType = SportType.BADMINTON;
+		this.matchMode = MODE_SINGLES;
+		this.doublesMode = false;
+		this.targetPoints = 21;
+		this.bestOf = 3;
+		this.staminaEnabled = true;
+		sync();
+	}
+
+	public void configureForPingPong() {
+		if (this.phase == PHASE_PLAYING || this.phase == PHASE_MATCH_OVER) {
+			resetMatch();
+		}
+		this.sportType = SportType.PINGPONG;
+		this.targetPoints = 11;
+		if (this.bestOf != 1 && this.bestOf != 3 && this.bestOf != 5) {
+			this.bestOf = 3;
+		}
+		sync();
+	}
+
 	public int getTargetPoints() {
-		return this.matchMode == MODE_NO_RULES ? this.targetPoints : 11;
+		if (this.matchMode == MODE_NO_RULES) {
+			return this.targetPoints;
+		}
+		return this.isBadmintonMode() ? 21 : 11;
 	}
 
 	public int getTeamACount() {
@@ -712,13 +763,17 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public boolean isDeuce() {
-		return this.phase == PHASE_PLAYING && this.scoreA >= 10 && this.scoreB >= 10;
+		int cap = this.isBadmintonMode() ? 20 : 10;
+		return this.phase == PHASE_PLAYING && this.scoreA >= cap && this.scoreB >= cap;
 	}
 
-	/** 返回当前发球方队伍索引（0=A 红方，1=B 蓝方）。10 平前每 2 分轮换，10 平后每 1 分轮换。 */
+	/** 返回当前发球方队伍索引（0=A 红方，1=B 蓝方）。乒乓球 10 平前每 2 分轮换；羽毛球每球得分者发球。 */
 	public int getCurrentServerIndex() {
 		if (this.doublesMode && this.doublesServerUuid != null) {
 			return (this.doublesServerUuid.equals(this.participantA) || this.doublesServerUuid.equals(this.participantA2)) ? 0 : 1;
+		}
+		if (this.isBadmintonMode()) {
+			return this.lastPointWinnerIndex >= 0 ? this.lastPointWinnerIndex : (this.gameInitialServer & 1);
 		}
 		int total = this.scoreA + this.scoreB;
 		if (this.scoreA >= 10 && this.scoreB >= 10) {
@@ -727,8 +782,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		return (this.gameInitialServer + (total / 2)) & 1;
 	}
 
-	/** 当前发球权还剩几球（常规 2 或 1，10 平后固定 1）。 */
+	/** 当前发球权还剩几球（羽毛球固定 1，乒乓球常规 2 或 1、10 平后固定 1）。 */
 	public int getRemainingServes() {
+		if (this.isBadmintonMode()) {
+			return 1;
+		}
 		if (this.scoreA >= 10 && this.scoreB >= 10) {
 			return 1;
 		}
@@ -912,12 +970,16 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			case 5: // 绑定附近女仆到 蓝1
 				bindNearbyMaid(serverWorld, actor, false, true);
 				break;
-			case 6: // 切换赛制 1/3/5
+			case 6: // 切换赛制（羽毛球 1/3 局，乒乓球 1/3/5 局）
 				if (this.phase == PHASE_MATCH_OVER) {
 					resetMatch();
 				}
 				if (this.phase == PHASE_WAITING) {
-					this.bestOf = this.bestOf == 1 ? 3 : (this.bestOf == 3 ? 5 : 1);
+					if (this.isBadmintonMode()) {
+						this.bestOf = this.bestOf == 1 ? 3 : 1;
+					} else {
+						this.bestOf = this.bestOf == 1 ? 3 : (this.bestOf == 3 ? 5 : 1);
+					}
 					sync();
 				}
 				break;
@@ -1002,6 +1064,24 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				if (this.phase != PHASE_PLAYING && this.matchMode == MODE_NO_RULES) {
 					clearNoRulesRosters();
 					sync();
+				}
+				break;
+			case 21: // 规则开关：启用/关闭比赛体力机制
+				if (this.phase != PHASE_PLAYING) {
+					this.staminaEnabled = !this.staminaEnabled;
+					sync();
+				}
+				break;
+			case 22: // 切换项目：乒乓球 <-> 羽毛球
+				if (this.phase == PHASE_MATCH_OVER) {
+					resetMatch();
+				}
+				if (this.phase == PHASE_WAITING) {
+					if (this.isBadmintonMode()) {
+						configureForPingPong();
+					} else {
+						configureForBadminton();
+					}
 				}
 				break;
 			default:
@@ -1217,6 +1297,45 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		sync();
 	}
 
+	private static final class VenueBounds {
+		final Vec3d center;
+		final boolean alongX;
+		final double halfAlong;
+		final double halfAcross;
+		final boolean isGiant;
+
+		VenueBounds(Vec3d center, boolean alongX, double halfAlong, double halfAcross, boolean isGiant) {
+			this.center = center;
+			this.alongX = alongX;
+			this.halfAlong = halfAlong;
+			this.halfAcross = halfAcross;
+			this.isGiant = isGiant;
+		}
+	}
+
+	private VenueBounds findVenueBounds(ServerWorld world) {
+		Vec3d boardPos = Vec3d.ofCenter(this.pos);
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, boardPos);
+		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, boardPos);
+		if (this.isBadmintonMode()) {
+			if (court != null) {
+				return new VenueBounds(court.center, court.alongX, court.halfAlong, court.halfAcrossDoubles, false);
+			}
+		} else if (court != null && table == null && this.phase == PHASE_WAITING) {
+			return new VenueBounds(court.center, court.alongX, court.halfAlong, court.halfAcrossDoubles, false);
+		} else if (court != null && table != null && this.phase == PHASE_WAITING
+				&& court.center.squaredDistanceTo(boardPos) < table.center.squaredDistanceTo(boardPos)) {
+			return new VenueBounds(court.center, court.alongX, court.halfAlong, court.halfAcrossDoubles, false);
+		}
+		if (table != null) {
+			return new VenueBounds(table.center, table.alongX, table.halfAlong, table.halfAcross, table.isGiant);
+		}
+		if (court != null) {
+			return new VenueBounds(court.center, court.alongX, court.halfAlong, court.halfAcrossDoubles, false);
+		}
+		return null;
+	}
+
 	private void bindNearbyMaid(ServerWorld world, ServerPlayerEntity actor, boolean isA, boolean slotOne) {
 		if (this.phase == PHASE_PLAYING) {
 			return;
@@ -1224,10 +1343,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.phase == PHASE_MATCH_OVER) {
 			resetMatch();
 		}
-		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(world, Vec3d.ofCenter(this.pos));
-		double rx = spec != null && spec.isGiant ? (spec.halfAlong + 18.0) * 2.0 : 36.0;
-		double rz = spec != null && spec.isGiant ? (spec.halfAcross + 16.0) * 2.0 : 36.0;
-		Box search = Box.of(spec != null ? spec.center : Vec3d.ofCenter(this.pos), rx, 12.0, rz);
+		VenueBounds venue = findVenueBounds(world);
+		double rx = venue != null ? (venue.halfAlong + 18.0) * 2.0 : 36.0;
+		double rz = venue != null ? (venue.halfAcross + 16.0) * 2.0 : 36.0;
+		Box search = Box.of(venue != null ? venue.center : Vec3d.ofCenter(this.pos), rx, 12.0, rz);
 		UUID targetCur = isA ? (slotOne ? this.participantA : this.participantA2) : (slotOne ? this.participantB : this.participantB2);
 		List<MobEntity> candidates = world.getEntitiesByClass(MobEntity.class, search,
 				e -> e.isAlive() && isMobHoldingPaddle(e)
@@ -1275,13 +1394,16 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			this.readyB = false;
 		}
 		actor.sendMessage(Text.translatable("message.ballsports.scoreboard.bound_maid", mname).formatted(Formatting.GREEN), true);
-		if (!ScoreboardMatchRegistry.isMaidInPingPongTask(best)) {
+		boolean wrongTask = this.isBadmintonMode()
+				? !ScoreboardMatchRegistry.isMaidInBadmintonTask(best)
+				: !ScoreboardMatchRegistry.isMaidInPingPongTask(best);
+		if (wrongTask) {
 			actor.sendMessage(Text.translatable("message.ballsports.scoreboard.maid_wrong_task", mname).formatted(Formatting.GOLD), false);
 		}
 		sync();
 	}
 
-	/** 按半场一键批量绑定：扫描当前球台对应半区外延内所有持拍玩家与女仆，无上限全部绑定。 */
+	/** 按半场一键批量绑定：扫描当前球台/羽毛球场对应半区外延内所有持拍玩家与女仆，无上限全部绑定。 */
 	public int batchBindHalfCourt(ServerWorld world, ServerPlayerEntity actor, boolean isA) {
 		if (world == null || this.phase == PHASE_PLAYING) {
 			return 0;
@@ -1294,12 +1416,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			this.doublesMode = false;
 		}
 		pruneDeadNoRulesMembers(world);
-		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(world, Vec3d.ofCenter(this.pos));
-		Vec3d center = spec != null ? spec.center : Vec3d.ofCenter(this.pos);
-		boolean alongX = spec == null || spec.alongX;
+		VenueBounds venue = findVenueBounds(world);
+		Vec3d center = venue != null ? venue.center : Vec3d.ofCenter(this.pos);
+		boolean alongX = venue == null || venue.alongX;
 		Vec3d uAxis = alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
-		double halfAlong = spec != null ? spec.halfAlong : 2.5;
-		double halfAcross = spec != null ? spec.halfAcross : 1.5;
+		double halfAlong = venue != null ? venue.halfAlong : 2.5;
+		double halfAcross = venue != null ? venue.halfAcross : 1.5;
 		double sideSign = isA ? this.sideSignA : -this.sideSignA;
 		if (sideSign == 0) {
 			sideSign = isA ? -1 : 1;
@@ -1381,7 +1503,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	private static boolean isPaddleStack(net.minecraft.item.ItemStack stack) {
 		return !stack.isEmpty() && (MaidPingPongPaddleItem.isAnyMaidPaddle(stack)
-				|| stack.getItem() instanceof PingPongPaddleItem);
+				|| stack.getItem() instanceof PingPongPaddleItem
+				|| BadmintonRacketItem.isAnyRacket(stack));
 	}
 
 	private void tryStartMatch() {
@@ -1407,7 +1530,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.gamesB = 0;
 		this.matchInitialServer = 0;
 		this.gameInitialServer = 0;
+		this.lastPointWinnerIndex = -1;
 		this.switchedAtFive = false;
+		this.lastPointWinnerIndex = -1;
 		this.winnerUuid = null;
 		this.winnerName = "";
 		this.lastScoredBallUuid = null;
@@ -1427,6 +1552,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			lockNoRulesServer((ServerWorld) this.world, true);
 		}
 		clearParticipantsSmash();
+		if (this.world instanceof ServerWorld) {
+			ScoreboardMatchRegistry.restoreParticipantsStaminaFull((ServerWorld) this.world, this);
+		}
 		this.statusNotice = "message.ballsports.scoreboard.started";
 		broadcastNearby(Text.translatable("message.ballsports.scoreboard.started",
 				getTeamLabelA(), getTeamLabelB(), this.bestOf).formatted(Formatting.GOLD));
@@ -1438,13 +1566,13 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return;
 		}
 		ServerWorld serverWorld = (ServerWorld) this.world;
-		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(serverWorld, Vec3d.ofCenter(this.pos));
-		if (spec == null) {
+		VenueBounds venue = findVenueBounds(serverWorld);
+		if (venue == null) {
 			this.sideSignA = -1;
 			return;
 		}
-		Vec3d center = spec.center;
-		Vec3d uAxis = spec.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
+		Vec3d center = venue.center;
+		Vec3d uAxis = venue.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
 		UUID sampleA = this.isNoRulesMode()
 				? (this.noRulesTeamA.isEmpty() ? null : this.noRulesTeamA.get(0))
 				: this.participantA;
@@ -1487,6 +1615,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.gamesA = 0;
 		this.gamesB = 0;
 		this.switchedAtFive = false;
+		this.lastPointWinnerIndex = -1;
 		this.winnerUuid = null;
 		this.winnerName = "";
 		this.statusNotice = "";
@@ -1573,6 +1702,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		ServerWorld serverWorld = (ServerWorld) this.world;
 
 		boolean pointToA = (winnerTableSideSign == this.sideSignA);
+		this.lastPointWinnerIndex = pointToA ? 0 : 1;
 		if (pointToA) {
 			this.scoreA++;
 			if (fromSmash) {
@@ -1594,11 +1724,16 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				+ " → " + scorerName + "（A 侧=" + this.sideSignA + "）"
 				+ " 比分 " + this.scoreA + ":" + this.scoreB);
 		playTableSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, pointToA ? 1.15F : 1.0F);
+		ScoreboardMatchRegistry.restoreParticipantsStaminaOnPoint(serverWorld, this);
 
 		int winPts = this.getTargetPoints();
 		int targetGames = (this.bestOf + 1) / 2;
 		boolean decidingGame = (this.gamesA == targetGames - 1 && this.gamesB == targetGames - 1);
-		if ((this.scoreA >= winPts || this.scoreB >= winPts) && Math.abs(this.scoreA - this.scoreB) >= 2) {
+		boolean wonByLead = (this.scoreA >= winPts || this.scoreB >= winPts) && Math.abs(this.scoreA - this.scoreB) >= 2;
+		boolean wonByBadmintonCap = this.isBadmintonMode() && !this.isNoRulesMode()
+				&& (this.scoreA >= SportType.BADMINTON.winPointsCap || this.scoreB >= SportType.BADMINTON.winPointsCap)
+				&& this.scoreA != this.scoreB;
+		if (wonByLead || wonByBadmintonCap) {
 			boolean aWonGame = this.scoreA > this.scoreB;
 			if (aWonGame) {
 				this.gamesA++;
@@ -1630,8 +1765,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				this.scoreA = 0;
 				this.scoreB = 0;
 				this.switchedAtFive = false;
+				this.lastPointWinnerIndex = -1;
 				this.sideSignA = -this.sideSignA;
 				this.gameInitialServer = (this.matchInitialServer + this.gamesA + this.gamesB) & 1;
+				ScoreboardMatchRegistry.restoreParticipantsStaminaFull(serverWorld, this);
 				if (this.doublesMode) {
 					this.doublesServerUuid = (this.gameInitialServer == 0) ? this.participantA : this.participantB;
 					this.doublesReceiverUuid = (this.gameInitialServer == 0) ? this.participantB : this.participantA;
@@ -1647,15 +1784,40 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			}
 		} else {
 			if (this.doublesMode) {
-				int total = this.scoreA + this.scoreB;
-				boolean serviceChanged = (total > 20) || (total % 2 == 0);
-				if (serviceChanged) {
-					UUID oldServer = this.doublesServerUuid;
-					this.doublesServerUuid = this.doublesReceiverUuid;
-					this.doublesReceiverUuid = getPartnerUuid(oldServer);
+				if (this.isBadmintonMode()) {
+					int prevSrvSide = (this.doublesServerUuid != null
+							&& (this.doublesServerUuid.equals(this.participantA) || this.doublesServerUuid.equals(this.participantA2))) ? 0 : 1;
+					int winnerSideIdx = pointToA ? 0 : 1;
+					if (winnerSideIdx != prevSrvSide) {
+						UUID nextSrv = winnerSideIdx == 0 ? this.participantA : this.participantB;
+						UUID nextRcv = winnerSideIdx == 0 ? this.participantB : this.participantA;
+						if (((winnerSideIdx == 0 ? this.scoreA : this.scoreB) & 1) == 1) {
+							UUID p = getPartnerUuid(nextSrv);
+							if (p != null) {
+								nextSrv = p;
+							}
+						}
+						this.doublesServerUuid = nextSrv;
+						this.doublesReceiverUuid = nextRcv;
+					} else {
+						UUID nextRcv = getPartnerUuid(this.doublesReceiverUuid);
+						if (nextRcv != null) {
+							this.doublesReceiverUuid = nextRcv;
+						}
+					}
+				} else {
+					int total = this.scoreA + this.scoreB;
+					boolean serviceChanged = (total > 20) || (total % 2 == 0);
+					if (serviceChanged) {
+						UUID oldServer = this.doublesServerUuid;
+						this.doublesServerUuid = this.doublesReceiverUuid;
+						this.doublesReceiverUuid = getPartnerUuid(oldServer);
+					}
 				}
 			}
-			if (decidingGame && !this.switchedAtFive && !this.isNoRulesMode() && (this.scoreA == 5 || this.scoreB == 5)) {
+			if (decidingGame && !this.switchedAtFive && !this.isNoRulesMode()
+					&& ((!this.isBadmintonMode() && (this.scoreA == 5 || this.scoreB == 5))
+					|| (this.isBadmintonMode() && (this.scoreA == 11 || this.scoreB == 11)))) {
 				this.switchedAtFive = true;
 				this.sideSignA = -this.sideSignA;
 				if (this.doublesMode) {
@@ -1757,11 +1919,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private void spawnCelebrationEffects(ServerWorld world, boolean matchOver) {
-		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(world, Vec3d.ofCenter(this.pos));
-		Vec3d center = spec != null
-				? spec.center.add(0.0, spec.isGiant ? 2.2 : 0.85, 0.0)
+		VenueBounds venue = findVenueBounds(world);
+		Vec3d center = venue != null
+				? venue.center.add(0.0, venue.isGiant ? 2.2 : 1.1, 0.0)
 				: Vec3d.ofCenter(this.pos).add(0.0, 1.1, 0.0);
-		double spread = spec != null && spec.isGiant ? 4.5 : 1.4;
+		double spread = venue != null && (venue.isGiant || this.isBadmintonMode()) ? 4.5 : 1.4;
 		world.spawnParticles(net.minecraft.particle.ParticleTypes.FIREWORK,
 				center.x, center.y, center.z, matchOver ? 42 : 18, spread, 0.9, spread, 0.08);
 		world.spawnParticles(net.minecraft.particle.ParticleTypes.HAPPY_VILLAGER,

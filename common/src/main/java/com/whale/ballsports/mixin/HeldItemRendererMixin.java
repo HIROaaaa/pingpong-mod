@@ -51,7 +51,8 @@ public class HeldItemRendererMixin {
 											 float equipProgress, MatrixStack matrices,
 											 VertexConsumerProvider vertexConsumers, int light,
 											 CallbackInfo ci) {
-		this.ballsports$isPaddleInFirstPerson = item.isOf(ModItems.PINGPONG_PADDLE);
+		this.ballsports$isPaddleInFirstPerson = item.isOf(ModItems.PINGPONG_PADDLE)
+				|| item.isOf(ModItems.BADMINTON_RACKET);
 		this.ballsports$firstPersonTickDelta = tickDelta;
 	}
 
@@ -86,7 +87,8 @@ public class HeldItemRendererMixin {
 										   boolean leftHanded, MatrixStack matrices,
 										   VertexConsumerProvider vertexConsumers, int light,
 										   CallbackInfo ci) {
-		if (!item.isOf(ModItems.PINGPONG_PADDLE)) {
+		boolean isBadminton = item.getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
+		if (!item.isOf(ModItems.PINGPONG_PADDLE) && !isBadminton) {
 			return;
 		}
 
@@ -113,17 +115,32 @@ public class HeldItemRendererMixin {
 		BallSportsAnimations.Phases phases;
 
 		if (isSelf) {
-			tilt = BallSportsClientState.tilt();
-			sideTilt = BallSportsClientState.sideTilt();
-			hand = BallSportsClientState.hand();
-			StrokeType preview = BallSportsClient.previewStroke(mc);
-			stroke = preview != null ? preview : BallSportsClientState.lastStroke();
-			phases = BallSportsAnimations.computePhases(
-					BallSportsClientState.isSwinging(),
-					BallSportsClientState.swingProgress(tickDelta),
-					BallSportsClientState.isCharging(),
-					BallSportsClientState.chargeRatio(tickDelta),
-					BallSportsClientState.swingStartWindup());
+			if (isBadminton) {
+				tilt = 0.08;
+				sideTilt = 0.0;
+				hand = PlayerHand.FOREHAND;
+				stroke = StrokeType.DRIVE_FOREHAND;
+				boolean holdingRacketCharge = BallSportsClientState.isBadmintonHoldActive();
+				double holdRatio = holdingRacketCharge ? BallSportsClientState.badmintonHoldChargePower() : 0.0;
+				phases = BallSportsAnimations.computePhases(
+						BallSportsClientState.isSwinging(),
+						BallSportsClientState.swingProgress(tickDelta),
+						holdingRacketCharge,
+						holdRatio,
+						BallSportsClientState.swingStartWindup());
+			} else {
+				tilt = BallSportsClientState.tilt();
+				sideTilt = BallSportsClientState.sideTilt();
+				hand = BallSportsClientState.hand();
+				StrokeType preview = BallSportsClient.previewStroke(mc);
+				stroke = preview != null ? preview : BallSportsClientState.lastStroke();
+				phases = BallSportsAnimations.computePhases(
+						BallSportsClientState.isSwinging(),
+						BallSportsClientState.swingProgress(tickDelta),
+						BallSportsClientState.isCharging(),
+						BallSportsClientState.chargeRatio(tickDelta),
+						BallSportsClientState.swingStartWindup());
+			}
 		} else {
 			PaddlePoseCache.Pose pose = PaddlePoseCache.get(entity.getUuid());
 			tilt = pose.tilt;

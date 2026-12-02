@@ -23,5 +23,6 @@ public class MaidPingPongExtension implements ILittleMaid {
 	@Override
 	public void addMaidTask(TaskManager manager) {
 		manager.add(new MaidPingPongTask());
+		manager.add(new MaidBadmintonTask());
 	}
 }

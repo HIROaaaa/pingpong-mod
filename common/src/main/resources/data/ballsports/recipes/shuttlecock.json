@@ -1,0 +1,23 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern": [
+		" F ",
+		"FSF",
+		" W "
+	],
+	"key": {
+		"F": {
+			"item": "minecraft:feather"
+		},
+		"S": {
+			"item": "minecraft:slime_ball"
+		},
+		"W": {
+			"item": "minecraft:white_wool"
+		}
+	},
+	"result": {
+		"item": "ballsports:shuttlecock",
+		"count": 2
+	}
+}

@@ -1,0 +1,26 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern": [
+		"GTG",
+		"BCB",
+		"GGG"
+	],
+	"key": {
+		"G": {
+			"item": "minecraft:glowstone"
+		},
+		"T": {
+			"item": "ballsports:badminton_court"
+		},
+		"B": {
+			"item": "ballsports:scoreboard"
+		},
+		"C": {
+			"item": "minecraft:chest"
+		}
+	},
+	"result": {
+		"item": "ballsports:badminton_hall_builder",
+		"count": 1
+	}
+}

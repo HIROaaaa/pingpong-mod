@@ -1,6 +1,8 @@
 package com.whale.ballsports.core.client;
 
 
+import com.whale.ballsports.sport.badminton.client.ShuttlecockRenderer;
+import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.pingpong.client.PingPongBallRenderer;
 import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.core.registry.ModEntities;
@@ -31,6 +33,8 @@ public final class BallSportsClient {
 	public static KeyBinding keySmashMode;
 	/** Ctrl+]：打开设置菜单 */
 	public static KeyBinding keyOpenSettings;
+	/** 羽毛球 1~9 档位快捷键（默认仅 1~4 绑定 1~4 键，5~9 默认 UNBOUND 避免占用常用快捷栏） */
+	public static final KeyBinding[] KEY_BADMINTON_TIERS = new KeyBinding[9];
 
 	/** 左键是否按着（用来识别「松手」那一刻） */
 	private static boolean attackKeyWasDown;
@@ -56,12 +60,14 @@ public final class BallSportsClient {
 		ClientPlatformHelper clientHelper = BallSportsServices.client();
 
 		clientHelper.registerEntityRenderer(() -> ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
+		clientHelper.registerEntityRenderer(() -> ModEntities.SHUTTLECOCK, ShuttlecockRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.SCOREBOARD_BLOCK_ENTITY, ScoreboardBlockEntityRenderer::new);
 		clientHelper.registerHandledScreen(() -> com.whale.ballsports.core.match.ScoreboardScreenHandler.TYPE, ScoreboardScreen::new);
 
 		// 球网贴图带透明孔，必须走 cutout 渲染层，否则会画成一块实心白板
 		clientHelper.registerBlockCutout(() -> ModBlocks.PINGPONG_TABLE);
 		clientHelper.registerBlockCutout(() -> ModBlocks.GIANT_PINGPONG_NET);
+		clientHelper.registerBlockCutout(() -> ModBlocks.BADMINTON_NET);
 
 		ModNetworking.registerClient();
 		BallSportsHud.register();
@@ -72,6 +78,11 @@ public final class BallSportsClient {
 						? ((PingPongPaddleItem) stack.getItem()).getColor(stack)
 						: -1,
 				() -> ModItems.PINGPONG_PADDLE);
+		clientHelper.registerItemColor(
+				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof BadmintonRacketItem
+						? ((BadmintonRacketItem) stack.getItem()).getColor(stack)
+						: -1,
+				() -> ModItems.BADMINTON_RACKET);
 
 		// 启动时探测 bendy-lib 与前臂辅助部件
 		BallSportsModelPose.probeBendSupport();
@@ -114,6 +125,68 @@ public final class BallSportsClient {
 		clientHelper.registerKeyBinding(keyHandMode);
 		clientHelper.registerKeyBinding(keySmashMode);
 		clientHelper.registerKeyBinding(keyOpenSettings);
+		for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
+			int code = (i < 4) ? (GLFW.GLFW_KEY_1 + i) : InputUtil.UNKNOWN_KEY.getCode();
+			KEY_BADMINTON_TIERS[i] = new KeyBinding(
+					"key.ballsports.badminton_tier_" + (i + 1),
+					InputUtil.Type.KEYSYM,
+					code,
+					"key.categories.ballsports");
+			clientHelper.registerKeyBinding(KEY_BADMINTON_TIERS[i]);
+		}
+	}
+
+	/** 持羽毛球拍且未潜行时拦截并消费绑定的 1~9 档位快捷键，同步吞掉撞键的热键栏切换。 */
+	public static void processBadmintonTierHotkeys(MinecraftClient client) {
+		if (client == null || client.player == null) {
+			return;
+		}
+		for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
+			KeyBinding kb = KEY_BADMINTON_TIERS[i];
+			if (kb != null && !kb.isUnbound()) {
+				while (kb.wasPressed()) {
+					onBadmintonTierHotkey(client, i);
+				}
+			}
+		}
+		KeyBinding[] hotbarKeys = client.options.hotbarKeys;
+		for (int h = 0; h < hotbarKeys.length; h++) {
+			KeyBinding hk = hotbarKeys[h];
+			if (hk != null && !hk.isUnbound() && isKeyBoundToBadmintonTier(hk)) {
+				while (hk.wasPressed()) {
+					// 消费掉与当前启用档位撞键的热键栏输入；未绑定的 5~9 与 Shift 组合均完全放行
+				}
+			}
+		}
+	}
+
+	private static boolean isKeyBoundToBadmintonTier(KeyBinding hotbarKey) {
+		String targetKey = hotbarKey.getBoundKeyTranslationKey();
+		for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
+			KeyBinding kb = KEY_BADMINTON_TIERS[i];
+			if (kb != null && !kb.isUnbound() && targetKey.equals(kb.getBoundKeyTranslationKey())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static void onBadmintonTierHotkey(MinecraftClient client, int tierIndex) {
+		int tier = tierIndex + 1;
+		BallSportsClientState.setBadmintonTier(tier);
+		client.inGameHud.setOverlayMessage(
+				Text.translatable("hud.ballsports.badminton.tier_selected", tier).formatted(Formatting.AQUA),
+				false);
+	}
+
+	public static void onBadmintonScroll(double vertical) {
+		int next = BallSportsClientState.adjustBadmintonTier(vertical > 0.0 ? 1 : -1);
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.player != null) {
+			mc.inGameHud.setOverlayMessage(
+					Text.translatable("hud.ballsports.badminton.tier_selected", next).formatted(Formatting.AQUA),
+					false);
+		}
 	}
 
 	/**
@@ -131,17 +204,24 @@ public final class BallSportsClient {
 		if (client.player == null) {
 			attackKeyWasDown = false;
 			useKeyWasDown = false;
+			BallSportsClientState.cancelBadmintonPress();
 			return;
 		}
 
 		handleKeyBindings(client);
-		handleSwing(client);
+		if (client.player.getMainHandStack().getItem() instanceof BadmintonRacketItem) {
+			handleBadmintonSwing(client);
+		} else {
+			BallSportsClientState.cancelBadmintonPress();
+			handleSwing(client);
+		}
 		syncPose();
 	}
 
-	/** 正反手切换 / 辅助模式切换（仅主手持有乒乓球拍时生效）。 */
+	/** 正反手切换 / 辅助模式切换 / 必杀与设置打开。 */
 	private static void handleKeyBindings(MinecraftClient client) {
 		boolean holdingPaddle = client.player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
+		boolean holdingBadminton = client.player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
 
 		while (keySwitchHand.wasPressed()) {
 			if (!holdingPaddle) {
@@ -167,7 +247,7 @@ public final class BallSportsClient {
 		}
 
 		while (keySmashMode.wasPressed()) {
-			if (holdingPaddle) {
+			if (holdingPaddle || holdingBadminton) {
 				if (BallSportsClientState.smashMeter() >= 0.999F && !BallSportsClientState.isSmashActive()) {
 					ModNetworking.sendSmashActivate();
 					client.inGameHud.setOverlayMessage(
@@ -186,6 +266,44 @@ public final class BallSportsClient {
 			if ((!keyOpenSettings.isDefault() || net.minecraft.client.gui.screen.Screen.hasControlDown()) && client.currentScreen == null) {
 				client.setScreen(new BallSportsSettingsScreen(null));
 			}
+		}
+	}
+
+	private static void handleBadmintonSwing(MinecraftClient client) {
+		boolean noScreen = client.currentScreen == null;
+		boolean attackDown = client.options.attackKey.isPressed() && noScreen;
+		boolean holdingShuttleOffhand = client.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK);
+		boolean useDown = client.options.useKey.isPressed() && noScreen
+				&& !holdingShuttleOffhand && !client.player.isSneaking();
+
+		if (swingCooldown > 0) {
+			swingCooldown--;
+		}
+
+		if (attackDown && !attackKeyWasDown && swingCooldown <= 0) {
+			attackKeyWasDown = true;
+			BallSportsClientState.startBadmintonPress(false);
+		} else if (!attackDown && attackKeyWasDown) {
+			attackKeyWasDown = false;
+			double p = BallSportsClientState.endBadmintonPress();
+			BallSportsClientState.startSwing(Math.sqrt(p));
+			ModNetworking.sendBadmintonSwing(p, false, !client.player.isOnGround());
+			swingCooldown = 3;
+		} else if (!attackDown) {
+			attackKeyWasDown = false;
+		}
+
+		if (useDown && !useKeyWasDown && swingCooldown <= 0) {
+			useKeyWasDown = true;
+			BallSportsClientState.startBadmintonPress(true);
+		} else if (!useDown && useKeyWasDown) {
+			useKeyWasDown = false;
+			double p = BallSportsClientState.endBadmintonPress();
+			BallSportsClientState.startSwing(Math.sqrt(p));
+			ModNetworking.sendBadmintonSwing(p, true, !client.player.isOnGround());
+			swingCooldown = 3;
+		} else if (!useDown) {
+			useKeyWasDown = false;
 		}
 	}
 

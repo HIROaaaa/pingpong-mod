@@ -3,6 +3,7 @@ package com.whale.ballsports.forge;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.whale.ballsports.BallSportsMod;
+import com.whale.ballsports.sport.badminton.client.BadmintonRacketBakedModel;
 import com.whale.ballsports.sport.pingpong.client.PaddleBakedModel;
 import com.whale.ballsports.core.platform.ClientPlatformHelper;
 import net.minecraft.block.Block;
@@ -55,6 +56,8 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	private static final ModelIdentifier PADDLE_MODEL = new ModelIdentifier("ballsports", "pingpong_paddle", "inventory");
 	private static final ModelIdentifier MAID_PADDLE_MODEL = new ModelIdentifier("ballsports", "maid_pingpong_paddle", "inventory");
 	private static final ModelIdentifier GIANT_MAID_PADDLE_MODEL = new ModelIdentifier("ballsports", "giant_maid_pingpong_paddle", "inventory");
+	private static final ModelIdentifier BADMINTON_RACKET_MODEL = new ModelIdentifier("ballsports", "badminton_racket", "inventory");
+	private static final ModelIdentifier MAID_BADMINTON_RACKET_MODEL = new ModelIdentifier("ballsports", "maid_badminton_racket", "inventory");
 
 	private static final List<Supplier<Block>> CUTOUT_BLOCKS = new ArrayList<Supplier<Block>>();
 	private static final List<KeyBinding> KEY_BINDINGS = new ArrayList<KeyBinding>();
@@ -139,6 +142,16 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 			models.put(GIANT_MAID_PADDLE_MODEL, new PaddleBakedModel(
 					giantMaidPaddle, false, com.whale.ballsports.sport.pingpong.item.GiantMaidPingPongPaddleItem.MODEL_SCALE));
 			BallSportsMod.LOGGER.info("[ballsports] Forge 大型女仆球拍模型已替换为 2.8x 3D 烘焙模型（giant_maid_pingpong_paddle）");
+		}
+		BakedModel badmintonRacket = models.get(BADMINTON_RACKET_MODEL);
+		if (badmintonRacket != null) {
+			models.put(BADMINTON_RACKET_MODEL, new BadmintonRacketBakedModel(badmintonRacket, true));
+			BallSportsMod.LOGGER.info("[ballsports] Forge 羽毛球拍模型已替换为 3D 烘焙模型（badminton_racket）");
+		}
+		BakedModel maidBadmintonRacket = models.get(MAID_BADMINTON_RACKET_MODEL);
+		if (maidBadmintonRacket != null) {
+			models.put(MAID_BADMINTON_RACKET_MODEL, new BadmintonRacketBakedModel(maidBadmintonRacket, false));
+			BallSportsMod.LOGGER.info("[ballsports] Forge 女仆羽毛球拍模型已替换为 3D 烘焙模型（maid_badminton_racket）");
 		}
 	}
 

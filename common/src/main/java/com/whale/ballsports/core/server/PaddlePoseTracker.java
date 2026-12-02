@@ -44,6 +44,14 @@ public final class PaddlePoseTracker {
 		/** 必杀模式蓄力进度 (0.0~1.0) 与是否已激活 */
 		public float smashMeter = 0.0F;
 		public boolean smashActive = false;
+		/** 比赛体力条 (0.0~100.0) 及活跃标记 */
+		public float stamina = com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
+		public boolean staminaActive = false;
+		public boolean showStaminaHud = true;
+		public boolean wasSprinting = false;
+		public boolean wasOnGround = true;
+		public float lastSyncedStamina = com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
+		public boolean lastSyncedStaminaActive = false;
 
 		public boolean isSwinging(long now) {
 			return this.swingUntil > now;

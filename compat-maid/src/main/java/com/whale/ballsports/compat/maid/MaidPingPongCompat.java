@@ -5,6 +5,10 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
 import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
 import com.whale.ballsports.BallSportsMod;
+import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
+import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
+import com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
+import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
 import com.whale.ballsports.core.registry.ModItems;
@@ -64,6 +68,11 @@ public final class MaidPingPongCompat {
 				ItemsUtil.giveItemToMaid((EntityMaid) entity, stack);
 			}
 		});
+		ShuttlecockEntity.registerReturnHandler((entity, stack) -> {
+			if (entity instanceof EntityMaid) {
+				ItemsUtil.giveItemToMaid((EntityMaid) entity, stack);
+			}
+		});
 		com.whale.ballsports.core.match.ScoreboardMatchRegistry.registerMaidHooks(
 				mob -> !(mob instanceof EntityMaid)
 						|| MaidPingPongTask.UID.equals(((EntityMaid) mob).getTask().getUid()),
@@ -78,6 +87,10 @@ public final class MaidPingPongCompat {
 				mob -> (mob instanceof EntityMaid)
 						&& ((EntityMaid) mob).getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT)
 								.difficulty() == MaidPingPongDifficulty.GODLIKE
+		);
+		com.whale.ballsports.core.match.ScoreboardMatchRegistry.registerBadmintonMaidHook(
+				mob -> !(mob instanceof EntityMaid)
+						|| MaidBadmintonTask.UID.equals(((EntityMaid) mob).getTask().getUid())
 		);
 		BallSportsServices.PLATFORM.registerC2S(MAID_DIFFICULTY_CHANNEL, (server, player, buf) -> {
 			int maidId = buf.readInt();
@@ -117,6 +130,28 @@ public final class MaidPingPongCompat {
 			@Override
 			public String diagnoseArenaMaids(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board) {
 				return buildArenaDiagnostics(world, table, board);
+			}
+
+			@Override
+			public int spawnBadmintonTeams(ServerWorld world, ServerPlayerEntity actor, BadmintonCourtGeometry.CourtSpec court,
+										   ScoreboardBlockEntity board, int perSide, MaidPingPongDifficulty difficulty) {
+				return MaidPingPongCompat.spawnBadmintonTeams(world, actor, court, board, perSide, difficulty);
+			}
+
+			@Override
+			public int clearBadmintonMaids(ServerWorld world, BadmintonCourtGeometry.CourtSpec court) {
+				return discardBadmintonMaids(world, court);
+			}
+
+			@Override
+			public int setBadmintonSkins(ServerWorld world, BadmintonCourtGeometry.CourtSpec court, ScoreboardBlockEntity board,
+										 String teamTarget, String modelId) {
+				return applyBadmintonSkins(world, court, board, teamTarget, modelId);
+			}
+
+			@Override
+			public String diagnoseBadmintonMaids(ServerWorld world, BadmintonCourtGeometry.CourtSpec court, ScoreboardBlockEntity board) {
+				return buildBadmintonDiagnostics(world, court, board);
 			}
 		});
 	}
@@ -385,7 +420,181 @@ public final class MaidPingPongCompat {
 	}
 
 	public static boolean isPlayerHoldingAnyPaddle(net.minecraft.entity.player.PlayerEntity player) {
-		return player != null && player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
+		return player != null && (player.getMainHandStack().getItem() instanceof PingPongPaddleItem
+				|| player.getMainHandStack().getItem() instanceof BadmintonRacketItem);
+	}
+
+	/** 羽毛球场女仆生成：酒狐 vs 雪狐，自动装备女仆羽毛球拍与羽毛球并绑定 21 分无规则大乱斗/对抗。 */
+	private static int spawnBadmintonTeams(ServerWorld world, ServerPlayerEntity actor,
+										   BadmintonCourtGeometry.CourtSpec court, ScoreboardBlockEntity board,
+										   int perSide, MaidPingPongDifficulty difficulty) {
+		if (world == null || actor == null || court == null) {
+			return 0;
+		}
+		discardBadmintonMaids(world, court);
+		BadmintonPredictionCache.clear();
+		List<ShuttlecockEntity> stale = world.getEntitiesByClass(
+				ShuttlecockEntity.class, Box.of(court.center, 72.0, 24.0, 72.0), s -> true);
+		for (int i = 0; i < stale.size(); i++) {
+			stale.get(i).discard();
+		}
+
+		MaidPingPongDifficulty chosenDiff = difficulty != null ? difficulty : MaidPingPongDifficulty.NORMAL;
+		int teamSize = MathHelper.clamp(perSide, 1, 20);
+		List<LivingEntity> teamA = new ArrayList<LivingEntity>(teamSize);
+		List<LivingEntity> teamB = new ArrayList<LivingEntity>(teamSize);
+
+		for (int s = 0; s < 2; s++) {
+			int sideSign = s == 0 ? -1 : 1;
+			List<LivingEntity> list = s == 0 ? teamA : teamB;
+			String factionModelId = sideSign < 0 ? MODEL_WINE_FOX : MODEL_SNOW_FOX;
+			for (int idx = 0; idx < teamSize; idx++) {
+				Vec3d spawnPos = BadmintonPredictionCache.computeCourtGridSpot(court, sideSign, idx, teamSize);
+				BlockPos maidHomePos = BlockPos.ofFloored(spawnPos);
+				Vec3d toCenter = court.center.subtract(spawnPos);
+				float yaw = (float) (MathHelper.atan2(toCenter.z, toCenter.x) * 57.29577951308232) - 90.0F;
+				EntityMaid maid = new EntityMaid(world);
+				maid.refreshPositionAndAngles(spawnPos.x, spawnPos.y, spawnPos.z, yaw, 0.0F);
+				maid.initialize(world, world.getLocalDifficulty(maidHomePos), SpawnReason.COMMAND, null, null);
+				maid.setModelId(factionModelId);
+				maid.setYaw(yaw);
+				maid.setHeadYaw(yaw);
+				maid.bodyYaw = yaw;
+				maid.setOwner(actor);
+				maid.setInSittingPose(false);
+				maid.setSchedule(MaidSchedule.ALL);
+				maid.setHomeModeEnable(true);
+				maid.getSchedulePos().setWorkPos(maidHomePos);
+				maid.getSchedulePos().setIdlePos(maidHomePos);
+				maid.getSchedulePos().setSleepPos(maidHomePos);
+				maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
+				maid.getSchedulePos().setConfigured(true);
+				maid.getSchedulePos().setHomeModeEnable(maid, maidHomePos);
+				maid.setPositionTarget(maidHomePos, 36);
+				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.MAID_BADMINTON_RACKET));
+				maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.SHUTTLECOCK, 16));
+				ItemsUtil.giveItemToMaid(maid, new ItemStack(ModItems.SHUTTLECOCK, 16));
+				TaskManager.findTask(MaidBadmintonTask.UID).ifPresent(maid::setTask);
+				maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
+						new MaidPingPongData(chosenDiff, MaidPingPongDrillMode.VERSUS));
+				maid.addCommandTag(ARENA_MAID_TAG);
+				if (world.spawnEntity(maid)) {
+					maid.refreshBrain(world);
+					list.add(maid);
+				}
+			}
+		}
+		if (board != null) {
+			board.configureForBadminton();
+			board.setNoRulesRostersAndStart(world, teamA, teamB, -1, true);
+		}
+		return teamA.size() + teamB.size();
+	}
+
+	private static int discardBadmintonMaids(ServerWorld world, BadmintonCourtGeometry.CourtSpec court) {
+		BadmintonPredictionCache.clear();
+		Vec3d center = court != null ? court.center : Vec3d.ZERO;
+		List<EntityMaid> maids = world.getEntitiesByClass(
+				EntityMaid.class,
+				Box.of(center, 72.0, 24.0, 72.0),
+				m -> m != null && m.getCommandTags().contains(ARENA_MAID_TAG));
+		for (int i = 0; i < maids.size(); i++) {
+			maids.get(i).discard();
+		}
+		return maids.size();
+	}
+
+	private static int applyBadmintonSkins(ServerWorld world, BadmintonCourtGeometry.CourtSpec court,
+										 ScoreboardBlockEntity board, String teamTarget, String rawModelId) {
+		if (world == null || rawModelId == null || rawModelId.trim().isEmpty()) {
+			return 0;
+		}
+		String resolvedModelId = resolveModelAlias(rawModelId);
+		String teamKey = teamTarget == null ? "all" : teamTarget.trim().toLowerCase(Locale.ROOT);
+		Set<EntityMaid> targets = new LinkedHashSet<EntityMaid>();
+		Vec3d center = court != null ? court.center : (board != null ? Vec3d.ofCenter(board.getPos()) : null);
+		if (center != null) {
+			Vec3d uAxis = court != null ? court.uAxis() : new Vec3d(1.0, 0.0, 0.0);
+			int sideA = board != null ? board.getSideSignA() : -1;
+			List<EntityMaid> nearby = world.getEntitiesByClass(
+					EntityMaid.class, Box.of(center, 72.0, 24.0, 72.0),
+					m -> m != null && m.isAlive() && (m.getCommandTags().contains(ARENA_MAID_TAG)
+							|| m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem));
+			for (int i = 0; i < nearby.size(); i++) {
+				EntityMaid m = nearby.get(i);
+				if ("all".equals(teamKey)) {
+					targets.add(m);
+				} else {
+					int assigned = board != null ? board.assignedSideSign(m.getUuid()) : 0;
+					if (assigned == 0) {
+						assigned = m.getPos().subtract(center).dotProduct(uAxis) < 0.0 ? -1 : 1;
+					}
+					boolean isA = (assigned == sideA);
+					if (("a".equals(teamKey) && isA) || ("b".equals(teamKey) && !isA)) {
+						targets.add(m);
+					}
+				}
+			}
+		}
+		int updated = 0;
+		for (EntityMaid m : targets) {
+			m.setModelId(resolvedModelId);
+			updated++;
+		}
+		return updated;
+	}
+
+	private static String buildBadmintonDiagnostics(ServerWorld world, BadmintonCourtGeometry.CourtSpec court,
+													ScoreboardBlockEntity board) {
+		Vec3d center = court != null ? court.center : (board != null ? Vec3d.ofCenter(board.getPos()) : Vec3d.ZERO);
+		List<EntityMaid> maids = world.getEntitiesByClass(
+				EntityMaid.class, Box.of(center, 72.0, 24.0, 72.0), m -> m != null && m.isAlive());
+		int taskBad = 0;
+		int racket = 0;
+		int shuttle = 0;
+		for (int i = 0; i < maids.size(); i++) {
+			EntityMaid m = maids.get(i);
+			if (m.getTask() != null && MaidBadmintonTask.UID.equals(m.getTask().getUid())) {
+				taskBad++;
+			}
+			if (m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem) {
+				racket++;
+			}
+			if (hasShuttlecock(m)) {
+				shuttle++;
+			}
+		}
+		List<ShuttlecockEntity> shuttles = world.getEntitiesByClass(
+				ShuttlecockEntity.class, Box.of(center, 72.0, 24.0, 72.0), s -> !s.isRemoved());
+		String sInfo = shuttles.isEmpty() ? "none"
+				: String.format(Locale.ROOT, "pos=(%.1f,%.1f,%.1f),await=%s,age=%d",
+				shuttles.get(0).getX(), shuttles.get(0).getY(), shuttles.get(0).getZ(),
+				shuttles.get(0).isAwaitingServe(), shuttles.get(0).age);
+		return String.format(Locale.ROOT,
+				"maids=%d, taskBadminton=%d, racket=%d, hasShuttle=%d\nshuttle=%s",
+				maids.size(), taskBad, racket, shuttle, sInfo);
+	}
+
+	public static boolean hasShuttlecock(EntityMaid maid) {
+		if (maid == null) {
+			return false;
+		}
+		if (maid.getOffHandStack().isOf(ModItems.SHUTTLECOCK)) {
+			return true;
+		}
+		return bridge != null && bridge.hasShuttlecockInInv(maid);
+	}
+
+	public static boolean consumeShuttlecock(EntityMaid maid) {
+		if (maid == null) {
+			return false;
+		}
+		ItemStack offhand = maid.getOffHandStack();
+		if (offhand.isOf(ModItems.SHUTTLECOCK)) {
+			offhand.decrement(1);
+			return true;
+		}
+		return bridge != null && bridge.consumeShuttlecockInInv(maid);
 	}
 
 	/** 检查女仆背包与副手内是否持有至少 1 颗乒乓球（无球则不发球）。 */

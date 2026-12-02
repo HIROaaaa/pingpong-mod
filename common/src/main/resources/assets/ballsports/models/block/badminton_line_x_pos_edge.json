@@ -1,0 +1,32 @@
+{
+	"textures": {
+		"particle": "ballsports:block/badminton_court_green",
+		"line": "ballsports:block/table_line"
+	},
+	"elements": [
+		{
+			"from": [
+				0,
+				16.004,
+				14
+			],
+			"to": [
+				16,
+				16.012,
+				16
+			],
+			"shade": false,
+			"faces": {
+				"up": {
+					"uv": [
+						0,
+						0,
+						16,
+						16
+					],
+					"texture": "#line"
+				}
+			}
+		}
+	]
+}

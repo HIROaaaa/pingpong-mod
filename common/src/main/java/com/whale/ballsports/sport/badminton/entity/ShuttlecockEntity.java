@@ -1,0 +1,771 @@
+package com.whale.ballsports.sport.badminton.entity;
+
+import com.whale.ballsports.core.match.MatchStamina;
+import com.whale.ballsports.core.match.ScoreboardBlockEntity;
+import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
+import com.whale.ballsports.core.match.SportType;
+import com.whale.ballsports.core.net.ModNetworking;
+import com.whale.ballsports.core.registry.ModBlocks;
+import com.whale.ballsports.core.registry.ModEntities;
+import com.whale.ballsports.core.registry.ModItems;
+import com.whale.ballsports.core.server.PaddlePoseTracker;
+import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
+import com.whale.ballsports.sport.badminton.physics.BadmintonPhysics;
+import net.minecraft.block.BlockState;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.MovementType;
+import net.minecraft.entity.data.DataTracker;
+import net.minecraft.entity.data.TrackedData;
+import net.minecraft.entity.data.TrackedDataHandlerRegistry;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.network.listener.ClientPlayPacketListener;
+import net.minecraft.network.packet.Packet;
+import net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+
+import java.util.UUID;
+import java.util.function.BiConsumer;
+
+/**
+ * 羽毛球实体（服务端权威子步物理 + 空气动力学急坠 + 落地即判分）：
+ * - 飞行期间软木球头始终朝向速度方向（尾羽在后），普通飞行无遮挡粒子；
+ * - 扣杀 / 跳杀阶段触发专属暴扣轨迹与高亮粒子特效；
+ * - 落地瞬间按 13×25 单/双打边线 + 白线容差立即判分，并通过原子运动同步包消除客户端抖动。
+ */
+public class ShuttlecockEntity extends Entity {
+
+	private static final TrackedData<Boolean> RETURNING =
+			DataTracker.registerData(ShuttlecockEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+	private static final TrackedData<Boolean> AWAITING_SERVE =
+			DataTracker.registerData(ShuttlecockEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+	private static final TrackedData<Boolean> POINT_ENDED =
+			DataTracker.registerData(ShuttlecockEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+	private static final TrackedData<Boolean> SMASH_SHOT =
+			DataTracker.registerData(ShuttlecockEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+
+	public static final int HIT_COOLDOWN_TICKS = 3;
+	public static final int RETURN_DELAY_TICKS = 14;
+	public static final int MAX_LIFE_TICKS = 1200;
+	private static final double MAX_STEP = 0.20;
+	private static final double HIT_NUDGE = 0.22;
+	private static final double HIT_LIFT = 0.04;
+	public static final double MAX_CLEANUP_RADIUS = 64.0;
+
+	private static BiConsumer<LivingEntity, ItemStack> nonPlayerReturnHandler;
+
+	private Vec3d physicsVelocity = Vec3d.ZERO;
+	private int lifeTicks;
+	private int hitCooldown;
+	private int noSelfCollisionTicks;
+	private int returnTicks;
+	private int pointEndTicks;
+	private UUID ownerUuid;
+	private UUID serveOwnerUuid;
+	private UUID lastHitterUuid;
+	private int lastHitterSide;
+	private boolean maidOwnedShuttle;
+	private boolean hitByServe;
+	private boolean pointHadSmash;
+	private boolean netTouchedThisShot;
+	private BlockPos matchBoardPos;
+	private UUID lastNegSideHitterUuid;
+	private UUID lastPosSideHitterUuid;
+	private long teamHitLockUntilTick = -1L;
+	private int teamHitLockSide = 0;
+
+	private int motionRevision = 1;
+	private int clientMotionRevision = 0;
+	private int clientMotionGraceTicks = 0;
+	private Vec3d clientTrackedPos = Vec3d.ZERO;
+	private boolean hasClientTrackedPos;
+	private boolean clientPosInitialized;
+
+	public ShuttlecockEntity(EntityType<? extends ShuttlecockEntity> entityType, World world) {
+		super(entityType, world);
+		this.setNoGravity(true);
+	}
+
+	public static void registerReturnHandler(BiConsumer<LivingEntity, ItemStack> handler) {
+		nonPlayerReturnHandler = handler;
+	}
+
+	public static ShuttlecockEntity tossFromMaid(World world, LivingEntity maid, Vec3d forwardDir, double verticalSpeed) {
+		return spawnTossed(world, maid, forwardDir, verticalSpeed, true);
+	}
+
+	public static ShuttlecockEntity toss(World world, LivingEntity thrower, double verticalSpeed) {
+		return spawnTossed(world, thrower, null, verticalSpeed, false);
+	}
+
+	private static ShuttlecockEntity spawnTossed(World world, LivingEntity thrower, Vec3d explicitForward,
+												 double verticalSpeed, boolean maidOwned) {
+		ShuttlecockEntity shuttle = new ShuttlecockEntity(ModEntities.SHUTTLECOCK, world);
+		Vec3d dirSrc = explicitForward != null ? explicitForward : thrower.getRotationVec(1.0F);
+		Vec3d flat = new Vec3d(dirSrc.x, 0.0, dirSrc.z);
+		flat = flat.lengthSquared() < 1.0e-6 ? new Vec3d(0.0, 0.0, 1.0) : flat.normalize();
+		Vec3d base = thrower.getEyePos().add(flat.multiply(0.45)).add(0.0, -0.15, 0.0);
+
+		Vec3d pos = base;
+		boolean placed = false;
+		for (int i = 0; i <= 4; i++) {
+			Vec3d cand = base.add(0.0, 0.15 * i, 0.0);
+			if (world.isSpaceEmpty(shuttle, shuttle.getBoundingBox().offset(cand.subtract(shuttle.getPos())))) {
+				pos = cand;
+				placed = true;
+				break;
+			}
+		}
+		if (!placed) {
+			pos = new Vec3d(thrower.getX(), thrower.getEyePos().y + 0.30, thrower.getZ());
+		}
+
+		shuttle.refreshPositionAndAngles(pos.x, pos.y, pos.z, thrower.getYaw(), -85.0F);
+		shuttle.ownerUuid = thrower.getUuid();
+		shuttle.serveOwnerUuid = thrower.getUuid();
+		shuttle.lastHitterUuid = thrower.getUuid();
+		shuttle.lastHitterSide = shuttle.courtHalfSide(thrower.getPos());
+		shuttle.maidOwnedShuttle = maidOwned;
+		shuttle.netTouchedThisShot = false;
+		shuttle.setPhysicsVelocity(new Vec3d(0.0, verticalSpeed, 0.0));
+		shuttle.setAwaitingServe(true);
+		shuttle.noSelfCollisionTicks = 2;
+		shuttle.bumpMotionRevision();
+
+		if (!world.isClient) {
+			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
+			for (ShuttlecockEntity old : world.getEntitiesByClass(ShuttlecockEntity.class,
+					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
+				old.refundItemBeforeDiscard();
+				old.discard();
+			}
+		}
+
+		world.spawnEntity(shuttle);
+		return shuttle;
+	}
+
+	@Override
+	protected void initDataTracker() {
+		this.dataTracker.startTracking(RETURNING, false);
+		this.dataTracker.startTracking(AWAITING_SERVE, false);
+		this.dataTracker.startTracking(POINT_ENDED, false);
+		this.dataTracker.startTracking(SMASH_SHOT, false);
+	}
+
+	@Override
+	public Packet<ClientPlayPacketListener> createSpawnPacket() {
+		return new EntitySpawnS2CPacket(this);
+	}
+
+	public Vec3d getPhysicsVelocity() {
+		return this.physicsVelocity;
+	}
+
+	private void setPhysicsVelocity(Vec3d velocity) {
+		this.physicsVelocity = velocity;
+		this.setVelocity(velocity);
+	}
+
+	public boolean isReturning() {
+		return this.dataTracker.get(RETURNING);
+	}
+
+	public boolean isAwaitingServe() {
+		return this.dataTracker.get(AWAITING_SERVE);
+	}
+
+	public void setAwaitingServe(boolean awaiting) {
+		this.dataTracker.set(AWAITING_SERVE, awaiting);
+	}
+
+	public boolean isPointEnded() {
+		return this.dataTracker.get(POINT_ENDED);
+	}
+
+	public void setPointEnded(boolean ended) {
+		this.dataTracker.set(POINT_ENDED, ended);
+	}
+
+	public boolean isSmashShot() {
+		return this.dataTracker.get(SMASH_SHOT);
+	}
+
+	public void setSmashShot(boolean smash) {
+		this.dataTracker.set(SMASH_SHOT, smash);
+	}
+
+	public boolean hadSmashThisShot() {
+		return this.pointHadSmash;
+	}
+
+	public UUID getOwnerUuid() {
+		return this.ownerUuid;
+	}
+
+	public UUID getServeOwnerUuid() {
+		return this.serveOwnerUuid;
+	}
+
+	public UUID getLastHitterUuid() {
+		return this.lastHitterUuid;
+	}
+
+	public int getLastHitterSide() {
+		return this.lastHitterSide;
+	}
+
+	public int getMotionRevision() {
+		return this.motionRevision;
+	}
+
+	public void bumpMotionRevision() {
+		this.motionRevision++;
+	}
+
+	public BlockPos getMatchBoardPos() {
+		return this.matchBoardPos;
+	}
+
+	public void setMatchBoardPos(BlockPos boardPos) {
+		this.matchBoardPos = boardPos != null ? boardPos.toImmutable() : null;
+	}
+
+	public UUID getLastTeamHitterUuid(int teamSideSign) {
+		return teamSideSign < 0 ? this.lastNegSideHitterUuid : (teamSideSign > 0 ? this.lastPosSideHitterUuid : null);
+	}
+
+	public boolean isTeamHitLocked(int teamSide, long worldTime) {
+		return teamSide != 0 && this.teamHitLockSide == teamSide && worldTime < this.teamHitLockUntilTick;
+	}
+
+	public void lockTeamHit(int teamSide, long worldTime, int durationTicks) {
+		if (teamSide != 0 && durationTicks > 0) {
+			this.teamHitLockSide = teamSide;
+			this.teamHitLockUntilTick = worldTime + durationTicks;
+		}
+	}
+
+	public boolean canBeHitNow() {
+		return !this.isRemoved() && this.hitCooldown <= 0 && !this.isReturning() && !this.isPointEnded();
+	}
+
+	public void applyAuthoritativeMotion(double x, double y, double z,
+										 double vx, double vy, double vz,
+										 boolean smashShot, int revision) {
+		if (revision > 0 && revision < this.clientMotionRevision) {
+			return;
+		}
+		if (revision > this.clientMotionRevision) {
+			Vec3d authPos = new Vec3d(x, y, z);
+			this.setPosition(x, y, z);
+			this.prevX = x;
+			this.prevY = y;
+			this.prevZ = z;
+			this.clientTrackedPos = authPos;
+			this.hasClientTrackedPos = false;
+			this.clientPosInitialized = true;
+			this.clientMotionGraceTicks = 3;
+			this.clientMotionRevision = revision;
+		}
+		this.dataTracker.set(SMASH_SHOT, smashShot);
+		this.setVelocity(vx, vy, vz);
+		this.updateRotationFromVec(new Vec3d(vx, vy, vz));
+	}
+
+	@Override
+	public boolean collidesWith(Entity other) {
+		if (this.noSelfCollisionTicks > 0 && other.getUuid().equals(this.ownerUuid)) {
+			return false;
+		}
+		return super.collidesWith(other);
+	}
+
+	@Override
+	public void updateTrackedPositionAndAngles(double x, double y, double z, float yaw, float pitch,
+											   int interpolationSteps, boolean interpolate) {
+		this.setRotation(yaw, pitch);
+		if (this.getWorld().isClient) {
+			if (this.clientMotionGraceTicks > 0) {
+				return;
+			}
+			Vec3d incoming = new Vec3d(x, y, z);
+			if (!this.clientPosInitialized || this.age <= 1 || this.getPos().squaredDistanceTo(incoming) > 9.0) {
+				this.setPosition(x, y, z);
+				this.prevX = x;
+				this.prevY = y;
+				this.prevZ = z;
+				this.clientTrackedPos = incoming;
+				this.hasClientTrackedPos = false;
+				this.clientPosInitialized = true;
+			} else {
+				this.clientTrackedPos = incoming;
+				this.hasClientTrackedPos = true;
+			}
+			return;
+		}
+		super.updateTrackedPositionAndAngles(x, y, z, yaw, pitch, interpolationSteps, interpolate);
+	}
+
+	@Override
+	public void tick() {
+		super.tick();
+		if (this.getWorld().isClient) {
+			tickClient();
+			return;
+		}
+
+		if (this.hitCooldown > 0) {
+			this.hitCooldown--;
+		}
+		if (this.noSelfCollisionTicks > 0) {
+			this.noSelfCollisionTicks--;
+		}
+		this.lifeTicks++;
+
+		if (this.isReturning()) {
+			tickReturning();
+			return;
+		}
+
+		if (this.isPointEnded()) {
+			this.setPhysicsVelocity(Vec3d.ZERO);
+			this.setVelocity(Vec3d.ZERO);
+			this.pointEndTicks++;
+			int delay = this.maidOwnedShuttle ? 10 : RETURN_DELAY_TICKS;
+			if (this.pointEndTicks >= delay) {
+				startReturn();
+			}
+			return;
+		}
+
+		boolean smashActive = this.isSmashShot() && this.lifeTicks < 10;
+		this.setPhysicsVelocity(BadmintonPhysics.stepVelocity(this.physicsVelocity, smashActive));
+		this.stepMovement();
+		this.updateRotationFromVec(this.physicsVelocity);
+		ModNetworking.broadcastShuttleMotionIfPeriodic(this);
+
+		if (this.lifeTicks > MAX_LIFE_TICKS || this.getY() < this.getWorld().getBottomY() - 16) {
+			startReturn();
+		}
+	}
+
+	private void tickClient() {
+		this.clientPosInitialized = true;
+		if (this.clientMotionGraceTicks > 0) {
+			this.clientMotionGraceTicks--;
+		}
+		Vec3d curPos = this.getPos();
+
+		if (this.isPointEnded()) {
+			if (this.hasClientTrackedPos) {
+				Vec3d next = curPos.squaredDistanceTo(this.clientTrackedPos) > 1.5
+						? this.clientTrackedPos
+						: curPos.lerp(this.clientTrackedPos, 0.72);
+				this.setPosition(next.x, next.y, next.z);
+				if (next.squaredDistanceTo(this.clientTrackedPos) < 1.0e-5) {
+					this.hasClientTrackedPos = false;
+				}
+			}
+			return;
+		}
+
+		if (this.isReturning()) {
+			Vec3d stepped = curPos.add(this.getVelocity());
+			if (this.hasClientTrackedPos) {
+				double errSq = stepped.squaredDistanceTo(this.clientTrackedPos);
+				stepped = errSq > 2.25 ? this.clientTrackedPos : stepped.lerp(this.clientTrackedPos, 0.60);
+				this.hasClientTrackedPos = false;
+			}
+			this.setPosition(stepped.x, stepped.y, stepped.z);
+			return;
+		}
+
+		// 仅扣杀/跳杀飞行期间显示特效粒子，普通飞行零粒子不遮挡视线
+		if (this.isSmashShot() && this.age % 2 == 0) {
+			this.getWorld().addParticle(ParticleTypes.CRIT,
+					this.getX(), this.getY() + 0.12, this.getZ(), 0.0, 0.0, 0.0);
+		}
+
+		Vec3d velocity = this.getVelocity();
+		boolean smashActive = this.isSmashShot() && this.age < 10;
+		Vec3d nextVel = BadmintonPhysics.stepVelocity(velocity, smashActive);
+		this.setVelocity(nextVel);
+		this.updateRotationFromVec(nextVel);
+
+		Vec3d predictedPos = curPos.add(nextVel);
+		if (this.hasClientTrackedPos) {
+			double velLenSq = nextVel.lengthSquared();
+			double trackedAhead = this.clientTrackedPos.subtract(predictedPos).dotProduct(nextVel);
+			boolean trackedBehind = velLenSq > 0.04 && trackedAhead < -0.25 * velLenSq;
+			if (!trackedBehind) {
+				double errSq = predictedPos.squaredDistanceTo(this.clientTrackedPos);
+				if (errSq > 3.5) {
+					predictedPos = this.clientTrackedPos;
+				} else if (errSq > 0.03) {
+					predictedPos = predictedPos.lerp(this.clientTrackedPos, 0.55);
+				} else {
+					predictedPos = predictedPos.lerp(this.clientTrackedPos, 0.35);
+				}
+			}
+			this.hasClientTrackedPos = false;
+		}
+		this.setPosition(predictedPos.x, predictedPos.y, predictedPos.z);
+	}
+
+	private void stepMovement() {
+		double dist = this.physicsVelocity.length();
+		if (dist < 1.0e-6) {
+			return;
+		}
+		int steps = MathHelper.clamp((int) Math.ceil(dist / MAX_STEP), 1, 64);
+		Vec3d step = this.physicsVelocity.multiply(1.0 / steps);
+
+		for (int i = 0; i < steps; i++) {
+			Vec3d preVel = this.physicsVelocity;
+			Vec3d before = this.getPos();
+			this.move(MovementType.SELF, step);
+			Vec3d actual = this.getPos().subtract(before);
+			Vec3d residual = step.subtract(actual);
+
+			if (residual.lengthSquared() > 1.0e-8) {
+				Vec3d normal = dominantCollisionNormal(step, residual);
+				if (normal != null) {
+					BadmintonPhysics.Surface surface = surfaceFor(normal);
+					Vec3d bounced = BadmintonPhysics.bounce(preVel, normal, surface);
+					this.setPhysicsVelocity(bounced);
+					this.setPosition(this.getPos().add(normal.multiply(1.0e-3)));
+					this.bumpMotionRevision();
+
+					if (surface == BadmintonPhysics.Surface.NET) {
+						this.netTouchedThisShot = true;
+						this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+								SoundEvents.BLOCK_WOOL_HIT, SoundCategory.PLAYERS, 0.45F, 1.35F);
+						if (normal.y <= 0.5 && bounced.length() < 0.14) {
+							if (this.lastHitterSide != 0) {
+								ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -this.lastHitterSide, "badminton_net");
+							}
+							endPoint();
+							ModNetworking.broadcastShuttleMotion(this);
+							return;
+						}
+						this.setSmashShot(false);
+						ModNetworking.broadcastShuttleMotion(this);
+					} else if (surface == BadmintonPhysics.Surface.FLOOR && normal.y > 0.5) {
+						// 羽毛球落地瞬间立即判分！
+						this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+								SoundEvents.BLOCK_WOOL_STEP, SoundCategory.PLAYERS, 0.55F, 1.45F);
+						judgeLanding();
+						endPoint();
+						ModNetworking.broadcastShuttleMotion(this);
+						return;
+					} else {
+						// 撞墙直接按出界落点判负
+						this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+								SoundEvents.BLOCK_STONE_HIT, SoundCategory.PLAYERS, 0.35F, 1.5F);
+						if (this.lastHitterSide != 0) {
+							ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -this.lastHitterSide, "badminton_out");
+						}
+						endPoint();
+						ModNetworking.broadcastShuttleMotion(this);
+						return;
+					}
+
+					step = this.physicsVelocity.multiply(1.0 / steps);
+					if (this.physicsVelocity.lengthSquared() < 1.0e-6) {
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	private void judgeLanding() {
+		if (this.lastHitterSide == 0) {
+			return;
+		}
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(this.getWorld(), this.getPos());
+		if (court == null) {
+			ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -this.lastHitterSide, "badminton_out");
+			return;
+		}
+		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findJudgeBoardForBadminton(this, court.center);
+		boolean doubles = board != null && board.isDoublesMode();
+		boolean inBounds = court.isInBounds(this.getPos(), doubles, BadmintonPhysics.SHUTTLE_RADIUS + 0.18);
+		int landSide = court.sideSignOf(this.getPos());
+
+		if (inBounds && landSide == -this.lastHitterSide) {
+			ScoreboardMatchRegistry.notifyBadmintonPointWon(this, this.lastHitterSide, "badminton_in");
+		} else {
+			ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -this.lastHitterSide, "badminton_out");
+		}
+		ScoreboardMatchRegistry.clearRallySmashNear(this.getWorld(), this.getPos());
+	}
+
+	private static Vec3d dominantCollisionNormal(Vec3d intent, Vec3d residual) {
+		double rx = intent.x != 0.0 ? Math.abs(residual.x) : 0.0;
+		double ry = intent.y != 0.0 ? Math.abs(residual.y) : 0.0;
+		double rz = intent.z != 0.0 ? Math.abs(residual.z) : 0.0;
+		if (rx <= 1.0e-9 && ry <= 1.0e-9 && rz <= 1.0e-9) {
+			return null;
+		}
+		if (rx >= ry && rx >= rz) {
+			return new Vec3d(-Math.signum(intent.x), 0.0, 0.0);
+		}
+		if (ry >= rx && ry >= rz) {
+			return new Vec3d(0.0, -Math.signum(intent.y), 0.0);
+		}
+		return new Vec3d(0.0, 0.0, -Math.signum(intent.z));
+	}
+
+	private BadmintonPhysics.Surface surfaceFor(Vec3d normal) {
+		Vec3d probe = this.getPos().add(normal.multiply(-0.05));
+		BlockPos p = BlockPos.ofFloored(probe.x, probe.y, probe.z);
+		BlockState st = this.getWorld().getBlockState(p);
+		if (st.isOf(ModBlocks.BADMINTON_NET)) {
+			return BadmintonPhysics.Surface.NET;
+		}
+		if (normal.y > 0.5) {
+			return BadmintonPhysics.Surface.FLOOR;
+		}
+		return BadmintonPhysics.Surface.WALL;
+	}
+
+	/** 球拍命中羽毛球（由玩家或女仆调用），执行体力扣减、速度下发、音效与粒子特效。 */
+	public boolean hitByRacket(LivingEntity hitter, Vec3d velocity, double hitPower, boolean smash, boolean jumpSmash) {
+		if (!this.canBeHitNow() || hitter == null) {
+			return false;
+		}
+		boolean wasServe = this.isAwaitingServe();
+		boolean actualSmash = smash && !wasServe;
+		boolean actualJumpSmash = jumpSmash && !wasServe;
+
+		// 比赛模式下记录并扣减体力，低体力下按软惩罚系数减弱出球速度（绝不锁死）
+		double speedMult = 1.0;
+		if (hitter instanceof ServerPlayerEntity) {
+			ServerPlayerEntity sp = (ServerPlayerEntity) hitter;
+			PaddlePoseTracker.State st = PaddlePoseTracker.get(sp);
+			if (st.staminaActive) {
+				speedMult = MatchStamina.shotSpeedMultiplier(st.stamina);
+				if (actualSmash) {
+					speedMult = Math.min(speedMult, MatchStamina.smashPowerMultiplier(st.stamina));
+				}
+				st.stamina = MatchStamina.drain(st.stamina,
+						MatchStamina.badmintonHitCost(hitPower, actualSmash, actualJumpSmash));
+			}
+		}
+
+		Vec3d finalVel = speedMult < 0.999 ? velocity.multiply(speedMult) : velocity;
+		this.setPhysicsVelocity(finalVel);
+		Vec3d dir = finalVel.lengthSquared() > 1.0e-8 ? finalVel.normalize() : new Vec3d(0.0, 0.0, 1.0);
+		this.setPosition(this.getPos().add(dir.multiply(HIT_NUDGE)).add(0.0, HIT_LIFT, 0.0));
+
+		this.noClip = false;
+		this.hitCooldown = HIT_COOLDOWN_TICKS;
+		this.lifeTicks = 0;
+		this.pointEndTicks = 0;
+		this.hitByServe = wasServe;
+		this.netTouchedThisShot = false;
+		this.lastHitterUuid = hitter.getUuid();
+		this.lastHitterSide = courtHalfSide(hitter.getPos());
+		this.setPointEnded(false);
+		this.setAwaitingServe(false);
+		this.pointHadSmash = actualSmash;
+		this.setSmashShot(actualSmash);
+		if (this.lastHitterSide < 0) {
+			this.lastNegSideHitterUuid = hitter.getUuid();
+		} else if (this.lastHitterSide > 0) {
+			this.lastPosSideHitterUuid = hitter.getUuid();
+		}
+		if (!this.getWorld().isClient && this.lastHitterSide != 0 && !wasServe) {
+			lockTeamHit(this.lastHitterSide, this.getWorld().getTime(), 4);
+		}
+		if (!this.maidOwnedShuttle && hitter instanceof PlayerEntity) {
+			this.ownerUuid = hitter.getUuid();
+		}
+		this.bumpMotionRevision();
+
+		boolean legalHit = ScoreboardMatchRegistry.onBadmintonShuttleHit(this, hitter, wasServe);
+		if (!legalHit) {
+			this.setPhysicsVelocity(Vec3d.ZERO);
+			this.setPointEnded(true);
+		}
+
+		ModNetworking.broadcastShuttleMotion(this);
+
+		float vol = actualJumpSmash ? 1.25F : (actualSmash ? 1.05F : (float) MathHelper.clamp(0.60 + 0.35 * hitPower, 0.55, 0.95));
+		float pitch = actualJumpSmash ? 1.85F : (actualSmash ? 1.65F : (float) MathHelper.clamp(1.25 + 0.30 * hitPower, 1.15, 1.60));
+		this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+				SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, vol * 0.75F, pitch);
+		if (actualSmash || actualJumpSmash) {
+			this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+					SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.PLAYERS, actualJumpSmash ? 1.15F : 0.85F, 1.55F);
+			if (this.getWorld() instanceof ServerWorld) {
+				ServerWorld sw = (ServerWorld) this.getWorld();
+				sw.spawnParticles(actualJumpSmash ? ParticleTypes.FLAME : ParticleTypes.CRIT,
+						this.getX(), this.getY() + 0.14, this.getZ(),
+						actualJumpSmash ? 14 : 8, 0.12, 0.12, 0.12, 0.05);
+			}
+		}
+		return true;
+	}
+
+	private int courtHalfSide(Vec3d pos) {
+		BadmintonCourtGeometry.CourtSpec spec = BadmintonCourtGeometry.findCourtSpec(this.getWorld(), pos);
+		return spec != null ? spec.sideSignOf(pos) : 0;
+	}
+
+	private void endPoint() {
+		if (this.isPointEnded() || this.isReturning()) {
+			return;
+		}
+		this.setPointEnded(true);
+		this.setSmashShot(false);
+		this.pointHadSmash = false;
+		this.pointEndTicks = 0;
+		this.setAwaitingServe(false);
+		this.setPhysicsVelocity(Vec3d.ZERO);
+		this.setVelocity(Vec3d.ZERO);
+	}
+
+	private void startReturn() {
+		LivingEntity recipient = resolveReturnRecipient();
+		if (recipient == null || !(recipient instanceof PlayerEntity) || this.maidOwnedShuttle) {
+			finishReturnSilent(recipient);
+			return;
+		}
+		ScoreboardBlockEntity match = ScoreboardMatchRegistry.findMatchBoardForShuttle(this);
+		if (match != null) {
+			finishReturnSilent(recipient);
+			return;
+		}
+		this.returnTicks = 0;
+		this.noClip = true;
+		this.setPhysicsVelocity(Vec3d.ZERO);
+		this.setVelocity(Vec3d.ZERO);
+		this.dataTracker.set(RETURNING, true);
+	}
+
+	private void finishReturnSilent(LivingEntity recipient) {
+		if (recipient != null) {
+			ItemStack stack = new ItemStack(ModItems.SHUTTLECOCK);
+			if (recipient instanceof ServerPlayerEntity) {
+				ServerPlayerEntity sp = (ServerPlayerEntity) recipient;
+				if (!sp.giveItemStack(stack)) {
+					sp.dropItem(stack, false);
+				}
+			} else if (nonPlayerReturnHandler != null) {
+				nonPlayerReturnHandler.accept(recipient, stack);
+			}
+		}
+		this.discard();
+	}
+
+	private void refundItemBeforeDiscard() {
+		if (this.isRemoved()) {
+			return;
+		}
+		LivingEntity target = resolveReturnRecipient();
+		if (target == null) {
+			return;
+		}
+		ItemStack stack = new ItemStack(ModItems.SHUTTLECOCK);
+		if (target instanceof ServerPlayerEntity) {
+			ServerPlayerEntity sp = (ServerPlayerEntity) target;
+			if (!sp.giveItemStack(stack)) {
+				sp.dropItem(stack, false);
+			}
+		} else if (nonPlayerReturnHandler != null) {
+			nonPlayerReturnHandler.accept(target, stack);
+		}
+	}
+
+	private LivingEntity resolveReturnRecipient() {
+		if (!this.getWorld().isClient) {
+			LivingEntity matchServer = ScoreboardMatchRegistry.resolveShuttleMatchServerEntity(this);
+			if (matchServer != null) {
+				return matchServer;
+			}
+		}
+		if (this.maidOwnedShuttle && this.ownerUuid != null && this.getWorld() instanceof ServerWorld) {
+			Entity e = ((ServerWorld) this.getWorld()).getEntity(this.ownerUuid);
+			if (e instanceof LivingEntity) {
+				return (LivingEntity) e;
+			}
+		}
+		PlayerEntity closest = this.getWorld().getClosestPlayer(
+				this.getX(), this.getY(), this.getZ(), 64.0, p -> p.isAlive() && !p.isSpectator());
+		if (closest != null) {
+			return closest;
+		}
+		if (this.ownerUuid != null && this.getWorld() instanceof ServerWorld) {
+			Entity e = ((ServerWorld) this.getWorld()).getEntity(this.ownerUuid);
+			if (e instanceof LivingEntity) {
+				return (LivingEntity) e;
+			}
+		}
+		return null;
+	}
+
+	private void tickReturning() {
+		this.returnTicks++;
+		this.noClip = true;
+		LivingEntity target = resolveReturnRecipient();
+		if (target == null) {
+			if (this.returnTicks > 40) {
+				this.discard();
+			}
+			return;
+		}
+		Vec3d toTarget = target.getEyePos().subtract(this.getPos());
+		if (toTarget.length() < 0.95 || this.returnTicks > 40) {
+			finishReturnSilent(target);
+			return;
+		}
+		double spd = Math.min(1.40, 0.55 + 0.09 * this.returnTicks);
+		Vec3d vel = toTarget.normalize().multiply(spd);
+		this.setPhysicsVelocity(vel);
+		this.move(MovementType.SELF, vel);
+		this.updateRotationFromVec(vel);
+	}
+
+	private void updateRotationFromVec(Vec3d velocity) {
+		double h = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+		if (h > 1.0e-4 || Math.abs(velocity.y) > 1.0e-4) {
+			this.setYaw((float) (MathHelper.atan2(velocity.x, velocity.z) * 57.29577951308232));
+			this.setPitch((float) (-MathHelper.atan2(velocity.y, h) * 57.29577951308232));
+		}
+	}
+
+	@Override
+	protected void writeCustomDataToNbt(NbtCompound nbt) {
+		nbt.putInt("LifeTicks", this.lifeTicks);
+		nbt.putBoolean("AwaitingServe", this.isAwaitingServe());
+		nbt.putBoolean("MaidOwned", this.maidOwnedShuttle);
+		if (this.ownerUuid != null) {
+			nbt.putUuid("Owner", this.ownerUuid);
+		}
+	}
+
+	@Override
+	protected void readCustomDataFromNbt(NbtCompound nbt) {
+		this.lifeTicks = nbt.getInt("LifeTicks");
+		this.setAwaitingServe(nbt.getBoolean("AwaitingServe"));
+		this.maidOwnedShuttle = nbt.getBoolean("MaidOwned");
+		if (nbt.containsUuid("Owner")) {
+			this.ownerUuid = nbt.getUuid("Owner");
+		}
+	}
+}

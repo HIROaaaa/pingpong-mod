@@ -38,6 +38,21 @@ public final class ForgeMaidBridge implements MaidLoaderBridge {
 	}
 
 	@Override
+	public boolean hasShuttlecockInInv(EntityMaid maid) {
+		return ItemsUtil.isStackIn(maid.getAvailableInv(false), stack -> stack.isOf(ModItems.SHUTTLECOCK));
+	}
+
+	@Override
+	public boolean consumeShuttlecockInInv(EntityMaid maid) {
+		CombinedInvWrapper inv = maid.getAvailableInv(false);
+		int slot = ItemsUtil.findStackSlot(inv, stack -> stack.isOf(ModItems.SHUTTLECOCK));
+		if (slot < 0) {
+			return false;
+		}
+		return !inv.extractItem(slot, 1, false).isEmpty();
+	}
+
+	@Override
 	public NamedScreenHandlerFactory createTaskConfigProvider(EntityMaid maid) {
 		final int entityId = maid.getId();
 		return new NamedScreenHandlerFactory() {

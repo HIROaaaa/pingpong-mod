@@ -1,6 +1,7 @@
 package com.whale.ballsports.core.registry;
 
 
+import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.core.platform.BallSportsServices;
@@ -49,6 +50,15 @@ public final class ModItemGroups {
 							entries.add(ModBlocks.ORANGE_COURT_FLOOR);
 							entries.add(ModItems.PINGPONG_HALL_BUILDER);
 							entries.add(ModItems.GIANT_PINGPONG_HALL_BUILDER);
+							entries.add(ModItems.BADMINTON_RACKET);
+							entries.add(BadmintonRacketItem.dyedStack(0x2563EB));
+							entries.add(BadmintonRacketItem.dyedStack(0x16A34A));
+							entries.add(BadmintonRacketItem.dyedStack(0xF59E0B));
+							entries.add(BadmintonRacketItem.dyedStack(0xEC4899));
+							entries.add(ModItems.MAID_BADMINTON_RACKET);
+							entries.add(ModItems.SHUTTLECOCK);
+							entries.add(ModBlocks.BADMINTON_COURT_ITEM);
+							entries.add(ModItems.BADMINTON_HALL_BUILDER);
 							entries.add(ModItems.PINGPONG_GUIDEBOOK);
 						}
 				),
