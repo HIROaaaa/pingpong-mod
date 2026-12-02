@@ -27,14 +27,16 @@ public final class BadmintonPredictionCache {
 		public final long stamp;
 		public final long computedTick;
 		public final Vec3d interceptPos;
+		public final boolean incomingOnSide;
 		public final UUID primaryAssignee;
 		public final UUID secondaryAssignee;
 
-		public Prediction(long stamp, long computedTick, Vec3d interceptPos,
+		public Prediction(long stamp, long computedTick, Vec3d interceptPos, boolean incomingOnSide,
 						  UUID primaryAssignee, UUID secondaryAssignee) {
 			this.stamp = stamp;
 			this.computedTick = computedTick;
 			this.interceptPos = interceptPos;
+			this.incomingOnSide = incomingOnSide;
 			this.primaryAssignee = primaryAssignee;
 			this.secondaryAssignee = secondaryAssignee;
 		}
@@ -99,7 +101,7 @@ public final class BadmintonPredictionCache {
 		long stamp = computeStamp(shuttle, sideSign);
 		Prediction existing = CACHE.get(shuttle.getUuid());
 		long now = world.getTime();
-		if (existing != null && existing.stamp == stamp && (now - existing.computedTick) <= 12L) {
+		if (existing != null && existing.stamp == stamp && (now - existing.computedTick) <= 6L) {
 			return existing;
 		}
 		if (CACHE.size() > 64) {
@@ -111,11 +113,21 @@ public final class BadmintonPredictionCache {
 				}
 			}
 		}
-		Vec3d intercept = predictInterceptPoint(shuttle, court, sideSign);
-		UUID[] pair = findBestAssignees(world, court, sideSign, intercept, activeMatch);
-		Prediction next = new Prediction(stamp, now, intercept, pair[0], pair[1]);
+		InterceptResult res = predictInterceptPoint(shuttle, court, sideSign);
+		UUID[] pair = findBestAssignees(world, court, sideSign, res.pos, activeMatch);
+		Prediction next = new Prediction(stamp, now, res.pos, res.incomingOnSide, pair[0], pair[1]);
 		CACHE.put(shuttle.getUuid(), next);
 		return next;
+	}
+
+	private static final class InterceptResult {
+		final Vec3d pos;
+		final boolean incomingOnSide;
+
+		InterceptResult(Vec3d pos, boolean incomingOnSide) {
+			this.pos = pos;
+			this.incomingOnSide = incomingOnSide;
+		}
 	}
 
 	private static long computeStamp(ShuttlecockEntity shuttle, int sideSign) {
@@ -126,34 +138,43 @@ public final class BadmintonPredictionCache {
 		return h;
 	}
 
-	private static Vec3d predictInterceptPoint(ShuttlecockEntity shuttle, BadmintonCourtGeometry.CourtSpec court, int sideSign) {
+	private static InterceptResult predictInterceptPoint(ShuttlecockEntity shuttle, BadmintonCourtGeometry.CourtSpec court, int sideSign) {
 		Vec3d p = shuttle.getPos().add(0.0, 0.12, 0.0);
 		Vec3d v = shuttle.getPhysicsVelocity();
 		boolean smash = shuttle.isSmashShot();
 		Vec3d maidAxis = court.uAxis().multiply(sideSign);
 		Vec3d wAxis = court.wAxis();
 
+		boolean enteredSide = p.subtract(court.center).dotProduct(maidAxis) >= 0.05;
 		Vec3d best = p;
-		for (int t = 0; t < 44; t++) {
-			v = BadmintonPhysics.stepVelocity(v, smash);
+		for (int t = 0; t < 64; t++) {
+			v = BadmintonPhysics.stepVelocity(v, smash && t < 10);
 			p = p.add(v);
 			double relU = p.subtract(court.center).dotProduct(maidAxis);
-			if (relU > 0.45 && p.y <= court.floorY + 2.35 && p.y >= court.floorY + 0.15) {
+			if (relU >= 0.15) {
+				enteredSide = true;
+			}
+			if (relU > 0.45 && p.y <= court.floorY + 2.45 && p.y >= court.floorY + 0.15) {
 				best = p;
-				if (p.y <= court.floorY + 1.45) {
+				if (p.y <= court.floorY + 1.55 && v.y <= 0.05) {
 					break;
 				}
 			}
 			if (p.y <= court.floorY + BadmintonPhysics.SHUTTLE_RADIUS) {
+				if (relU >= -0.25) {
+					enteredSide = true;
+				}
 				best = new Vec3d(p.x, court.floorY, p.z);
 				break;
 			}
 		}
-		double relU = MathHelper.clamp(best.subtract(court.center).dotProduct(maidAxis), 1.15, court.halfAlong + 1.8);
+		// 落在球身后方 0.65 格蓄势迎击，避免女仆跑到落点正下方原地打转
+		double rawRelU = best.subtract(court.center).dotProduct(maidAxis);
+		double relU = MathHelper.clamp(rawRelU + 0.65, 1.35, court.halfAlong + 2.2);
 		double relW = MathHelper.clamp(best.subtract(court.center).dotProduct(wAxis),
 				-(court.halfAcrossDoubles + 1.2), court.halfAcrossDoubles + 1.2);
 		Vec3d centerOnSide = court.center.add(maidAxis.multiply(relU)).add(wAxis.multiply(relW));
-		return new Vec3d(centerOnSide.x, court.floorY, centerOnSide.z);
+		return new InterceptResult(new Vec3d(centerOnSide.x, court.floorY, centerOnSide.z), enteredSide);
 	}
 
 	private static UUID[] findBestAssignees(ServerWorld world, BadmintonCourtGeometry.CourtSpec court,

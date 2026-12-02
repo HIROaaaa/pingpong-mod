@@ -31,6 +31,19 @@ public final class ScoreboardMatchRegistry {
 	private static final Set<UUID> PENDING_MAID_SMASH_RESET = ConcurrentHashMap.newKeySet();
 	private static final java.util.Map<UUID, Float> PARTICIPANT_STAMINA = new ConcurrentHashMap<>();
 	private static final java.util.Map<BlockPos, FreePlayDoublesState> FREE_PLAY_DOUBLES = new ConcurrentHashMap<>();
+	private static final java.util.Map<UUID, CelebrationState> CELEBRATING_ENTITIES = new ConcurrentHashMap<>();
+
+	private static final class CelebrationState {
+		final BlockPos boardPos;
+		final Vec3d facePos;
+		final long expireWorldTime;
+
+		CelebrationState(BlockPos boardPos, Vec3d facePos, long expireWorldTime) {
+			this.boardPos = boardPos;
+			this.facePos = facePos;
+			this.expireWorldTime = expireWorldTime;
+		}
+	}
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> maidTaskChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> maidBadmintonTaskChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> lunaticMaidChecker;
@@ -690,6 +703,107 @@ public final class ScoreboardMatchRegistry {
 		updateParticipantStamina(world, board.getParticipantA2(), amount, setAbsolute);
 		updateParticipantStamina(world, board.getParticipantB(), amount, setAbsolute);
 		updateParticipantStamina(world, board.getParticipantB2(), amount, setAbsolute);
+	}
+
+	// ==================================================================
+	// 胜利庆祝状态管理（记分牌结束比赛触发 120~160 tick，重开/清场/切任务立即取消）
+	// ==================================================================
+
+	public static void triggerVictoryCelebration(ServerWorld world, ScoreboardBlockEntity board, boolean aWon, int durationTicks) {
+		if (world == null || board == null || durationTicks <= 0) {
+			return;
+		}
+		long expireTime = world.getTime() + durationTicks;
+		BlockPos boardPos = board.getPos().toImmutable();
+		Vec3d facePos = Vec3d.ofCenter(boardPos);
+		byte sportType = (byte) (board.isBadmintonMode()
+				? com.whale.ballsports.core.client.EntityAnimCache.SPORT_BADMINTON
+				: com.whale.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG);
+
+		java.util.List<UUID> winners = new java.util.ArrayList<UUID>();
+		if (board.isNoRulesMode()) {
+			int winSide = aWon ? board.getSideSignA() : -board.getSideSignA();
+			winners.addAll(board.getNoRulesTeamCopy(winSide));
+		} else {
+			UUID u1 = aWon ? board.getParticipantA() : board.getParticipantB();
+			UUID u2 = aWon ? board.getParticipantA2() : board.getParticipantB2();
+			if (u1 != null) {
+				winners.add(u1);
+			}
+			if (u2 != null) {
+				winners.add(u2);
+			}
+		}
+
+		for (int i = 0; i < winners.size(); i++) {
+			UUID uid = winners.get(i);
+			if (uid == null) {
+				continue;
+			}
+			CELEBRATING_ENTITIES.put(uid, new CelebrationState(boardPos, facePos, expireTime));
+			net.minecraft.entity.Entity e = world.getEntity(uid);
+			if (e instanceof net.minecraft.entity.mob.MobEntity && e.isAlive()) {
+				com.whale.ballsports.core.net.ModNetworking.broadcastEntityAnim(
+						world, e, sportType,
+						com.whale.ballsports.core.util.PlayerHand.FOREHAND,
+						com.whale.ballsports.core.util.StrokeType.DRIVE_FOREHAND,
+						1.0F, 0, durationTicks);
+			}
+		}
+	}
+
+	public static Vec3d getCelebrationFacePos(World world, UUID entityUuid) {
+		if (world == null || entityUuid == null) {
+			return null;
+		}
+		CelebrationState st = CELEBRATING_ENTITIES.get(entityUuid);
+		if (st == null) {
+			return null;
+		}
+		if (world.getTime() >= st.expireWorldTime) {
+			CELEBRATING_ENTITIES.remove(entityUuid, st);
+			return null;
+		}
+		return st.facePos;
+	}
+
+	public static void clearVictoryCelebrationForBoard(ServerWorld world, ScoreboardBlockEntity board) {
+		if (board == null) {
+			return;
+		}
+		BlockPos boardPos = board.getPos();
+		java.util.Iterator<java.util.Map.Entry<UUID, CelebrationState>> it = CELEBRATING_ENTITIES.entrySet().iterator();
+		while (it.hasNext()) {
+			java.util.Map.Entry<UUID, CelebrationState> entry = it.next();
+			if (boardPos.equals(entry.getValue().boardPos)) {
+				UUID uid = entry.getKey();
+				it.remove();
+				if (world != null) {
+					net.minecraft.entity.Entity e = world.getEntity(uid);
+					if (e instanceof LivingEntity && e.isAlive()) {
+						com.whale.ballsports.core.net.ModNetworking.broadcastEntityAnim(
+								world, e, (byte) 0,
+								com.whale.ballsports.core.util.PlayerHand.FOREHAND,
+								com.whale.ballsports.core.util.StrokeType.DRIVE_FOREHAND,
+								0.0F, 0, -1);
+					}
+				}
+			}
+		}
+	}
+
+	public static void clearVictoryCelebrationEntity(ServerWorld world, LivingEntity entity) {
+		if (entity == null) {
+			return;
+		}
+		CELEBRATING_ENTITIES.remove(entity.getUuid());
+		if (world != null) {
+			com.whale.ballsports.core.net.ModNetworking.broadcastEntityAnim(
+					world, entity, (byte) 0,
+					com.whale.ballsports.core.util.PlayerHand.FOREHAND,
+					com.whale.ballsports.core.util.StrokeType.DRIVE_FOREHAND,
+					0.0F, 0, -1);
+		}
 	}
 
 	private static void updateParticipantStamina(ServerWorld world, UUID uid, float amount, boolean setAbsolute) {

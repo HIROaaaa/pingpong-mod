@@ -87,9 +87,12 @@ public class HeldItemRendererMixin {
 										   boolean leftHanded, MatrixStack matrices,
 										   VertexConsumerProvider vertexConsumers, int light,
 										   CallbackInfo ci) {
+		boolean isPingPong = item.isOf(ModItems.PINGPONG_PADDLE)
+				|| item.isOf(ModItems.MAID_PINGPONG_PADDLE)
+				|| item.isOf(ModItems.GIANT_MAID_PINGPONG_PADDLE);
 		boolean isBadminton = item.getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem
 				|| item.getItem() instanceof com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
-		if (!item.isOf(ModItems.PINGPONG_PADDLE) && !isBadminton) {
+		if (!isPingPong && !isBadminton) {
 			return;
 		}
 
@@ -108,6 +111,12 @@ public class HeldItemRendererMixin {
 		float tickDelta = firstPerson ? this.ballsports$firstPersonTickDelta : mc.getTickDelta();
 		ClientPlayerEntity self = mc.player;
 		boolean isSelf = entity == self;
+
+		if (thirdPerson && !(entity instanceof AbstractClientPlayerEntity)) {
+			BallSportsAnimations.applyMaidThirdPersonRacket(
+					matrices, entity.getId(), isBadminton, entity.getHandSwingProgress(tickDelta), leftHanded);
+			return;
+		}
 
 		if (isBadminton) {
 			StrokeType stroke;

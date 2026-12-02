@@ -271,14 +271,17 @@ public final class BallSportsModelPose {
 			ArmPose.Angles angles = ArmPose.anglesFor(s, forehand, windup, forward, follow);
 
 			float pitch = (float) angles.pitch;
-			if (s == StrokeType.CHOP_FOREHAND) {
+			if (holdingBadminton && s == StrokeType.PUSH_FOREHAND) {
+				// 羽毛球右键低手兜捞：蓄力沉臂低探，前挥由下往上斜前上方兜挑
+				pitch = (float) (-16.0 + 38.0 * windup - 96.0 * forward - 42.0 * follow);
+			} else if (s == StrokeType.CHOP_FOREHAND) {
 				// 正手削球：举手如举斧（肩前上方高位），随后大臂与小臂同时下砸至腰胯低位
 				pitch += (float) (56.0 * windup + 44.0 * forward + 36.0 * follow);
 			} else if (s == StrokeType.CHOP_BACKHAND) {
 				// 反手削球：身前高位引拍，下砸收底位置明显比原先更低
 				pitch += (float) (80.0 * windup + 40.0 * forward + 34.0 * follow);
 			}
-			float yaw = (float) (angles.yaw * sideMirror);
+			float yaw = (float) ((holdingBadminton && s == StrokeType.PUSH_FOREHAND ? (-22.0 * forward) : angles.yaw) * sideMirror);
 			float roll = (float) (angles.roll * sideMirror);
 
 			// ---- 肘部平滑弯曲与朝向轴 ----
@@ -286,7 +289,10 @@ public final class BallSportsModelPose {
 			// 待机与反手全套保持 elbowAxis = 0° 靠 armYaw 收进身体前方，确保小臂与球拍严格同轴不外翻、不偏离手心。
 			double targetBend;
 			double targetAxis;
-			if (s == StrokeType.PUSH_FOREHAND || s == StrokeType.PUSH_BACKHAND) {
+			if (holdingBadminton && s == StrokeType.PUSH_FOREHAND) {
+				targetBend = 42.0 - 20.0 * windup + 34.0 * forward + 16.0 * follow;
+				targetAxis = 10.0 * forward;
+			} else if (s == StrokeType.PUSH_FOREHAND || s == StrokeType.PUSH_BACKHAND) {
 				targetBend = forehand
 						? (46.0 + 12.0 * windup - 22.0 * forward - 10.0 * follow)
 						: (62.0 + 4.0 * windup - 18.0 * forward - 8.0 * follow);

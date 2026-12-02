@@ -239,7 +239,7 @@ public final class BadmintonCourtGeometry {
 		double horizLen = flatDelta.length();
 		Vec3d horizUnit = horizLen > 1.0e-5 ? flatDelta.normalize() : oppDir;
 		double netTopY = court.floorY + court.netHeight;
-		double minNetClear = smashPhase ? 0.16 : 0.28;
+		double minNetClear = smashPhase ? 0.12 : 0.28;
 		double maxSafeU = court.halfAlong - 0.85;
 		double maxSafeW = court.halfAcross(doubles) - 0.72;
 
@@ -248,6 +248,7 @@ public final class BadmintonCourtGeometry {
 
 		Vec3d bestVel = null;
 		double bestScore = Double.MAX_VALUE;
+		double maxSearchSpeed = smashPhase ? 3.55 : 2.95;
 
 		for (double deg = degMin; deg <= degMax; deg += 2.0) {
 			double rad = Math.toRadians(deg);
@@ -258,7 +259,7 @@ public final class BadmintonCourtGeometry {
 			double simTargetDist = Math.hypot(targetPoint.x - simStart.x, targetPoint.z - simStart.z);
 
 			double lo = 0.32;
-			double hi = 2.95;
+			double hi = maxSearchSpeed;
 			for (int iter = 0; iter < 15; iter++) {
 				double mid = 0.5 * (lo + hi);
 				Vec3d cand = launchUnit.multiply(mid);
@@ -290,7 +291,7 @@ public final class BadmintonCourtGeometry {
 				}
 				Vec3d landWorld = court.center.add(oppDir.multiply(land.x)).add(court.wAxis().multiply(land.y));
 				double err = Math.hypot(landWorld.x - targetPoint.x, landWorld.z - targetPoint.z);
-				double score = err + 0.06 * Math.abs(deg - preferDeg);
+				double score = err + 0.05 * Math.abs(deg - preferDeg);
 				if (score < bestScore) {
 					bestScore = score;
 					bestVel = cand;
@@ -300,6 +301,21 @@ public final class BadmintonCourtGeometry {
 
 		if (bestVel != null) {
 			return bestVel;
+		}
+
+		if (smashPhase && degMax < 26.0) {
+			for (double deg = 8.0; deg <= 28.0; deg += 4.0) {
+				double rad = Math.toRadians(deg);
+				Vec3d unit = new Vec3d(horizUnit.x * Math.cos(rad), Math.sin(rad), horizUnit.z * Math.cos(rad));
+				Vec3d simStart = shuttlePos.add(unit.multiply(nudge)).add(0.0, lift, 0.0);
+				for (double spd = 1.60; spd <= 3.10; spd += 0.25) {
+					Vec3d cand = unit.multiply(spd);
+					Vec3d land = simulateLanding(simStart, cand, court, oppDir, netTopY, 0.14, true);
+					if (land != null && land.x >= 1.6 && land.x <= maxSafeU && Math.abs(land.y) <= maxSafeW) {
+						return cand;
+					}
+				}
+			}
 		}
 
 		// 二重安全保底：直瞄对侧半场中央安全高弧线过网（u=6.8, w=0）
@@ -329,7 +345,7 @@ public final class BadmintonCourtGeometry {
 		boolean crossedNet = p.subtract(court.center).dotProduct(oppDir) > 0.15;
 		for (int t = 0; t < 160; t++) {
 			Vec3d prev = p;
-			v = BadmintonPhysics.stepVelocity(v, smashPhase && t < 8);
+			v = BadmintonPhysics.stepVelocity(v, smashPhase && t < 10);
 			p = p.add(v);
 			double prevU = prev.subtract(court.center).dotProduct(oppDir);
 			double curU = p.subtract(court.center).dotProduct(oppDir);

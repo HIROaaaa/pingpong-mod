@@ -1092,6 +1092,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private void clearNoRulesRosters() {
+		if (this.world instanceof ServerWorld) {
+			ScoreboardMatchRegistry.clearVictoryCelebrationForBoard((ServerWorld) this.world, this);
+		}
 		this.noRulesTeamA.clear();
 		this.noRulesTeamB.clear();
 		this.noRulesPlayersA.clear();
@@ -1609,6 +1612,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public void resetMatch() {
+		if (this.world instanceof ServerWorld) {
+			ScoreboardMatchRegistry.clearVictoryCelebrationForBoard((ServerWorld) this.world, this);
+		}
 		this.phase = PHASE_WAITING;
 		this.readyA = false;
 		this.readyB = false;
@@ -1732,7 +1738,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		int targetGames = (this.bestOf + 1) / 2;
 		boolean decidingGame = (this.gamesA == targetGames - 1 && this.gamesB == targetGames - 1);
 		boolean wonByLead = (this.scoreA >= winPts || this.scoreB >= winPts) && Math.abs(this.scoreA - this.scoreB) >= 2;
-		boolean wonByBadmintonCap = this.isBadmintonMode() && !this.isNoRulesMode()
+		boolean wonByBadmintonCap = this.isBadmintonMode() && winPts <= SportType.BADMINTON.winPointsCap
 				&& (this.scoreA >= SportType.BADMINTON.winPointsCap || this.scoreB >= SportType.BADMINTON.winPointsCap)
 				&& this.scoreA != this.scoreB;
 		if (wonByLead || wonByBadmintonCap) {
@@ -1760,6 +1766,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 						this.smashScoresA + this.smashScoresB).formatted(Formatting.AQUA));
 				playTableSound(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 1.0F);
 				spawnCelebrationEffects(serverWorld, true);
+				ScoreboardMatchRegistry.triggerVictoryCelebration(serverWorld, this, aWonGame, 140);
 				grantMatchWinAdvancements(serverWorld, aWonGame);
 			} else {
 				broadcastNearby(Text.translatable("message.ballsports.scoreboard.game_won",

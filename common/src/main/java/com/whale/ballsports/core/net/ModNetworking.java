@@ -51,6 +51,7 @@ public final class ModNetworking {
 	public static final Identifier BADMINTON_SWING_CHANNEL = BallSportsMod.id("badminton_swing");
 	public static final Identifier SCOREBOARD_ACTION_CHANNEL = BallSportsMod.id("scoreboard_action");
 	public static final Identifier SETTINGS_CHANNEL = BallSportsMod.id("player_settings");
+	public static final Identifier ENTITY_ANIM_CHANNEL = BallSportsMod.id("entity_anim");
 
 	/** 动作 ID */
 	public static final byte ACTION_POSE = 0;
@@ -189,6 +190,49 @@ public final class ModNetworking {
 			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
 					applyShuttleMotion(entityId, px, py, pz, vx, vy, vz, smashShot, revision));
 		});
+
+		BallSportsServices.client().registerS2C(ENTITY_ANIM_CHANNEL, buf -> {
+			int entityId = buf.readVarInt();
+			byte sportType = buf.readByte();
+			byte handId = buf.readByte();
+			byte strokeId = buf.readByte();
+			float power = buf.readFloat();
+			int swingDurationTicks = buf.readVarInt();
+			int celebrationTicks = buf.readVarInt();
+			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
+					com.whale.ballsports.core.client.EntityAnimCache.applyPacket(
+							entityId, sportType, handId, strokeId, power, swingDurationTicks, celebrationTicks));
+		});
+	}
+
+	/** 广播非玩家实体（女仆）的挥拍或胜利庆祝动作给周围跟踪客户端。 */
+	public static void broadcastEntityAnim(ServerWorld world, Entity actor, byte sportType,
+										   PlayerHand hand, StrokeType stroke, float power,
+										   int swingDurationTicks, int celebrationTicks) {
+		if (world == null || actor == null) {
+			return;
+		}
+		final int entityId = actor.getId();
+		final byte hId = (byte) (hand != null ? hand.ordinal() : 0);
+		final byte sId = (byte) (stroke != null ? stroke.ordinal() : 0);
+		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<ServerPlayerEntity>(
+				BallSportsServices.PLATFORM.trackingPlayers(actor));
+		for (ServerPlayerEntity p : world.getPlayers()) {
+			if (p.squaredDistanceTo(actor) <= 112.0 * 112.0) {
+				receivers.add(p);
+			}
+		}
+		for (ServerPlayerEntity p : receivers) {
+			BallSportsServices.PLATFORM.sendToPlayer(p, ENTITY_ANIM_CHANNEL, buf -> {
+				buf.writeVarInt(entityId);
+				buf.writeByte(sportType);
+				buf.writeByte(hId);
+				buf.writeByte(sId);
+				buf.writeFloat(power);
+				buf.writeVarInt(swingDurationTicks);
+				buf.writeVarInt(celebrationTicks);
+			});
+		}
 	}
 
 	// ==================================================================

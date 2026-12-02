@@ -72,6 +72,8 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	private boolean positionSettled;
 	private PlayerHand lastHand = PlayerHand.FOREHAND;
 	private int drillCornerSide = 1;
+	private boolean celebratingActive;
+	private int celebrationGroundPauseTicks;
 
 	public MaidPingPongBehavior() {
 		super(ImmutableMap.of(), 2400, 2400);
@@ -105,6 +107,11 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		this.lastWalkTargetPos = null;
 		this.smoothedIntercept = null;
 		this.positionSettled = false;
+		if (this.celebratingActive) {
+			ScoreboardMatchRegistry.clearVictoryCelebrationEntity(world, maid);
+			this.celebratingActive = false;
+		}
+		this.celebrationGroundPauseTicks = 0;
 		maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
 		maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
 	}
@@ -188,6 +195,11 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected void keepRunning(ServerWorld world, EntityMaid maid, long time) {
+		net.minecraft.entity.effect.StatusEffectInstance speedInst =
+				maid.getStatusEffect(net.minecraft.entity.effect.StatusEffects.SPEED);
+		if (speedInst != null && !speedInst.shouldShowParticles() && speedInst.getDuration() <= 25) {
+			maid.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SPEED);
+		}
 		if (ScoreboardMatchRegistry.consumeMaidSmashReset(maid.getUuid())) {
 			this.smashMeter = 0.0F;
 		}
@@ -207,6 +219,32 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		TableGeometry.TableSpec table = findNearestTableSpec(world, maid);
 		if (table == null) {
 			return;
+		}
+		Vec3d celebFace = ScoreboardMatchRegistry.getCelebrationFacePos(world, maid.getUuid());
+		if (celebFace != null) {
+			this.celebratingActive = true;
+			maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
+			maid.getNavigation().stop();
+			if (maid.isOnGround()) {
+				Vec3d vel = maid.getVelocity();
+				if (vel.x * vel.x + vel.z * vel.z > 0.002) {
+					maid.setVelocity(vel.x * 0.25, vel.y, vel.z * 0.25);
+				}
+				this.celebrationGroundPauseTicks++;
+				if (this.celebrationGroundPauseTicks >= 5) {
+					this.celebrationGroundPauseTicks = 0;
+					maid.getJumpControl().setActive();
+					maid.setVelocity(maid.getVelocity().x, 0.42, maid.getVelocity().z);
+					maid.velocityModified = true;
+				}
+			} else {
+				this.celebrationGroundPauseTicks = 0;
+			}
+			lookAtHorizontally(maid, celebFace);
+			return;
+		} else if (this.celebratingActive) {
+			this.celebratingActive = false;
+			this.celebrationGroundPauseTicks = 0;
 		}
 		BlockPos tablePos = table.anchor;
 		boolean alongX = table.alongX;
@@ -367,6 +405,9 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 					snapFacingToward(maid, oppFront);
 					double tossSpeed = (isGiantTable ? 0.215 : 0.26) + maid.getRandom().nextDouble() * (isGiantTable ? 0.035 : 0.05);
 					PingPongBallEntity.tossFromMaid(world, maid, oppFront.subtract(maid.getPos()).normalize(), tossSpeed);
+					com.whale.ballsports.core.net.ModNetworking.broadcastEntityAnim(
+							world, maid, com.whale.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
+							PlayerHand.FOREHAND, StrokeType.PUSH_FOREHAND, 0.40F, 8, 0);
 					world.playSound(null, maid.getX(), maid.getY(), maid.getZ(),
 							SoundEvents.ENTITY_SNOWBALL_THROW, SoundCategory.NEUTRAL, 0.55F, 1.25F);
 					if (isGiantTable) {
@@ -846,6 +887,12 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 
 		snapFacingToward(maid, targetPoint);
 		maid.swingHand(Hand.MAIN_HAND);
+		StrokeType animStroke = maidSmash
+				? (hand == PlayerHand.BACKHAND ? StrokeType.CHOP_BACKHAND : StrokeType.CHOP_FOREHAND)
+				: stroke;
+		com.whale.ballsports.core.net.ModNetworking.broadcastEntityAnim(
+				world, maid, com.whale.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
+				hand, animStroke, (float) power, maidSmash ? 10 : 8, 0);
 		boolean hitOk = maidSmash
 				? ball.hitBySmash(maid, TableGeometry.captureContext(world, maid, ball), spin, sideTilt * 0.55,
 				smashCap, 1.0, smashCap)

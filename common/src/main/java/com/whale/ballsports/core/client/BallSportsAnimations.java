@@ -450,14 +450,14 @@ public final class BallSportsAnimations {
 		}
 
 		if (stroke != null && stroke.isPush()) {
-			// 右键网前搓/吊/挑球：向前低伸轻切或柔和上挑
+			// 右键低手兜捞 / 网前上挑：先明显下沉拍头到腰膝低位，再由下往前上方兜捞挑起
 			matrices.translate(
-					-0.04F * w - 0.14F * f - 0.05F * fo,
-					-0.14F * w + 0.12F * f + 0.06F * fo,
-					0.06F * w - 0.24F * f - 0.08F * fo);
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-12.0F * w + 18.0F * f));
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-28.0F * w + 52.0F * f + 18.0F * fo));
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(22.0F * hold));
+					0.06F * w - 0.16F * f - 0.06F * fo,
+					-0.30F * w + 0.36F * f + 0.18F * fo,
+					0.10F * w - 0.32F * f - 0.12F * fo);
+			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-12.0F * w + 24.0F * f + 8.0F * fo));
+			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-54.0F * w + 88.0F * f + 34.0F * fo));
+			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(18.0F * w - 14.0F * f + 18.0F * hold));
 		} else if ((stroke != null && stroke.isChop()) || airborne) {
 			// 扣杀 / 空中跳杀：高举过顶蓄力后猛烈下劈重砸
 			matrices.translate(
@@ -512,17 +512,68 @@ public final class BallSportsAnimations {
 
 		float w = phases != null ? phases.windup : 0.0F;
 		float f = phases != null ? phases.forward : 0.0F;
+		float fo = phases != null ? phases.follow : 0.0F;
 		float swing = MathHelper.clamp(progress, 0.0F, 1.0F);
 		float snap = swing > 0.0F ? MathHelper.sin(swing * (float) Math.PI) : 0.0F;
 
 		if (stroke != null && stroke.isPush()) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-18.0F * w + 28.0F * f + 14.0F * snap));
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(22.0F * snap * handSign));
+			matrices.translate(0.0F, -0.05F * w + 0.06F * f, -0.04F * f);
+			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-32.0F * w + 58.0F * f + 24.0F * fo));
+			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((14.0F * w + 24.0F * snap) * handSign));
 		} else if (stroke != null && stroke.isChop()) {
 			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(26.0F * w - 62.0F * snap));
 			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(18.0F * snap * handSign));
 		} else {
 			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(16.0F * w - 34.0F * snap));
+			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(20.0F * snap * handSign));
+		}
+	}
+
+	/**
+	 * 第 2 层：非玩家实体（车万女仆等，含任意自定义皮肤）第三人称手持球拍甩腕与胜利高举变换。
+	 */
+	public static void applyMaidThirdPersonRacket(MatrixStack matrices, int entityId, boolean isBadminton,
+												   float handSwingProgress, boolean leftHanded) {
+		float handSign = leftHanded ? -1.0F : 1.0F;
+		EntityAnimCache.BonePose cached = EntityAnimCache.sample(entityId);
+		if (cached != null && cached.celebrateActive) {
+			matrices.translate(0.0F, 0.06F, -0.04F);
+			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(22.0F));
+			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-12.0F * handSign));
+			return;
+		}
+		if (cached != null && cached.swingActive) {
+			float s = cached.swingEnvelope;
+			StrokeType stroke = cached.stroke != null ? cached.stroke : StrokeType.DRIVE_FOREHAND;
+			boolean backhand = cached.hand == PlayerHand.BACKHAND || stroke.isBackhand();
+			if (isBadminton) {
+				if (stroke == StrokeType.PUSH_FOREHAND) {
+					matrices.translate(0.0F, 0.03F * s, -0.06F * s);
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(44.0F * s));
+					matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(18.0F * s * handSign));
+				} else if (stroke == StrokeType.CHOP_FOREHAND) {
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-68.0F * s));
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(24.0F * s * handSign));
+				} else {
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-42.0F * s));
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(24.0F * s * handSign));
+				}
+			} else {
+				float sideSign = (backhand ? -1.0F : 1.0F) * handSign;
+				if (stroke.isChop()) {
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-54.0F * s));
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(28.0F * s * sideSign));
+				} else {
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-32.0F * s));
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(32.0F * s * sideSign));
+				}
+			}
+			return;
+		}
+		float p = MathHelper.clamp(handSwingProgress, 0.0F, 1.0F);
+		if (p > 1.0e-4F) {
+			float snap = MathHelper.sin(p * (float) Math.PI);
+			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((isBadminton ? -36.0F : -28.0F) * snap));
 			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(20.0F * snap * handSign));
 		}
 	}

@@ -85,6 +85,7 @@ public class ShuttlecockEntity extends Entity {
 	private UUID lastPosSideHitterUuid;
 	private long teamHitLockUntilTick = -1L;
 	private int teamHitLockSide = 0;
+	private boolean itemReturned;
 
 	private int motionRevision = 1;
 	private int clientMotionRevision = 0;
@@ -266,6 +267,25 @@ public class ShuttlecockEntity extends Entity {
 
 	public boolean canBeHitNow() {
 		return !this.isRemoved() && this.hitCooldown <= 0 && !this.isReturning() && !this.isPointEnded();
+	}
+
+	@Override
+	public boolean shouldRender(double distance) {
+		return distance < 128.0 * 128.0;
+	}
+
+	@Override
+	public void onPlayerCollision(PlayerEntity player) {
+		if (this.getWorld().isClient || this.isRemoved() || this.isReturning() || !this.isPointEnded()) {
+			return;
+		}
+		if (this.pointEndTicks < 4 || player == null || player.isSpectator() || !player.isAlive()) {
+			return;
+		}
+		if (ScoreboardMatchRegistry.findMatchBoardForShuttle(this) != null) {
+			return;
+		}
+		finishReturnSilent(player);
 	}
 
 	public void applyAuthoritativeMotion(double x, double y, double z,
@@ -515,7 +535,7 @@ public class ShuttlecockEntity extends Entity {
 			return;
 		}
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findJudgeBoardForBadminton(this, court.center);
-		boolean doubles = board != null && board.isDoublesMode();
+		boolean doubles = board != null && (board.isDoublesMode() || board.isNoRulesMode());
 		boolean inBounds = court.isInBounds(this.getPos(), doubles, BadmintonPhysics.SHUTTLE_RADIUS + 0.18);
 		int landSide = court.sideSignOf(this.getPos());
 
@@ -592,7 +612,14 @@ public class ShuttlecockEntity extends Entity {
 		this.hitByServe = wasServe;
 		this.netTouchedThisShot = false;
 		this.lastHitterUuid = hitter.getUuid();
-		this.lastHitterSide = courtHalfSide(hitter.getPos());
+		int resolvedSide = courtHalfSide(hitter.getPos());
+		if (resolvedSide == 0 && !this.getWorld().isClient) {
+			ScoreboardBlockEntity matchBoard = ScoreboardMatchRegistry.findActiveMatchNear(this.getWorld(), this.getPos());
+			if (matchBoard != null) {
+				resolvedSide = matchBoard.assignedSideSign(hitter.getUuid());
+			}
+		}
+		this.lastHitterSide = resolvedSide;
 		this.setPointEnded(false);
 		this.setAwaitingServe(false);
 		this.pointHadSmash = actualSmash;
@@ -604,7 +631,7 @@ public class ShuttlecockEntity extends Entity {
 			this.lastPosSideHitterUuid = hitter.getUuid();
 		}
 		if (!this.getWorld().isClient && this.lastHitterSide != 0 && !wasServe) {
-			lockTeamHit(this.lastHitterSide, this.getWorld().getTime(), 4);
+			lockTeamHit(this.lastHitterSide, this.getWorld().getTime(), 12);
 		}
 		if (!this.maidOwnedShuttle && hitter instanceof PlayerEntity) {
 			this.ownerUuid = hitter.getUuid();
@@ -673,11 +700,13 @@ public class ShuttlecockEntity extends Entity {
 	}
 
 	private void finishReturnSilent(LivingEntity recipient) {
-		if (recipient != null) {
+		if (!this.itemReturned && recipient != null) {
+			this.itemReturned = true;
 			ItemStack stack = new ItemStack(ModItems.SHUTTLECOCK);
 			if (recipient instanceof ServerPlayerEntity) {
 				ServerPlayerEntity sp = (ServerPlayerEntity) recipient;
-				if (!sp.giveItemStack(stack)) {
+				boolean skipCreativeDup = sp.getAbilities().creativeMode && hasAnyShuttlecock(sp);
+				if (!skipCreativeDup && !sp.giveItemStack(stack)) {
 					sp.dropItem(stack, false);
 				}
 			} else if (nonPlayerReturnHandler != null) {
@@ -688,22 +717,36 @@ public class ShuttlecockEntity extends Entity {
 	}
 
 	private void refundItemBeforeDiscard() {
-		if (this.isRemoved()) {
+		if (this.isRemoved() || this.itemReturned) {
 			return;
 		}
 		LivingEntity target = resolveReturnRecipient();
 		if (target == null) {
 			return;
 		}
+		this.itemReturned = true;
 		ItemStack stack = new ItemStack(ModItems.SHUTTLECOCK);
 		if (target instanceof ServerPlayerEntity) {
 			ServerPlayerEntity sp = (ServerPlayerEntity) target;
-			if (!sp.giveItemStack(stack)) {
+			boolean skipCreativeDup = sp.getAbilities().creativeMode && hasAnyShuttlecock(sp);
+			if (!skipCreativeDup && !sp.giveItemStack(stack)) {
 				sp.dropItem(stack, false);
 			}
 		} else if (nonPlayerReturnHandler != null) {
 			nonPlayerReturnHandler.accept(target, stack);
 		}
+	}
+
+	private static boolean hasAnyShuttlecock(ServerPlayerEntity player) {
+		if (player.getOffHandStack().isOf(ModItems.SHUTTLECOCK) || player.getMainHandStack().isOf(ModItems.SHUTTLECOCK)) {
+			return true;
+		}
+		for (int i = 0; i < player.getInventory().size(); i++) {
+			if (player.getInventory().getStack(i).isOf(ModItems.SHUTTLECOCK)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private LivingEntity resolveReturnRecipient() {

@@ -102,6 +102,7 @@ public final class BallSportsClient {
 		clientHelper.registerClientDisconnect(() -> {
 			BallSportsClientState.reset();
 			PaddlePoseCache.clear();
+			EntityAnimCache.clear();
 			BallSportsModelPose.clear();
 			com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearClient();
 			com.whale.ballsports.sport.pingpong.physics.TableGeometry.clearClientGiantTables();

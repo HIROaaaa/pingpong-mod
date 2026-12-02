@@ -1,0 +1,15 @@
+{
+	"required": false,
+	"minVersion": "0.8",
+	"package": "com.whale.ballsports.compat.maid.mixin",
+	"compatibilityLevel": "JAVA_17",
+	"plugin": "com.whale.ballsports.compat.maid.MaidMixinPlugin",
+	"mixins": [],
+	"client": [
+		"BedrockMaidModelMixin",
+		"GeckoMaidRendererMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	}
+}
