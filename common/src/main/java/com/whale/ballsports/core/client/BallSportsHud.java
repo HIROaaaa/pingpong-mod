@@ -335,9 +335,23 @@ public final class BallSportsHud {
 		drawSmashBar(context, client, centerX, smashLabelY);
 
 		int topHintY = smashLabelY - 13;
+		boolean holdingShuttleOffhand = client.player != null && client.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK);
+		boolean servePressed = BallSportsClientState.isBadmintonServePressed();
+		float serveVisual = servePressed ? BallSportsClientState.badmintonServeVisualChargeRatio() : 0.0F;
+		BallSportsClientState.BadmintonServeStyle serveStyle = BallSportsClientState.badmintonServeStyle();
+		String styleKey = serveStyle == BallSportsClientState.BadmintonServeStyle.BACKHAND
+				? "hud.ballsports.badminton.serve_backhand"
+				: "hud.ballsports.badminton.serve_forehand";
+		String shortStyleKey = serveStyle == BallSportsClientState.BadmintonServeStyle.BACKHAND
+				? "hud.ballsports.badminton.serve_switched_backhand"
+				: "hud.ballsports.badminton.serve_switched_forehand";
+
 		boolean airborne = client.player != null && !client.player.isOnGround();
 		Text infoLine;
-		if (holdingCharge) {
+		if (servePressed) {
+			infoLine = Text.translatable("hud.ballsports.badminton.serve_charge",
+					Text.translatable(shortStyleKey), Math.round(serveVisual * 100.0F)).formatted(Formatting.GOLD);
+		} else if (holdingCharge) {
 			infoLine = Text.translatable("hud.ballsports.badminton.hold_power",
 					Math.round(activePower * 100.0)).formatted(Formatting.GOLD);
 		} else if (airborne && activePower >= 0.55) {
@@ -352,8 +366,14 @@ public final class BallSportsHud {
 		context.drawBorder(centerX - w / 2, topHintY - 1, w, 11, 0x8838BDF8);
 		context.drawCenteredTextWithShadow(client.textRenderer, infoLine, centerX, topHintY + 1, 0xFFFFFF);
 
-		if (holdingCharge) {
+		if (servePressed) {
+			drawPowerBar(context, client, centerX, topHintY - 9, serveVisual);
+		} else if (holdingCharge) {
 			drawPowerBar(context, client, centerX, topHintY - 9, activePower);
+		} else if (holdingShuttleOffhand) {
+			context.drawCenteredTextWithShadow(client.textRenderer,
+					Text.translatable(styleKey).formatted(Formatting.YELLOW),
+					centerX, topHintY - 11, 0xFFFFFF);
 		}
 	}
 

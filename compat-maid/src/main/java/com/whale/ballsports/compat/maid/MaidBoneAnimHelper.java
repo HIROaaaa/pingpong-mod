@@ -52,15 +52,16 @@ public final class MaidBoneAnimHelper {
 			return;
 		}
 
+		// 挥拍/发球期间同样基于初始静态角权威覆盖，彻底屏蔽原版 walk/attackTime 摆臂冲突
 		if (rightArm != null) {
-			rightArm.xRot += pose.rightArmRotX + 0.42F * pose.rightForeArmRotX;
-			rightArm.yRot += pose.rightArmRotY;
-			rightArm.zRot += pose.rightArmRotZ;
+			rightArm.xRot = rightArm.getInitRotX() + pose.rightArmRotX + 0.45F * pose.rightForeArmRotX;
+			rightArm.yRot = rightArm.getInitRotY() + pose.rightArmRotY;
+			rightArm.zRot = rightArm.getInitRotZ() + pose.rightArmRotZ;
 		}
 		if (leftArm != null) {
-			leftArm.xRot += pose.leftArmRotX;
-			leftArm.yRot += pose.leftArmRotY;
-			leftArm.zRot += pose.leftArmRotZ;
+			leftArm.xRot = leftArm.getInitRotX() + pose.leftArmRotX + 0.35F * pose.leftForeArmRotX;
+			leftArm.yRot = leftArm.getInitRotY() + pose.leftArmRotY;
+			leftArm.zRot = leftArm.getInitRotZ() + pose.leftArmRotZ;
 		}
 		if (body != null) {
 			body.xRot += pose.bodyRotX;
@@ -78,53 +79,38 @@ public final class MaidBoneAnimHelper {
 			return;
 		}
 		Map<String, AnimatedGeoBone> bones = model.bones();
-		AnimatedGeoBone rightArm = model.rightArm() != null
-				? model.rightArm()
-				: firstGeo(bones, "RightArm", "armRight", "RightArm2");
+		AnimatedGeoBone rightArm = firstGeo(bones, "RightArm", "armRight");
+		if (rightArm == null) {
+			rightArm = model.rightArm();
+		}
 		AnimatedGeoBone rightFore = firstGeo(bones, "RightForeArm", "armRightFore", "RightHand");
-		AnimatedGeoBone leftArm = model.leftArm() != null
-				? model.leftArm()
-				: firstGeo(bones, "LeftArm", "armLeft", "LeftArm2");
+		AnimatedGeoBone leftArm = firstGeo(bones, "LeftArm", "armLeft");
+		if (leftArm == null) {
+			leftArm = model.leftArm();
+		}
 		AnimatedGeoBone leftFore = firstGeo(bones, "LeftForeArm", "armLeftFore", "LeftHand");
 		AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body");
 
-		if (pose.celebrateActive) {
-			if (rightArm != null) {
-				float initX = rightArm.getInitialSnapshot().rotationValueX;
-				float initY = rightArm.getInitialSnapshot().rotationValueY;
-				float initZ = rightArm.getInitialSnapshot().rotationValueZ;
-				rightArm.setRotation(initX + pose.rightArmRotX, initY + pose.rightArmRotY, initZ + pose.rightArmRotZ);
-			}
-			if (rightFore != null) {
-				rightFore.setRotationX(rightFore.getInitialSnapshot().rotationValueX + pose.rightForeArmRotX);
-			}
-			if (leftArm != null) {
-				float initX = leftArm.getInitialSnapshot().rotationValueX;
-				float initY = leftArm.getInitialSnapshot().rotationValueY;
-				float initZ = leftArm.getInitialSnapshot().rotationValueZ;
-				leftArm.setRotation(initX + pose.leftArmRotX, initY + pose.leftArmRotY, initZ + pose.leftArmRotZ);
-			}
-			if (leftFore != null) {
-				leftFore.setRotationX(leftFore.getInitialSnapshot().rotationValueX + pose.leftForeArmRotX);
-			}
-			if (body != null) {
-				body.addRotation(pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);
-			}
-			return;
-		}
-
+		// 权威写入 initialSnapshot + pose，彻底不被 GeckoLib idle / swing_hand 动画控制器覆盖或抵消
 		if (rightArm != null) {
-			float extraPitch = rightFore == null ? (0.42F * pose.rightForeArmRotX) : 0.0F;
-			rightArm.addRotation(pose.rightArmRotX + extraPitch, pose.rightArmRotY, pose.rightArmRotZ);
+			float initX = rightArm.getInitialSnapshot().rotationValueX;
+			float initY = rightArm.getInitialSnapshot().rotationValueY;
+			float initZ = rightArm.getInitialSnapshot().rotationValueZ;
+			float extraPitch = (!pose.celebrateActive && rightFore == null) ? (0.45F * pose.rightForeArmRotX) : 0.0F;
+			rightArm.setRotation(initX + pose.rightArmRotX + extraPitch, initY + pose.rightArmRotY, initZ + pose.rightArmRotZ);
 		}
 		if (rightFore != null) {
-			rightFore.addRotationX(pose.rightForeArmRotX);
+			rightFore.setRotationX(rightFore.getInitialSnapshot().rotationValueX + pose.rightForeArmRotX);
 		}
 		if (leftArm != null) {
-			leftArm.addRotation(pose.leftArmRotX, pose.leftArmRotY, pose.leftArmRotZ);
+			float initX = leftArm.getInitialSnapshot().rotationValueX;
+			float initY = leftArm.getInitialSnapshot().rotationValueY;
+			float initZ = leftArm.getInitialSnapshot().rotationValueZ;
+			float extraLeft = (!pose.celebrateActive && leftFore == null) ? (0.35F * pose.leftForeArmRotX) : 0.0F;
+			leftArm.setRotation(initX + pose.leftArmRotX + extraLeft, initY + pose.leftArmRotY, initZ + pose.leftArmRotZ);
 		}
 		if (leftFore != null) {
-			leftFore.addRotationX(pose.leftForeArmRotX);
+			leftFore.setRotationX(leftFore.getInitialSnapshot().rotationValueX + pose.leftForeArmRotX);
 		}
 		if (body != null) {
 			body.addRotation(pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);

@@ -470,6 +470,9 @@ public final class BallSportsClientState {
 		smashMeter = 0.0F;
 		smashActive = false;
 		badmintonTier = 5;
+		badmintonServeStyle = BadmintonServeStyle.BACKHAND;
+		badmintonServePressed = false;
+		badmintonServePressStartNanos = 0L;
 		badmintonPressed = false;
 		badmintonPressRight = false;
 		badmintonPressStartNanos = 0L;
@@ -487,23 +490,34 @@ public final class BallSportsClientState {
 	// 羽毛球独立动作类型 / 1~9 档位 / 专属非线性动画计时（严禁与乒乓球共用引拍/挥拍曲线）
 	// ==================================================================
 
+	public enum BadmintonServeStyle {
+		BACKHAND,
+		FOREHAND
+	}
+
 	public enum BadmintonMotionType {
 		NONE,
 		HIGH_CLEAR_DRIVE,
 		JUMP_SMASH,
 		UNDERHAND_SCOOP,
-		BADMINTON_SERVE
+		BADMINTON_SERVE_BACKHAND,
+		BADMINTON_SERVE_FOREHAND
 	}
 
 	public static final long BADMINTON_TAP_THRESHOLD_NANOS = 150_000_000L;
 	public static final long BADMINTON_HOLD_FULL_NANOS = 900_000_000L;
+	public static final long BADMINTON_SERVE_TAP_NANOS = 140_000_000L;
+	public static final long BADMINTON_SERVE_FULL_NANOS = 750_000_000L;
 	private static final long BADMINTON_VISUAL_CHARGE_NANOS = 420_000_000L;
 	private static final long BADMINTON_CLEAR_SWING_NANOS = 420_000_000L;
 	private static final long BADMINTON_SMASH_SWING_NANOS = 480_000_000L;
 	private static final long BADMINTON_SCOOP_SWING_NANOS = 360_000_000L;
-	private static final long BADMINTON_SERVE_SWING_NANOS = 460_000_000L;
+	private static final long BADMINTON_SERVE_SWING_NANOS = 520_000_000L;
 
 	private static int badmintonTier = 5;
+	private static BadmintonServeStyle badmintonServeStyle = BadmintonServeStyle.BACKHAND;
+	private static boolean badmintonServePressed = false;
+	private static long badmintonServePressStartNanos = 0L;
 	private static boolean badmintonPressed = false;
 	private static boolean badmintonPressRight = false;
 	private static long badmintonPressStartNanos = 0L;
@@ -515,6 +529,66 @@ public final class BallSportsClientState {
 	private static boolean badmintonSwingAirborne = false;
 	private static float matchStamina = com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
 	private static boolean matchStaminaActive = false;
+
+	public static BadmintonServeStyle badmintonServeStyle() {
+		return badmintonServeStyle;
+	}
+
+	public static BadmintonServeStyle toggleBadmintonServeStyle() {
+		badmintonServeStyle = (badmintonServeStyle == BadmintonServeStyle.BACKHAND)
+				? BadmintonServeStyle.FOREHAND
+				: BadmintonServeStyle.BACKHAND;
+		return badmintonServeStyle;
+	}
+
+	public static void startBadmintonServePress() {
+		badmintonPressed = false;
+		badmintonPressStartNanos = 0L;
+		badmintonSwingActive = false;
+		badmintonServePressed = true;
+		badmintonServePressStartNanos = System.nanoTime();
+		badmintonMotionType = badmintonServeStyle == BadmintonServeStyle.BACKHAND
+				? BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+				: BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
+	}
+
+	public static boolean isBadmintonServePressed() {
+		return badmintonServePressed;
+	}
+
+	public static boolean isBadmintonServeHoldActive() {
+		return badmintonServePressed && badmintonServePressStartNanos > 0L
+				&& (System.nanoTime() - badmintonServePressStartNanos) >= BADMINTON_SERVE_TAP_NANOS;
+	}
+
+	public static float badmintonServeVisualChargeRatio() {
+		if (!badmintonServePressed || badmintonServePressStartNanos <= 0L) {
+			return 0.0F;
+		}
+		long elapsed = Math.max(0L, System.nanoTime() - badmintonServePressStartNanos);
+		return MathHelper.clamp((float) elapsed / (float) BADMINTON_SERVE_FULL_NANOS, 0.0F, 1.0F);
+	}
+
+	public static float badmintonServeHoldPower() {
+		if (!badmintonServePressed || badmintonServePressStartNanos <= 0L) {
+			return 0.0F;
+		}
+		long elapsed = Math.max(0L, System.nanoTime() - badmintonServePressStartNanos);
+		if (elapsed < BADMINTON_SERVE_TAP_NANOS) {
+			return -1.0F;
+		}
+		float frac = MathHelper.clamp(
+				(float) (elapsed - BADMINTON_SERVE_TAP_NANOS) / (float) (BADMINTON_SERVE_FULL_NANOS - BADMINTON_SERVE_TAP_NANOS),
+				0.0F, 1.0F);
+		return MathHelper.lerp(frac, 0.08F, 1.00F);
+	}
+
+	public static float endBadmintonServePress() {
+		float p = badmintonServeHoldPower();
+		badmintonServePressed = false;
+		badmintonServePressStartNanos = 0L;
+		return p;
+	}
 
 	public static int badmintonTier() {
 		return badmintonTier;
@@ -587,7 +661,8 @@ public final class BallSportsClientState {
 			badmintonSwingDurationNanos = BADMINTON_SMASH_SWING_NANOS;
 		} else if (badmintonMotionType == BadmintonMotionType.UNDERHAND_SCOOP) {
 			badmintonSwingDurationNanos = BADMINTON_SCOOP_SWING_NANOS;
-		} else if (badmintonMotionType == BadmintonMotionType.BADMINTON_SERVE) {
+		} else if (badmintonMotionType == BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+				|| badmintonMotionType == BadmintonMotionType.BADMINTON_SERVE_FOREHAND) {
 			badmintonSwingDurationNanos = BADMINTON_SERVE_SWING_NANOS;
 		} else {
 			badmintonSwingDurationNanos = BADMINTON_CLEAR_SWING_NANOS;
@@ -631,6 +706,8 @@ public final class BallSportsClientState {
 	public static void cancelBadmintonPress() {
 		badmintonPressed = false;
 		badmintonPressStartNanos = 0L;
+		badmintonServePressed = false;
+		badmintonServePressStartNanos = 0L;
 		badmintonSwingActive = false;
 		badmintonMotionType = BadmintonMotionType.NONE;
 	}

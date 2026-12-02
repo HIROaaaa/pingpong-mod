@@ -92,23 +92,49 @@ public class HeldItemRendererMixin {
 				|| item.isOf(ModItems.GIANT_MAID_PINGPONG_PADDLE);
 		boolean isBadminton = item.getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem
 				|| item.getItem() instanceof com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
+		MinecraftClient mc = MinecraftClient.getInstance();
+		AbstractClientPlayerEntity localPlayer = mc.player;
+		boolean servePressedOffhand = localPlayer == entity && BallSportsClientState.isBadmintonServePressed();
+		boolean serveSwingingOffhand = localPlayer == entity && BallSportsClientState.isBadmintonSwinging()
+				&& (BallSportsClientState.badmintonMotionType() == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+				|| BallSportsClientState.badmintonMotionType() == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND);
+		boolean serveReadyStance = localPlayer == entity && !servePressedOffhand && !serveSwingingOffhand
+				&& entity.getMainHandStack().getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem
+				&& mc.world != null
+				&& !com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(mc.world, entity.getPos());
 		boolean isOffhandShuttle = item.isOf(ModItems.SHUTTLECOCK)
 				&& (mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND || mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND)
-				&& entity == MinecraftClient.getInstance().player
-				&& BallSportsClientState.isBadmintonSwinging()
-				&& BallSportsClientState.badmintonMotionType() == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE;
+				&& (servePressedOffhand || serveSwingingOffhand || serveReadyStance);
 		if (!isPingPong && !isBadminton && !isOffhandShuttle) {
 			return;
 		}
 		if (isOffhandShuttle) {
 			matrices.push();
 			this.ballsports$pushedInRenderItem = true;
+			BallSportsClientState.BadmintonMotionType sm = serveSwingingOffhand
+					? BallSportsClientState.badmintonMotionType()
+					: (BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
+					? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+					: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND);
 			BallSportsAnimations.BadmintonPhases bp = BallSportsAnimations.computeBadmintonPhases(
-					true, BallSportsClientState.badmintonSwingProgress(), false, 0.0F, 0.0F,
-					BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE);
+					serveSwingingOffhand, BallSportsClientState.badmintonSwingProgress(),
+					servePressedOffhand,
+					servePressedOffhand ? BallSportsClientState.badmintonServeVisualChargeRatio() : 0.0F,
+					serveSwingingOffhand ? BallSportsClientState.badmintonSwingStartWindup() : 0.0F,
+					sm);
 			float sign = leftHanded ? 1.0F : -1.0F;
-			matrices.translate(0.18F * sign * bp.windup, -0.14F * bp.windup + 0.06F * bp.strike,
-					-0.16F * Math.max(bp.windup, 0.35F * bp.strike));
+			if (sm == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND) {
+				// 反手发球副手：抬至胸前正中央稳稳持球，蓄力悬停，松手瞬间微微下沉撤回
+				float readyW = serveReadyStance ? 0.45F : Math.max(0.45F * (1.0F - bp.strike), bp.windup);
+				matrices.translate(0.28F * sign * readyW, -0.02F * readyW - 0.10F * bp.strike,
+						-0.22F * Math.max(readyW, 0.20F * bp.strike));
+			} else {
+				// 正手发球副手：伸向持拍手一侧（屏幕偏右）水平持球，松手瞬间向右下明显放球下落
+				float readyW = serveReadyStance ? 0.50F : Math.max(0.50F * (1.0F - bp.strike), bp.windup);
+				matrices.translate(0.44F * sign * readyW + 0.08F * sign * bp.strike,
+						-0.06F * readyW - 0.20F * bp.strike,
+						-0.24F * Math.max(readyW, 0.30F * bp.strike));
+			}
 			return;
 		}
 		// 胜利庆祝期间纯客户端跳过女仆手持羽毛球拍渲染（同时覆盖 Bedrock 与 GeckoLib 手持渲染层，不改动服务端物品栏）
@@ -129,7 +155,6 @@ public class HeldItemRendererMixin {
 		matrices.push();
 		this.ballsports$pushedInRenderItem = true;
 
-		MinecraftClient mc = MinecraftClient.getInstance();
 		float tickDelta = firstPerson ? this.ballsports$firstPersonTickDelta : mc.getTickDelta();
 		ClientPlayerEntity self = mc.player;
 		boolean isSelf = entity == self;
@@ -146,11 +171,18 @@ public class HeldItemRendererMixin {
 			float progress;
 			boolean airborne = !entity.isOnGround();
 			if (isSelf) {
-				boolean charging = BallSportsClientState.isBadmintonPressed();
+				boolean serveCharging = BallSportsClientState.isBadmintonServePressed();
+				boolean charging = serveCharging || BallSportsClientState.isBadmintonPressed();
 				boolean swinging = BallSportsClientState.isBadmintonSwinging();
-				float chargeRatio = charging ? BallSportsClientState.badmintonVisualChargeRatio() : 0.0F;
+				float chargeRatio = serveCharging
+						? BallSportsClientState.badmintonServeVisualChargeRatio()
+						: (charging ? BallSportsClientState.badmintonVisualChargeRatio() : 0.0F);
 				progress = BallSportsClientState.badmintonSwingProgress();
-				if (charging) {
+				if (serveCharging) {
+					motion = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
+							? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+							: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
+				} else if (charging) {
 					motion = BallSportsClientState.isBadmintonPressRight()
 							? BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP
 							: (!entity.isOnGround()
@@ -159,6 +191,13 @@ public class HeldItemRendererMixin {
 				} else if (swinging) {
 					motion = BallSportsClientState.badmintonMotionType();
 					airborne = airborne || BallSportsClientState.isBadmintonSwingAirborne();
+				} else if (serveReadyStance) {
+					// 持拍 + 副手持球待机时直接微显当前选定发球准备姿（反手胸前横架 / 正手右侧沉降）
+					charging = true;
+					chargeRatio = 0.26F;
+					motion = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
+							? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+							: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
 				} else {
 					motion = BallSportsClientState.BadmintonMotionType.NONE;
 				}
@@ -170,8 +209,10 @@ public class HeldItemRendererMixin {
 				StrokeType stroke = pose.stroke != null ? pose.stroke : StrokeType.DRIVE_FOREHAND;
 				boolean swinging = pose.swingTicks > 0;
 				progress = PaddlePoseCache.swingProgressOf(pose, tickDelta);
-				if (stroke == StrokeType.BADMINTON_SERVE) {
-					motion = BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE;
+				if (stroke == StrokeType.BADMINTON_SERVE_BACKHAND) {
+					motion = BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND;
+				} else if (stroke == StrokeType.BADMINTON_SERVE_FOREHAND) {
+					motion = BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
 				} else if (stroke.isPush()) {
 					motion = BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP;
 				} else if (stroke.isChop()) {

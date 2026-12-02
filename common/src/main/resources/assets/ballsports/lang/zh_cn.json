@@ -320,5 +320,12 @@
 	"task.ballsports.ball_sports.condition.hold_ball_sports_racket": "主手装备女仆乒乓球拍或女仆羽毛球拍",
 	"task.ballsports.ball_sports.enable_condition.hold_ball_sports_racket": "需主手装备女仆专用球拍",
 	"gui.ballsports.settings.badminton_speed": "羽毛球拍持拍移速：%s",
-	"gui.ballsports.settings.badminton_speed_lvl": "速度 %d 级"
+	"gui.ballsports.settings.badminton_speed_lvl": "速度 %d 级",
+	"key.ballsports.switch_serve_style": "切换羽毛球发球方式",
+	"hud.ballsports.badminton.serve_backhand": "发球方式：反手发球（按 C 切换）",
+	"hud.ballsports.badminton.serve_forehand": "发球方式：正手发球（按 C 切换）",
+	"hud.ballsports.badminton.serve_charge": "%s · 发球蓄力 %d%%（松手发球）",
+	"hud.ballsports.badminton.serve_switched_backhand": "发球方式：反手发球",
+	"hud.ballsports.badminton.serve_switched_forehand": "发球方式：正手发球",
+	"stroke.ballsports.badminton_serve": "发球"
 }

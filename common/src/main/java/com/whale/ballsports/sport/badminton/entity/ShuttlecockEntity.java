@@ -127,11 +127,13 @@ public class ShuttlecockEntity extends Entity {
 	}
 
 	/**
-	 * 羽毛球专属一步式低手发球（禁止高抛补拍）：
-	 * 于持拍者身前腰部以下高度生成实体，并立即以合法低手发球速度射出。
+	 * 羽毛球专属发球生成入口（禁止高抛补拍）：
+	 * - {@code backhandStyle == true}（反手发球）：身前胸腹低位（玩家 y+1.05，女仆 y+0.96）放出；
+	 * - {@code backhandStyle == false}（正手发球）：持拍右手侧腰下位置（向右偏 0.25 格，玩家 y+0.92，女仆 y+0.88）放出。
 	 */
 	public static ShuttlecockEntity launchUnderhandServe(World world, LivingEntity server, Vec3d velocity,
-														 boolean maidOwned, BlockPos boardPos, int hitterSide) {
+														 boolean backhandStyle, boolean maidOwned,
+														 BlockPos boardPos, int hitterSide) {
 		ShuttlecockEntity shuttle = new ShuttlecockEntity(ModEntities.SHUTTLECOCK, world);
 		Vec3d flat = new Vec3d(velocity.x, 0.0, velocity.z);
 		if (flat.lengthSquared() < 1.0e-6) {
@@ -139,9 +141,17 @@ public class ShuttlecockEntity extends Entity {
 			flat = new Vec3d(look.x, 0.0, look.z);
 		}
 		flat = flat.lengthSquared() < 1.0e-6 ? new Vec3d(0.0, 0.0, 1.0) : flat.normalize();
+		Vec3d rightFlat = new Vec3d(-flat.z, 0.0, flat.x);
 
-		double waistY = server.getY() + (maidOwned ? 0.92 : 1.00);
-		Vec3d pos = new Vec3d(server.getX() + flat.x * 0.48, waistY, server.getZ() + flat.z * 0.48);
+		double spawnY = server.getY() + (backhandStyle
+				? (maidOwned ? 0.96 : 1.05)
+				: (maidOwned ? 0.88 : 0.92));
+		double sideOffset = backhandStyle ? 0.0 : 0.25;
+		double fwdOffset = backhandStyle ? 0.50 : 0.45;
+		Vec3d pos = new Vec3d(
+				server.getX() + flat.x * fwdOffset + rightFlat.x * sideOffset,
+				spawnY,
+				server.getZ() + flat.z * fwdOffset + rightFlat.z * sideOffset);
 		shuttle.refreshPositionAndAngles(pos.x, pos.y, pos.z, server.getYaw(), -25.0F);
 		shuttle.ownerUuid = server.getUuid();
 		shuttle.serveOwnerUuid = server.getUuid();

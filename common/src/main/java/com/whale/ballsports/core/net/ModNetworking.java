@@ -137,8 +137,11 @@ public final class ModNetworking {
 		});
 
 		BallSportsServices.PLATFORM.registerC2S(BADMINTON_SERVE_CHANNEL, (server, player, buf) -> {
-			int tier = buf.isReadable() ? buf.readVarInt() : 5;
-			server.execute(() -> handleBadmintonServe(player, tier));
+			boolean backhandStyle = !buf.isReadable() || buf.readBoolean();
+			boolean useChargePower = buf.isReadable() && buf.readBoolean();
+			float chargePower = buf.isReadable() ? buf.readFloat() : 0.5F;
+			int fallbackTier = buf.isReadable() ? buf.readVarInt() : 5;
+			server.execute(() -> handleBadmintonServe(player, backhandStyle, useChargePower, chargePower, fallbackTier));
 		});
 	}
 
@@ -350,10 +353,17 @@ public final class ModNetworking {
 		});
 	}
 
-	/** 客户端发送羽毛球专属一步式低手发球（主手球拍 + 副手羽毛球 + 1~9 档位）。 */
-	public static void sendBadmintonServe(int tier) {
-		final int clampedTier = MathHelper.clamp(tier, 1, 9);
-		BallSportsServices.PLATFORM.sendToServer(BADMINTON_SERVE_CHANNEL, buf -> buf.writeVarInt(clampedTier));
+	/** 客户端发送羽毛球双模式发球（反手/正手 + 连续蓄力或回落档位）。 */
+	public static void sendBadmintonServe(boolean backhandStyle, boolean useChargePower,
+										  float chargePower, int fallbackTier) {
+		final float clampedPower = MathHelper.clamp(chargePower, 0.05F, 1.0F);
+		final int clampedTier = MathHelper.clamp(fallbackTier, 1, 9);
+		BallSportsServices.PLATFORM.sendToServer(BADMINTON_SERVE_CHANNEL, buf -> {
+			buf.writeBoolean(backhandStyle);
+			buf.writeBoolean(useChargePower);
+			buf.writeFloat(clampedPower);
+			buf.writeVarInt(clampedTier);
+		});
 	}
 
 	/** 小工具：取当前客户端手型序号（避免在发送方法里散落客户端状态引用）。 */
@@ -835,8 +845,9 @@ public final class ModNetworking {
 		}
 	}
 
-	/** 玩家一步式羽毛球专属低手发球：先同步播放 BADMINTON_SERVE 动作，约 4 tick 放球瞬间从腰下发射。 */
-	private static void handleBadmintonServe(ServerPlayerEntity player, int tier) {
+	/** 玩家双模式羽毛球发球（反手/正手 + 连续蓄力或档位）：先同步播放对应动作，约 4 tick 放球瞬间出球。 */
+	private static void handleBadmintonServe(ServerPlayerEntity player, boolean backhandStyle,
+											 boolean useChargePower, float chargePower, int fallbackTier) {
 		if (player.isRemoved() || player.isSpectator()) {
 			return;
 		}
@@ -865,13 +876,21 @@ public final class ModNetworking {
 			return;
 		}
 		long now = player.getWorld().getTime();
-		int clampedTier = MathHelper.clamp(tier, 1, 9);
-		double tierPower = com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(clampedTier);
+		int clampedTier = MathHelper.clamp(fallbackTier, 1, 9);
+		float clampedPower = MathHelper.clamp(chargePower, 0.05F, 1.0F);
+		double visualPwr = useChargePower
+				? clampedPower
+				: com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(clampedTier);
 		state.hand = PlayerHand.FOREHAND;
-		state.lastStroke = StrokeType.BADMINTON_SERVE;
-		state.swingUntil = now + 9;
-		state.swingPower = 0.40F + 0.60F * (float) tierPower;
+		state.lastStroke = backhandStyle
+				? StrokeType.BADMINTON_SERVE_BACKHAND
+				: StrokeType.BADMINTON_SERVE_FOREHAND;
+		state.swingUntil = now + 10;
+		state.swingPower = 0.40F + 0.60F * (float) visualPwr;
 		state.pendingBadmintonServeTicks = 4;
+		state.pendingBadmintonServeBackhand = backhandStyle;
+		state.pendingBadmintonServeUseCharge = useChargePower;
+		state.pendingBadmintonServePower = clampedPower;
 		state.pendingBadmintonServeTier = clampedTier;
 		PaddlePoseTracker.broadcast(player.getServer(), player, true);
 	}

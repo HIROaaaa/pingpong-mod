@@ -27,6 +27,8 @@ public final class BallSportsClient {
 
 	/** C：切换正手/反手 */
 	public static KeyBinding keySwitchHand;
+	/** C：切换羽毛球发球方式（反手发球 / 正手发球） */
+	public static KeyBinding keySwitchServeStyle;
 	/** V：切换辅助模式 / 手动模式 */
 	public static KeyBinding keyHandMode;
 	/** R：激活必杀模式 */
@@ -118,6 +120,8 @@ public final class BallSportsClient {
 	private static void registerKeyBindings(ClientPlatformHelper clientHelper) {
 		keySwitchHand = new KeyBinding(
 				"key.ballsports.switch_hand", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, "key.categories.ballsports");
+		keySwitchServeStyle = new KeyBinding(
+				"key.ballsports.switch_serve_style", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, "key.categories.ballsports");
 		keyHandMode = new KeyBinding(
 				"key.ballsports.hand_mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "key.categories.ballsports");
 		keySmashMode = new KeyBinding(
@@ -125,6 +129,7 @@ public final class BallSportsClient {
 		keyOpenSettings = new KeyBinding(
 				"key.ballsports.open_settings", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_BRACKET, "key.categories.ballsports");
 		clientHelper.registerKeyBinding(keySwitchHand);
+		clientHelper.registerKeyBinding(keySwitchServeStyle);
 		clientHelper.registerKeyBinding(keyHandMode);
 		clientHelper.registerKeyBinding(keySmashMode);
 		clientHelper.registerKeyBinding(keyOpenSettings);
@@ -226,6 +231,8 @@ public final class BallSportsClient {
 	private static void handleKeyBindings(MinecraftClient client) {
 		boolean holdingPaddle = client.player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
 		boolean holdingBadminton = client.player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
+		boolean holdingShuttle = client.player.getMainHandStack().isOf(ModItems.SHUTTLECOCK)
+				|| client.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK);
 
 		while (keySwitchHand.wasPressed()) {
 			if (!holdingPaddle) {
@@ -237,6 +244,19 @@ public final class BallSportsClient {
 					hand == PlayerHand.FOREHAND ? Formatting.AQUA : Formatting.LIGHT_PURPLE);
 			client.inGameHud.setOverlayMessage(
 					Text.translatable("hud.ballsports.hand.switched", label), false);
+		}
+
+		while (keySwitchServeStyle.wasPressed()) {
+			if (holdingBadminton || holdingShuttle) {
+				BallSportsClientState.BadmintonServeStyle next = BallSportsClientState.toggleBadmintonServeStyle();
+				String key = next == BallSportsClientState.BadmintonServeStyle.BACKHAND
+						? "hud.ballsports.badminton.serve_switched_backhand"
+						: "hud.ballsports.badminton.serve_switched_forehand";
+				client.inGameHud.setOverlayMessage(
+						Text.translatable(key).formatted(
+								next == BallSportsClientState.BadmintonServeStyle.BACKHAND ? Formatting.AQUA : Formatting.GOLD),
+						true);
+			}
 		}
 
 		while (keyHandMode.wasPressed()) {
@@ -294,14 +314,25 @@ public final class BallSportsClient {
 		if (wantServe && !serveKeyWasDown && swingCooldown <= 0) {
 			serveKeyWasDown = true;
 			useKeyWasDown = false;
-			BallSportsClientState.cancelBadmintonPress();
-			BallSportsClientState.setLastStroke(StrokeType.BADMINTON_SERVE);
-			BallSportsClientState.startBadmintonSwing(
-					BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE, 0.0F, false);
-			ModNetworking.sendBadmintonServe(BallSportsClientState.badmintonTier());
-			swingCooldown = 10;
-		} else if (!rawUseDown) {
+			BallSportsClientState.startBadmintonServePress();
+		} else if (serveKeyWasDown && (!rawUseDown || !holdingShuttleOffhand || liveRally)) {
 			serveKeyWasDown = false;
+			float visualWindup = BallSportsClientState.badmintonServeVisualChargeRatio();
+			float chargedPower = BallSportsClientState.endBadmintonServePress();
+			if (!liveRally && holdingShuttleOffhand) {
+				boolean useCharge = chargedPower >= 0.0F;
+				boolean backhand = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND;
+				BallSportsClientState.BadmintonMotionType motion = backhand
+						? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+						: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
+				BallSportsClientState.setLastStroke(backhand
+						? StrokeType.BADMINTON_SERVE_BACKHAND
+						: StrokeType.BADMINTON_SERVE_FOREHAND);
+				BallSportsClientState.startBadmintonSwing(motion, visualWindup, false);
+				ModNetworking.sendBadmintonServe(
+						backhand, useCharge, Math.max(0.05F, chargedPower), BallSportsClientState.badmintonTier());
+				swingCooldown = 8;
+			}
 		}
 
 		if (attackDown && !attackKeyWasDown && swingCooldown <= 0) {

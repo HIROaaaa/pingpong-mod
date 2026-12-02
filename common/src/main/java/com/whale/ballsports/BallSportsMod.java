@@ -254,19 +254,27 @@ public final class BallSportsMod {
 		double yawRad = Math.toRadians(player.getYaw());
 		double hx = -Math.sin(yawRad);
 		double hz = Math.cos(yawRad);
+		double rx = -hz;
+		double rz = hx;
+		boolean bh = state.pendingBadmintonServeBackhand;
 		net.minecraft.util.math.Vec3d launchOrigin = new net.minecraft.util.math.Vec3d(
-				player.getX() + hx * 0.48, player.getY() + 1.00, player.getZ() + hz * 0.48);
+				player.getX() + hx * (bh ? 0.50 : 0.45) + rx * (bh ? 0.0 : 0.25),
+				player.getY() + (bh ? 1.05 : 0.92),
+				player.getZ() + hz * (bh ? 0.50 : 0.45) + rz * (bh ? 0.0 : 0.25));
 		net.minecraft.util.math.Vec3d vel = com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry
 				.solvePlayerUnderhandServe(world, launchOrigin, player.getPos(),
-						player.getYaw(), state.pendingBadmintonServeTier, stamMul);
+						player.getYaw(), bh, state.pendingBadmintonServeUseCharge,
+						state.pendingBadmintonServePower, state.pendingBadmintonServeTier, stamMul);
 		int side = spec != null ? spec.sideSignOf(player.getPos()) : 0;
 		if (side == 0 && board != null) {
 			side = board.assignedSideSign(player.getUuid());
 		}
 		com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.launchUnderhandServe(
-				world, player, vel, false, board != null ? board.getPos() : null, side);
+				world, player, vel, bh, false, board != null ? board.getPos() : null, side);
 		if (state.staminaActive) {
-			double tierPwr = com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(state.pendingBadmintonServeTier);
+			double tierPwr = state.pendingBadmintonServeUseCharge
+					? state.pendingBadmintonServePower
+					: com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(state.pendingBadmintonServeTier);
 			state.stamina = MatchStamina.drain(state.stamina, MatchStamina.badmintonHitCost(tierPwr, false, false) * 0.6F);
 		}
 	}

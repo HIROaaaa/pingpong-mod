@@ -153,7 +153,7 @@ public final class BadmintonPredictionCache {
 	}
 
 	private static InterceptResult predictInterceptPoint(ShuttlecockEntity shuttle, BadmintonCourtGeometry.CourtSpec court, int sideSign) {
-		Vec3d p = shuttle.getPos().add(0.0, 0.12, 0.0);
+		Vec3d p = shuttle.getPos();
 		Vec3d v = shuttle.getPhysicsVelocity();
 		boolean smash = shuttle.isSmashShot();
 		Vec3d maidAxis = court.uAxis().multiply(sideSign);
@@ -166,37 +166,44 @@ public final class BadmintonPredictionCache {
 		double landW = 0.0;
 		boolean hasGroundLanding = false;
 		for (int t = 0; t < 160; t++) {
-			v = BadmintonPhysics.stepVelocity(v, smash && t < 10);
+			Vec3d prevP = p;
+			v = BadmintonPhysics.stepVelocity(v, smash && t < 6);
 			p = p.add(v);
 			Vec3d relVec = p.subtract(court.center);
 			double relU = relVec.dotProduct(maidAxis);
 			if (relU >= 0.15) {
 				enteredSide = true;
 			}
-			if (!lockedIntercept && relU > 0.45 && p.y <= court.floorY + 2.45 && p.y >= court.floorY + 0.15) {
+			double midY = p.y + 0.12;
+			if (!lockedIntercept && relU > 0.35 && midY <= court.floorY + 2.45 && midY >= court.floorY + 0.15) {
 				best = p;
-				if (p.y <= court.floorY + 1.55 && v.y <= 0.05) {
+				if (midY <= court.floorY + 1.55 && v.y <= 0.05) {
 					lockedIntercept = true;
 				}
 			}
-			if (p.y <= court.floorY + BadmintonPhysics.SHUTTLE_RADIUS) {
-				if (relU >= -0.25) {
+			if (p.y <= court.floorY) {
+				double denom = prevP.y - p.y;
+				double alpha = denom > 1.0e-6 ? MathHelper.clamp((prevP.y - court.floorY) / denom, 0.0, 1.0) : 1.0;
+				Vec3d exactLand = prevP.lerp(p, alpha);
+				Vec3d exactRel = exactLand.subtract(court.center);
+				double exactRelU = exactRel.dotProduct(maidAxis);
+				if (exactRelU >= -0.25) {
 					enteredSide = true;
 				}
 				if (!lockedIntercept) {
-					best = new Vec3d(p.x, court.floorY, p.z);
+					best = new Vec3d(exactLand.x, court.floorY, exactLand.z);
 				}
-				landU = relU;
-				landW = relVec.dotProduct(wAxis);
+				landU = exactRelU;
+				landW = exactRel.dotProduct(wAxis);
 				hasGroundLanding = true;
 				break;
 			}
 		}
-		// 落在球身后方 0.65 格蓄势迎击，避免女仆跑到落点正下方原地打转
+		// 落在球身后方 0.55 格蓄势迎击；允许跑出边线与底线白线外 2.2~2.8 格以覆盖所有压线球
 		double rawRelU = best.subtract(court.center).dotProduct(maidAxis);
-		double relU = MathHelper.clamp(rawRelU + 0.65, 1.35, court.halfAlong + 2.2);
+		double relU = MathHelper.clamp(rawRelU + 0.55, 0.75, court.halfAlong + 2.8);
 		double relW = MathHelper.clamp(best.subtract(court.center).dotProduct(wAxis),
-				-(court.halfAcrossDoubles + 1.2), court.halfAcrossDoubles + 1.2);
+				-(court.halfAcrossDoubles + 2.2), court.halfAcrossDoubles + 2.2);
 		Vec3d centerOnSide = court.center.add(maidAxis.multiply(relU)).add(wAxis.multiply(relW));
 		return new InterceptResult(new Vec3d(centerOnSide.x, court.floorY, centerOnSide.z),
 				enteredSide, landU, landW, hasGroundLanding);
@@ -234,7 +241,7 @@ public final class BadmintonPredictionCache {
 		}
 
 		Vec3d uAxis = court.uAxis();
-		Box box = Box.of(court.center, 44.0, 14.0, 44.0);
+		Box box = Box.of(court.center, 56.0, 32.0, 56.0);
 		List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box,
 				m -> m != null && m.isAlive()
 						&& m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
@@ -273,9 +280,9 @@ public final class BadmintonPredictionCache {
 			double blendedW = MathHelper.lerp(0.28, baseW, MathHelper.clamp(relW, -court.halfAcrossDoubles, court.halfAcrossDoubles));
 			Vec3d p = court.center.add(maidAxis.multiply(targetU)).add(wAxis.multiply(blendedW));
 			Vec3d separated = applyTeammateSeparation(world, maid, new Vec3d(p.x, court.floorY, p.z));
-			double safeU = MathHelper.clamp(separated.subtract(court.center).dotProduct(maidAxis), 1.8, court.halfAlong + 2.5);
+			double safeU = MathHelper.clamp(separated.subtract(court.center).dotProduct(maidAxis), 1.1, court.halfAlong + 2.8);
 			double safeW = MathHelper.clamp(separated.subtract(court.center).dotProduct(wAxis),
-					-(court.halfAcrossDoubles + 0.8), court.halfAcrossDoubles + 0.8);
+					-(court.halfAcrossDoubles + 2.0), court.halfAcrossDoubles + 2.0);
 			Vec3d clamped = court.center.add(maidAxis.multiply(safeU)).add(wAxis.multiply(safeW));
 			return new Vec3d(clamped.x, court.floorY, clamped.z);
 		}

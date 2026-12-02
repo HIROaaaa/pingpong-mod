@@ -288,26 +288,52 @@ public final class BadmintonCourtGeometry {
 	}
 
 	/**
-	 * 玩家羽毛球专属低手发球弹道求解：
-	 * - 水平方向严格按玩家 {@code playerYaw} 发射；
-	 * - 1~3 档：低平贴网短发球（仰角 +22° ~ +30°）；
-	 * - 4~9 档：正手低手高远发球（仰角 +42° ~ +58°）。
+	 * 玩家羽毛球双模式发球弹道求解（支持反手发球 & 正手发球 + 连续蓄力 / 档位）：
+	 * - {@code backhandStyle == true}（反手发球）：低蓄力极其贴网低平短发（+18°~+26°），高蓄力平快偷后场（+34°~+46°）；
+	 * - {@code backhandStyle == false}（正手发球）：中低蓄力柔和中长发球（+28°~+42°），高蓄力深底线高远发球（+44°~+60°）。
 	 */
 	public static Vec3d solvePlayerUnderhandServe(World world, Vec3d launchOrigin, Vec3d playerPos,
-												  float playerYaw, int tier, double staminaSpeedMul) {
+												  float playerYaw, boolean backhandStyle,
+												  boolean useChargePower, float chargePower, int tier,
+												  double staminaSpeedMul) {
 		int t = MathHelper.clamp(tier, 1, 9);
 		double stamMul = MathHelper.clamp(staminaSpeedMul, 0.65, 1.15);
 		double yawRad = Math.toRadians(playerYaw);
 		double horizX = -Math.sin(yawRad);
 		double horizZ = Math.cos(yawRad);
 
-		boolean shortServe = t <= 3;
-		double elevDeg = shortServe
-				? MathHelper.lerp((t - 1) / 2.0, 22.0, 30.0)
-				: MathHelper.lerp((t - 4) / 5.0, 42.0, 58.0);
-		double baseSpeed = (shortServe
-				? MathHelper.lerp((t - 1) / 2.0, 0.78, 0.98)
-				: MathHelper.lerp((t - 4) / 5.0, 1.16, 1.72)) * stamMul;
+		double p = useChargePower
+				? MathHelper.clamp(chargePower, 0.05, 1.0)
+				: (t <= 3 ? MathHelper.lerp((t - 1) / 2.0, 0.08, 0.36) : MathHelper.lerp((t - 4) / 5.0, 0.48, 1.0));
+
+		double elevDeg;
+		double baseSpeed;
+		double targetU;
+		if (backhandStyle) {
+			if (p <= 0.45) {
+				double k = MathHelper.clamp(p / 0.45, 0.0, 1.0);
+				elevDeg = MathHelper.lerp(k, 18.0, 26.0);
+				baseSpeed = MathHelper.lerp(k, 0.72, 0.94) * stamMul;
+				targetU = MathHelper.lerp(k, FRONT_SERVICE_LINE_U + 0.55, FRONT_SERVICE_LINE_U + 2.35);
+			} else {
+				double k = MathHelper.clamp((p - 0.45) / 0.55, 0.0, 1.0);
+				elevDeg = MathHelper.lerp(k, 34.0, 46.0);
+				baseSpeed = MathHelper.lerp(k, 1.05, 1.56) * stamMul;
+				targetU = MathHelper.lerp(k, 7.2, COURT_HALF_ALONG - 0.95);
+			}
+		} else {
+			if (p <= 0.45) {
+				double k = MathHelper.clamp(p / 0.45, 0.0, 1.0);
+				elevDeg = MathHelper.lerp(k, 28.0, 42.0);
+				baseSpeed = MathHelper.lerp(k, 0.80, 1.12) * stamMul;
+				targetU = MathHelper.lerp(k, FRONT_SERVICE_LINE_U + 0.90, 7.2);
+			} else {
+				double k = MathHelper.clamp((p - 0.45) / 0.55, 0.0, 1.0);
+				elevDeg = MathHelper.lerp(k, 44.0, 60.0);
+				baseSpeed = MathHelper.lerp(k, 1.18, 1.82) * stamMul;
+				targetU = MathHelper.lerp(k, 8.2, COURT_HALF_ALONG - 0.85);
+			}
+		}
 
 		double elevRad = Math.toRadians(elevDeg);
 		Vec3d velocity = new Vec3d(
@@ -323,20 +349,17 @@ public final class BadmintonCourtGeometry {
 				double forwardDot = horizX * oppDir.x + horizZ * oppDir.z;
 				if (forwardDot > 0.25) {
 					double netTopY = court.floorY + court.netHeight;
-					double targetU = shortServe
-							? FRONT_SERVICE_LINE_U + 0.8 + (t - 1) * 0.45
-							: MathHelper.clamp(6.8 + (t - 4) * 0.92, 6.5, court.halfAlong - 0.95);
 					double bestDiff = Double.MAX_VALUE;
 					Vec3d bestCand = null;
-					double spMin = shortServe ? 0.68 : 0.98;
-					double spMax = shortServe ? 1.25 : 1.95;
+					double spMin = p <= 0.45 ? 0.64 : 0.98;
+					double spMax = p <= 0.45 ? 1.28 : 2.05;
 					for (double sp = spMin; sp <= spMax; sp += 0.04) {
 						Vec3d cand = new Vec3d(
 								horizX * Math.cos(elevRad) * sp,
 								Math.sin(elevRad) * sp,
 								horizZ * Math.cos(elevRad) * sp);
-						Vec3d land = simulateLanding(launchOrigin, cand, court, oppDir, netTopY, 0.24, false);
-						if (land != null && land.x >= FRONT_SERVICE_LINE_U * 0.6 && land.x <= court.halfAlong - 0.45) {
+						Vec3d land = simulateLanding(launchOrigin, cand, court, oppDir, netTopY, 0.22, false);
+						if (land != null && land.x >= FRONT_SERVICE_LINE_U * 0.65 && land.x <= court.halfAlong - 0.45) {
 							double diff = Math.abs(land.x - targetU);
 							if (diff < bestDiff) {
 								bestDiff = diff;

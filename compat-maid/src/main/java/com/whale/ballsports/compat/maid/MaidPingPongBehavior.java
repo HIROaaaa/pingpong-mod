@@ -425,7 +425,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 					PingPongBallEntity.tossFromMaid(world, maid, oppFront.subtract(maid.getPos()).normalize(), tossSpeed);
 					com.whale.ballsports.core.net.ModNetworking.broadcastEntityAnim(
 							world, maid, com.whale.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
-							PlayerHand.FOREHAND, StrokeType.PUSH_FOREHAND, 0.40F, 8, 0);
+							PlayerHand.FOREHAND, StrokeType.PUSH_FOREHAND, 0.45F, 10, 0);
 					world.playSound(null, maid.getX(), maid.getY(), maid.getZ(),
 							SoundEvents.ENTITY_SNOWBALL_THROW, SoundCategory.NEUTRAL, 0.55F, 1.25F);
 					if (isGiantTable) {
@@ -664,7 +664,9 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			if (dynamicMiss > 0.0 && maid.getRandom().nextDouble() < dynamicMiss) {
 				this.missedThisBall = true;
 				this.hitCooldownTicks = 12;
-				maid.swingHand(Hand.MAIN_HAND);
+				com.whale.ballsports.core.net.ModNetworking.broadcastEntityAnim(
+						world, maid, com.whale.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
+						PlayerHand.FOREHAND, StrokeType.DRIVE_FOREHAND, 0.35F, 10, 0);
 				world.playSound(null, maid.getX(), maid.getY(), maid.getZ(),
 						SoundEvents.ENTITY_PLAYER_ATTACK_WEAK, SoundCategory.NEUTRAL, 0.25F, 1.5F);
 				return;
@@ -913,13 +915,12 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		}
 
 		snapFacingToward(maid, targetPoint);
-		maid.swingHand(Hand.MAIN_HAND);
 		StrokeType animStroke = maidSmash
 				? (hand == PlayerHand.BACKHAND ? StrokeType.CHOP_BACKHAND : StrokeType.CHOP_FOREHAND)
 				: stroke;
 		com.whale.ballsports.core.net.ModNetworking.broadcastEntityAnim(
 				world, maid, com.whale.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
-				hand, animStroke, (float) power, maidSmash ? 10 : 8, 0);
+				hand, animStroke, (float) power, maidSmash ? 11 : 10, 0);
 		boolean hitOk = maidSmash
 				? ball.hitBySmash(maid, TableGeometry.captureContext(world, maid, ball), spin, sideTilt * 0.55,
 				smashCap, 1.0, smashCap)

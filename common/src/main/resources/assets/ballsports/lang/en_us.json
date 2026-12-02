@@ -320,5 +320,12 @@
 	"task.ballsports.ball_sports.condition.hold_ball_sports_racket": "Requires a Maid Ping Pong Paddle or Maid Badminton Racket in main hand",
 	"task.ballsports.ball_sports.enable_condition.hold_ball_sports_racket": "Hold any maid sport racket in main hand",
 	"gui.ballsports.settings.badminton_speed": "Badminton Racket Speed: %s",
-	"gui.ballsports.settings.badminton_speed_lvl": "Speed %d"
+	"gui.ballsports.settings.badminton_speed_lvl": "Speed %d",
+	"key.ballsports.switch_serve_style": "Switch Badminton Serve Style",
+	"hud.ballsports.badminton.serve_backhand": "Serve: Backhand ([C] Switch)",
+	"hud.ballsports.badminton.serve_forehand": "Serve: Forehand ([C] Switch)",
+	"hud.ballsports.badminton.serve_charge": "%s · Power %d%% (Release to Serve)",
+	"hud.ballsports.badminton.serve_switched_backhand": "Badminton Serve Style: Backhand",
+	"hud.ballsports.badminton.serve_switched_forehand": "Badminton Serve Style: Forehand",
+	"stroke.ballsports.badminton_serve": "Serve"
 }
