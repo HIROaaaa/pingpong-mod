@@ -274,8 +274,14 @@ public final class BallSportsClient {
 		boolean noScreen = client.currentScreen == null;
 		boolean attackDown = client.options.attackKey.isPressed() && noScreen;
 		boolean holdingShuttleOffhand = client.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK);
+		boolean liveRally = client.world != null
+				&& com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(
+				client.world, client.player.getPos());
+		boolean usingItem = client.player.isUsingItem();
 		boolean useDown = client.options.useKey.isPressed() && noScreen
-				&& !holdingShuttleOffhand && !client.player.isSneaking();
+				&& !usingItem
+				&& (!holdingShuttleOffhand || liveRally)
+				&& !client.player.isSneaking();
 
 		if (swingCooldown > 0) {
 			swingCooldown--;
@@ -286,13 +292,18 @@ public final class BallSportsClient {
 			BallSportsClientState.startBadmintonPress(false);
 		} else if (!attackDown && attackKeyWasDown) {
 			attackKeyWasDown = false;
+			float visualWindup = BallSportsClientState.badmintonVisualChargeRatio();
 			double p = BallSportsClientState.endBadmintonPress();
 			boolean airborne = !client.player.isOnGround();
-			StrokeType shotStroke = (airborne && p >= 0.55) || p >= 0.88
+			boolean smashMotion = (airborne && p >= 0.55) || p >= 0.88;
+			BallSportsClientState.BadmintonMotionType motion = smashMotion
+					? BallSportsClientState.BadmintonMotionType.JUMP_SMASH
+					: BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE;
+			StrokeType shotStroke = smashMotion
 					? StrokeType.CHOP_FOREHAND
 					: (p >= 0.62 ? StrokeType.LOOP_FOREHAND : StrokeType.DRIVE_FOREHAND);
 			BallSportsClientState.setLastStroke(shotStroke);
-			BallSportsClientState.startSwing(Math.sqrt(p));
+			BallSportsClientState.startBadmintonSwing(motion, visualWindup, airborne);
 			ModNetworking.sendBadmintonSwing(p, false, airborne);
 			swingCooldown = 3;
 		} else if (!attackDown) {
@@ -304,10 +315,13 @@ public final class BallSportsClient {
 			BallSportsClientState.startBadmintonPress(true);
 		} else if (!useDown && useKeyWasDown) {
 			useKeyWasDown = false;
+			float visualWindup = BallSportsClientState.badmintonVisualChargeRatio();
 			double p = BallSportsClientState.endBadmintonPress();
+			boolean airborne = !client.player.isOnGround();
 			BallSportsClientState.setLastStroke(StrokeType.PUSH_FOREHAND);
-			BallSportsClientState.startSwing(Math.sqrt(p));
-			ModNetworking.sendBadmintonSwing(p, true, !client.player.isOnGround());
+			BallSportsClientState.startBadmintonSwing(
+					BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP, visualWindup, airborne);
+			ModNetworking.sendBadmintonSwing(p, true, airborne);
 			swingCooldown = 3;
 		} else if (!useDown) {
 			useKeyWasDown = false;

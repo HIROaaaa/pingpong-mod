@@ -312,6 +312,7 @@ public class PingPongBallEntity extends Entity {
 		super(entityType, world);
 		// 重力由我们自己按 PingPongPhysics.GRAVITY 施加，这里只做标记
 		this.setNoGravity(true);
+		this.ignoreCameraFrustum = true;
 	}
 
 	// ==================================================================
@@ -2692,9 +2693,22 @@ public class PingPongBallEntity extends Entity {
 		return false;
 	}
 
-	/** 128 格内都渲染（球要飞得远）。 */
+	/** 192 格内都渲染（高远球/大球台全程可见，跳过小碰撞箱视锥裁剪）。 */
 	@Override
 	public boolean shouldRender(double distance) {
-		return distance < 128.0 * 128.0;
+		return distance < 192.0 * 192.0;
+	}
+
+	@Override
+	public boolean shouldRender(double cameraX, double cameraY, double cameraZ) {
+		double dx = this.getX() - cameraX;
+		double dy = this.getY() - cameraY;
+		double dz = this.getZ() - cameraZ;
+		return (dx * dx + dy * dy + dz * dz) < 192.0 * 192.0;
+	}
+
+	@Override
+	public net.minecraft.util.math.Box getVisibilityBoundingBox() {
+		return this.getBoundingBox().expand(1.2);
 	}
 }

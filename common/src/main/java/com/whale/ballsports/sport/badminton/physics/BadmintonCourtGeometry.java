@@ -190,10 +190,13 @@ public final class BadmintonCourtGeometry {
 	}
 
 	/**
-	 * 根据玩家实时视角朝向（Yaw / Pitch）、档位/蓄力力度、左右键与是否起跳，
-	 * 严格按玩家镜头指向的 3D 方向矢量求解羽毛球出球初速（绝不反向或篡改 Yaw/Pitch）。
+	 * 玩家羽毛球出球弹道求解：
+	 * - 左键（平抽 / 高远 / 跳杀）：按玩家实时 3D 视线方向（Yaw + Pitch）出球；
+	 * - 右键（低手兜捞 / 放网 / 防守挑高）：水平方向严格按视角 Yaw 计算（绝不因低头导致 XZ 退化），
+	 *   并强制采用 +30°~+68° 正向上仰角由下往上起球，彻底杜绝救球时朝地板砸球。
 	 */
 	public static SolvedShot solvePlayerShot(World world, Vec3d hitOrigin, Vec3d playerPos, Vec3d lookDir,
+											 float playerYaw, float playerPitch,
 											 double power, boolean rightButton, boolean airborne,
 											 boolean assistEnabled, boolean smashBuff, double staminaSpeedMul) {
 		double p = MathHelper.clamp(power, 0.12, 1.0);
@@ -201,15 +204,69 @@ public final class BadmintonCourtGeometry {
 		boolean standingSmash = !rightButton && !jumpSmash && (p >= 0.88 || smashBuff);
 		boolean isSmash = jumpSmash || standingSmash;
 
+		double stamMul = MathHelper.clamp(staminaSpeedMul, 0.55, 1.15);
+
+		if (rightButton) {
+			double yawRad = Math.toRadians(playerYaw);
+			double horizX = -Math.sin(yawRad);
+			double horizZ = Math.cos(yawRad);
+
+			double elevDeg;
+			if (p <= 0.30) {
+				elevDeg = MathHelper.lerp((p - 0.12) / 0.18, 34.0, 42.0);
+			} else if (p <= 0.65) {
+				elevDeg = MathHelper.lerp((p - 0.30) / 0.35, 42.0, 54.0);
+			} else {
+				elevDeg = MathHelper.lerp((p - 0.65) / 0.35, 54.0, 64.0);
+			}
+			elevDeg = MathHelper.clamp(elevDeg + MathHelper.clamp(-playerPitch * 0.08, -4.0, 4.0), 30.0, 68.0);
+			double baseSpeed = (0.44 + 1.38 * p) * stamMul;
+
+			double elevRad = Math.toRadians(elevDeg);
+			Vec3d dir = new Vec3d(horizX * Math.cos(elevRad), Math.sin(elevRad), horizZ * Math.cos(elevRad));
+			Vec3d velocity = dir.multiply(baseSpeed);
+
+			if (assistEnabled && world != null && playerPos != null) {
+				CourtSpec court = findCourtSpec(world, playerPos);
+				if (court != null) {
+					int mySide = court.sideSignOf(playerPos);
+					Vec3d oppDir = court.uAxis().multiply(-mySide);
+					double forwardDot = horizX * oppDir.x + horizZ * oppDir.z;
+					if (forwardDot > 0.20) {
+						double netTopY = court.floorY + court.netHeight;
+						Vec3d check = simulateLanding(hitOrigin, velocity, court, oppDir, netTopY, 0.24, false);
+						if (check == null || check.x < 1.55) {
+							double boostedElev = Math.max(elevDeg, 46.0);
+							for (double tryElev : new double[]{elevDeg, boostedElev, 56.0}) {
+								double er = Math.toRadians(MathHelper.clamp(tryElev, 30.0, 68.0));
+								Vec3d tryDir = new Vec3d(horizX * Math.cos(er), Math.sin(er), horizZ * Math.cos(er));
+								boolean found = false;
+								for (double sp = Math.max(baseSpeed, 0.90); sp <= 1.95; sp += 0.10) {
+									Vec3d cand = tryDir.multiply(sp);
+									Vec3d land = simulateLanding(hitOrigin, cand, court, oppDir, netTopY, 0.24, false);
+									if (land != null && land.x >= 1.55 && land.x <= court.halfAlong - 0.6) {
+										velocity = cand;
+										found = true;
+										break;
+									}
+								}
+								if (found) {
+									break;
+								}
+							}
+						}
+					}
+				}
+			}
+			return new SolvedShot(velocity, false, false);
+		}
+
 		Vec3d dir = lookDir != null && lookDir.lengthSquared() > 1.0e-6
 				? lookDir.normalize()
 				: new Vec3d(0.0, 0.25, 1.0).normalize();
 
 		double baseSpeed;
-		if (rightButton) {
-			// 右键网前搓/吊/挑高：短轻搓或高挑后场由 Pitch + 力度自然决定
-			baseSpeed = 0.40 + 1.25 * p;
-		} else if (jumpSmash) {
+		if (jumpSmash) {
 			// 起跳扣杀：爆发超高速贯穿下压（匹配 QUADRATIC_DRAG）
 			baseSpeed = (1.75 + 0.95 * p) * 1.10;
 		} else if (standingSmash) {
@@ -220,7 +277,7 @@ public final class BadmintonCourtGeometry {
 			baseSpeed = 0.46 + 2.04 * p;
 		}
 
-		double spd = baseSpeed * MathHelper.clamp(staminaSpeedMul, 0.55, 1.15);
+		double spd = baseSpeed * stamMul;
 		return new SolvedShot(dir.multiply(spd), isSmash, jumpSmash);
 	}
 

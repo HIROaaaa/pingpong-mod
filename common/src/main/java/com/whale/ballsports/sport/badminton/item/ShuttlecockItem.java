@@ -42,6 +42,11 @@ public class ShuttlecockItem extends Item {
 	@Override
 	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
 		ItemStack stack = user.getStackInHand(hand);
+		if (hand == Hand.OFF_HAND
+				&& user.getMainHandStack().getItem() instanceof BadmintonRacketItem
+				&& hasLiveRallyShuttleNear(world, user.getPos())) {
+			return TypedActionResult.pass(stack);
+		}
 		if (!world.isClient) {
 			BadmintonCourtGeometry.CourtSpec spec = BadmintonCourtGeometry.findCourtSpec(world, user.getPos());
 			Vec3d ref = spec != null ? spec.center : user.getPos();
@@ -56,6 +61,16 @@ public class ShuttlecockItem extends Item {
 		}
 		user.setCurrentHand(hand);
 		return TypedActionResult.consume(stack);
+	}
+
+	public static boolean hasLiveRallyShuttleNear(World world, Vec3d pos) {
+		if (world == null || pos == null) {
+			return false;
+		}
+		net.minecraft.util.math.Box box = net.minecraft.util.math.Box.of(pos, 28.0, 18.0, 28.0);
+		return !world.getEntitiesByClass(
+				ShuttlecockEntity.class, box,
+				s -> s != null && !s.isRemoved() && !s.isReturning() && !s.isPointEnded() && !s.isAwaitingServe()).isEmpty();
 	}
 
 	@Override

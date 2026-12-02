@@ -29,13 +29,13 @@ public final class ModEntities {
 		Registrar.entityType(
 				"pingpong_ball",
 				() -> BallSportsServices.PLATFORM.createEntityType(
-						PingPongBallEntity::new, SpawnGroup.MISC, 0.20F, 0.20F, 128, 1),
+						PingPongBallEntity::new, SpawnGroup.MISC, 0.20F, 0.20F, 192, 1),
 				v -> PINGPONG_BALL = v
 		);
 		Registrar.entityType(
 				"shuttlecock",
 				() -> BallSportsServices.PLATFORM.createEntityType(
-						ShuttlecockEntity::new, SpawnGroup.MISC, 0.24F, 0.24F, 128, 1),
+						ShuttlecockEntity::new, SpawnGroup.MISC, 0.24F, 0.24F, 192, 1),
 				v -> SHUTTLECOCK = v
 		);
 	}

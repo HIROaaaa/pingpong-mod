@@ -50,12 +50,15 @@ public final class BadmintonPhysics {
 		return TIER_POWERS[idx];
 	}
 
-	/** 计算单 tick 速度更新：先叠加重力，再按二次方阻力衰减（数值钳位防止极高速反向震荡）。 */
+	/** 计算单 tick 速度更新：先叠加重力，再按二次方阻力衰减（数值钳位防止极高速反向震荡与 NaN 退化）。 */
 	public static Vec3d stepVelocity(Vec3d velocity, boolean smashPhase) {
+		if (velocity == null || !Double.isFinite(velocity.x) || !Double.isFinite(velocity.y) || !Double.isFinite(velocity.z)) {
+			return Vec3d.ZERO;
+		}
 		double k = smashPhase ? (QUADRATIC_DRAG * SMASH_DRAG_SCALE) : QUADRATIC_DRAG;
 		Vec3d withGravity = new Vec3d(velocity.x, velocity.y - GRAVITY, velocity.z);
 		double speed = withGravity.length();
-		if (speed < 1.0e-7) {
+		if (speed < 1.0e-7 || !Double.isFinite(speed)) {
 			return Vec3d.ZERO;
 		}
 		// 半隐式阻尼：v / (1 + k * |v|) 保证任何极高初速都不会出现数值翻转

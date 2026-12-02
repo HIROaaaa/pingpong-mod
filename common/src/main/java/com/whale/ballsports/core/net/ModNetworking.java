@@ -800,6 +800,7 @@ public final class ModNetworking {
 			boolean smashBuff = state.smashActive && !wasServe;
 			BadmintonCourtGeometry.SolvedShot solved = BadmintonCourtGeometry.solvePlayerShot(
 					player.getWorld(), target.getPos().add(0.0, 0.12, 0.0), player.getPos(), look,
+					player.getYaw(), player.getPitch(),
 					power, rightButton, actualAirborne, assist, smashBuff, stamMul);
 			hitOk = target.hitByRacket(player, solved.velocity, power, solved.smash, solved.jumpSmash);
 			if (hitOk) {

@@ -86,6 +86,7 @@ public class ShuttlecockEntity extends Entity {
 	private long teamHitLockUntilTick = -1L;
 	private int teamHitLockSide = 0;
 	private boolean itemReturned;
+	private boolean ceilingFaultedThisPoint;
 
 	private int motionRevision = 1;
 	private int clientMotionRevision = 0;
@@ -98,6 +99,7 @@ public class ShuttlecockEntity extends Entity {
 	public ShuttlecockEntity(EntityType<? extends ShuttlecockEntity> entityType, World world) {
 		super(entityType, world);
 		this.setNoGravity(true);
+		this.ignoreCameraFrustum = true;
 	}
 
 	public static void registerReturnHandler(BiConsumer<LivingEntity, ItemStack> handler) {
@@ -271,7 +273,20 @@ public class ShuttlecockEntity extends Entity {
 
 	@Override
 	public boolean shouldRender(double distance) {
-		return distance < 128.0 * 128.0;
+		return distance < 192.0 * 192.0;
+	}
+
+	@Override
+	public boolean shouldRender(double cameraX, double cameraY, double cameraZ) {
+		double dx = this.getX() - cameraX;
+		double dy = this.getY() - cameraY;
+		double dz = this.getZ() - cameraZ;
+		return (dx * dx + dy * dy + dz * dz) < 192.0 * 192.0;
+	}
+
+	@Override
+	public Box getVisibilityBoundingBox() {
+		return this.getBoundingBox().expand(1.5);
 	}
 
 	@Override
@@ -497,23 +512,44 @@ public class ShuttlecockEntity extends Entity {
 						this.setSmashShot(false);
 						ModNetworking.broadcastShuttleMotion(this);
 					} else if (surface == BadmintonPhysics.Surface.FLOOR && normal.y > 0.5) {
-						// 羽毛球落地瞬间立即判分！
+						// 羽毛球落地瞬间立即判分（若本回合已因撞顶/撞墙判过分，则只稳稳落地不重复计分）
 						this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
 								SoundEvents.BLOCK_WOOL_STEP, SoundCategory.PLAYERS, 0.55F, 1.45F);
-						judgeLanding();
-						endPoint();
-						ModNetworking.broadcastShuttleMotion(this);
-						return;
-					} else {
-						// 撞墙直接按出界落点判负
-						this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
-								SoundEvents.BLOCK_STONE_HIT, SoundCategory.PLAYERS, 0.35F, 1.5F);
-						if (this.lastHitterSide != 0) {
-							ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -this.lastHitterSide, "badminton_out");
+						if (!this.ceilingFaultedThisPoint) {
+							judgeLanding();
 						}
 						endPoint();
 						ModNetworking.broadcastShuttleMotion(this);
 						return;
+					} else {
+						// 撞墙 / 撞顶处理：
+						// - 撞到室内球馆天花板（normal.y < -0.5）：比赛模式下记界外判分，同时令球正常向下弹落可见，绝不在高空原地冻结/消失；
+						// - 自由打球时撞顶/撞墙仅自然反弹下落并继续飞行。
+						this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+								SoundEvents.BLOCK_STONE_HIT, SoundCategory.PLAYERS, 0.35F, 1.5F);
+						ScoreboardBlockEntity activeBoard = ScoreboardMatchRegistry.findMatchBoardForShuttle(this);
+						if (normal.y < -0.5) {
+							if (bounced.y > -0.05) {
+								bounced = new Vec3d(bounced.x, -0.06, bounced.z);
+								this.setPhysicsVelocity(bounced);
+							}
+							if (activeBoard != null && !this.ceilingFaultedThisPoint && this.lastHitterSide != 0) {
+								this.ceilingFaultedThisPoint = true;
+								ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -this.lastHitterSide, "badminton_out");
+							}
+							this.setSmashShot(false);
+							ModNetworking.broadcastShuttleMotion(this);
+						} else if (activeBoard != null) {
+							if (!this.ceilingFaultedThisPoint && this.lastHitterSide != 0) {
+								this.ceilingFaultedThisPoint = true;
+								ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -this.lastHitterSide, "badminton_out");
+							}
+							endPoint();
+							ModNetworking.broadcastShuttleMotion(this);
+							return;
+						} else {
+							ModNetworking.broadcastShuttleMotion(this);
+						}
 					}
 
 					step = this.physicsVelocity.multiply(1.0 / steps);
@@ -611,6 +647,7 @@ public class ShuttlecockEntity extends Entity {
 		this.pointEndTicks = 0;
 		this.hitByServe = wasServe;
 		this.netTouchedThisShot = false;
+		this.ceilingFaultedThisPoint = false;
 		this.lastHitterUuid = hitter.getUuid();
 		int resolvedSide = courtHalfSide(hitter.getPos());
 		if (resolvedSide == 0 && !this.getWorld().isClient) {
@@ -799,10 +836,24 @@ public class ShuttlecockEntity extends Entity {
 	}
 
 	private void updateRotationFromVec(Vec3d velocity) {
+		if (velocity == null) {
+			return;
+		}
+		if (!Double.isFinite(velocity.x) || !Double.isFinite(velocity.y) || !Double.isFinite(velocity.z)) {
+			return;
+		}
 		double h = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
-		if (h > 1.0e-4 || Math.abs(velocity.y) > 1.0e-4) {
-			this.setYaw((float) (MathHelper.atan2(velocity.x, velocity.z) * 57.29577951308232));
-			this.setPitch((float) (-MathHelper.atan2(velocity.y, h) * 57.29577951308232));
+		if (h > 1.0e-4) {
+			float nextYaw = (float) (MathHelper.atan2(velocity.x, velocity.z) * 57.29577951308232);
+			float nextPitch = (float) (-MathHelper.atan2(velocity.y, h) * 57.29577951308232);
+			if (Float.isFinite(nextYaw) && Float.isFinite(nextPitch)) {
+				this.setYaw(nextYaw);
+				this.setPitch(MathHelper.clamp(nextPitch, -89.5F, 89.5F));
+			}
+		} else if (Math.abs(velocity.y) > 1.0e-4) {
+			// 纯垂直飞行/急坠与 Y 轴共线时沿用现有水平 yaw，避免 atan2(0,0) 突变，仅更新安全俯仰角
+			float nextPitch = velocity.y > 0.0 ? -88.0F : 88.0F;
+			this.setPitch(nextPitch);
 		}
 	}
 

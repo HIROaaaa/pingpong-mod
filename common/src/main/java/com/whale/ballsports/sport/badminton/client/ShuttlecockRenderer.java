@@ -25,6 +25,8 @@ public class ShuttlecockRenderer extends EntityRenderer<ShuttlecockEntity> {
 
 	private static final Identifier TEXTURE = BallSportsMod.id("textures/entity/shuttlecock.png");
 	private static final int FEATHER_SEGMENTS = 12;
+	private static final java.util.Map<ShuttlecockEntity, float[]> LAST_VALID_ANGLES =
+			java.util.Collections.synchronizedMap(new java.util.WeakHashMap<ShuttlecockEntity, float[]>());
 
 	public ShuttlecockRenderer(EntityRendererFactory.Context context) {
 		super(context);
@@ -33,15 +35,43 @@ public class ShuttlecockRenderer extends EntityRenderer<ShuttlecockEntity> {
 	}
 
 	@Override
+	public boolean shouldRender(ShuttlecockEntity entity, net.minecraft.client.render.Frustum frustum,
+								double x, double y, double z) {
+		return entity != null && entity.shouldRender(x, y, z);
+	}
+
+	@Override
 	public void render(ShuttlecockEntity entity, float yaw, float tickDelta, MatrixStack matrices,
 					   VertexConsumerProvider vertexConsumers, int light) {
 		matrices.push();
 		matrices.translate(0.0, 0.12, 0.0);
 
-		float lerpYaw = MathHelper.lerpAngleDegrees(tickDelta, entity.prevYaw, entity.getYaw());
-		float lerpPitch = MathHelper.lerp(tickDelta, entity.prevPitch, entity.getPitch());
+		float rawPrevYaw = Float.isFinite(entity.prevYaw) ? entity.prevYaw : entity.getYaw();
+		float rawCurYaw = Float.isFinite(entity.getYaw()) ? entity.getYaw() : rawPrevYaw;
+		float rawPrevPitch = Float.isFinite(entity.prevPitch) ? entity.prevPitch : entity.getPitch();
+		float rawCurPitch = Float.isFinite(entity.getPitch()) ? entity.getPitch() : rawPrevPitch;
+
+		float lerpYaw = MathHelper.lerpAngleDegrees(tickDelta, rawPrevYaw, rawCurYaw);
+		float lerpPitch = MathHelper.lerp(tickDelta, rawPrevPitch, rawCurPitch);
+		float[] cached = LAST_VALID_ANGLES.get(entity);
+		if (!Float.isFinite(lerpYaw) || !Float.isFinite(lerpPitch)) {
+			if (cached != null) {
+				lerpYaw = cached[0];
+				lerpPitch = cached[1];
+			} else {
+				lerpYaw = 0.0F;
+				lerpPitch = 0.0F;
+			}
+		} else {
+			if (cached == null) {
+				LAST_VALID_ANGLES.put(entity, new float[]{lerpYaw, lerpPitch});
+			} else {
+				cached[0] = lerpYaw;
+				cached[1] = lerpPitch;
+			}
+		}
 		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-lerpYaw));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(lerpPitch));
+		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(MathHelper.clamp(lerpPitch, -89.5F, 89.5F)));
 
 		MatrixStack.Entry entry = matrices.peek();
 		Matrix4f posMat = entry.getPositionMatrix();

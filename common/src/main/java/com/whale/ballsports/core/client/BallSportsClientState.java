@@ -473,21 +473,44 @@ public final class BallSportsClientState {
 		badmintonPressed = false;
 		badmintonPressRight = false;
 		badmintonPressStartNanos = 0L;
+		badmintonSwingActive = false;
+		badmintonSwingStartNanos = 0L;
+		badmintonSwingDurationNanos = BADMINTON_CLEAR_SWING_NANOS;
+		badmintonMotionType = BadmintonMotionType.NONE;
+		badmintonSwingStartWindup = 0.0F;
+		badmintonSwingAirborne = false;
 		matchStamina = com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
 		matchStaminaActive = false;
 	}
 
 	// ==================================================================
-	// 羽毛球 1~9 档位 / 短按瞬发+长按蓄力 / 比赛体力客户端状态
+	// 羽毛球独立动作类型 / 1~9 档位 / 专属非线性动画计时（严禁与乒乓球共用引拍/挥拍曲线）
 	// ==================================================================
+
+	public enum BadmintonMotionType {
+		NONE,
+		HIGH_CLEAR_DRIVE,
+		JUMP_SMASH,
+		UNDERHAND_SCOOP
+	}
 
 	public static final long BADMINTON_TAP_THRESHOLD_NANOS = 150_000_000L;
 	public static final long BADMINTON_HOLD_FULL_NANOS = 900_000_000L;
+	private static final long BADMINTON_VISUAL_CHARGE_NANOS = 420_000_000L;
+	private static final long BADMINTON_CLEAR_SWING_NANOS = 420_000_000L;
+	private static final long BADMINTON_SMASH_SWING_NANOS = 480_000_000L;
+	private static final long BADMINTON_SCOOP_SWING_NANOS = 450_000_000L;
 
 	private static int badmintonTier = 5;
 	private static boolean badmintonPressed = false;
 	private static boolean badmintonPressRight = false;
 	private static long badmintonPressStartNanos = 0L;
+	private static boolean badmintonSwingActive = false;
+	private static long badmintonSwingStartNanos = 0L;
+	private static long badmintonSwingDurationNanos = BADMINTON_CLEAR_SWING_NANOS;
+	private static BadmintonMotionType badmintonMotionType = BadmintonMotionType.NONE;
+	private static float badmintonSwingStartWindup = 0.0F;
+	private static boolean badmintonSwingAirborne = false;
 	private static float matchStamina = com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
 	private static boolean matchStaminaActive = false;
 
@@ -508,6 +531,8 @@ public final class BallSportsClientState {
 		badmintonPressed = true;
 		badmintonPressRight = rightButton;
 		badmintonPressStartNanos = System.nanoTime();
+		badmintonSwingActive = false;
+		badmintonMotionType = rightButton ? BadmintonMotionType.UNDERHAND_SCOOP : BadmintonMotionType.HIGH_CLEAR_DRIVE;
 	}
 
 	public static boolean isBadmintonPressed() {
@@ -520,6 +545,15 @@ public final class BallSportsClientState {
 
 	public static boolean isBadmintonHoldActive() {
 		return badmintonPressed && (System.nanoTime() - badmintonPressStartNanos) >= BADMINTON_TAP_THRESHOLD_NANOS;
+	}
+
+	/** 供羽毛球专属视觉动画使用的即时蓄力比例（按下即平滑起势，无 150ms 死区，与乒乓球完全独立）。 */
+	public static float badmintonVisualChargeRatio() {
+		if (!badmintonPressed || badmintonPressStartNanos <= 0L) {
+			return 0.0F;
+		}
+		long elapsed = Math.max(0L, System.nanoTime() - badmintonPressStartNanos);
+		return MathHelper.clamp((float) elapsed / (float) BADMINTON_VISUAL_CHARGE_NANOS, 0.0F, 1.0F);
 	}
 
 	public static double badmintonHoldChargePower() {
@@ -543,9 +577,56 @@ public final class BallSportsClientState {
 		return power;
 	}
 
+	public static void startBadmintonSwing(BadmintonMotionType motion, float startWindup, boolean airborne) {
+		badmintonMotionType = motion != null ? motion : BadmintonMotionType.HIGH_CLEAR_DRIVE;
+		badmintonSwingStartWindup = MathHelper.clamp(startWindup, 0.0F, 1.0F);
+		badmintonSwingAirborne = airborne;
+		badmintonSwingDurationNanos = badmintonMotionType == BadmintonMotionType.JUMP_SMASH
+				? BADMINTON_SMASH_SWING_NANOS
+				: (badmintonMotionType == BadmintonMotionType.UNDERHAND_SCOOP
+				? BADMINTON_SCOOP_SWING_NANOS
+				: BADMINTON_CLEAR_SWING_NANOS);
+		badmintonSwingStartNanos = System.nanoTime();
+		badmintonSwingActive = true;
+	}
+
+	public static boolean isBadmintonSwinging() {
+		if (!badmintonSwingActive) {
+			return false;
+		}
+		long elapsed = System.nanoTime() - badmintonSwingStartNanos;
+		if (elapsed < 0L || elapsed > badmintonSwingDurationNanos) {
+			badmintonSwingActive = false;
+			return false;
+		}
+		return true;
+	}
+
+	public static float badmintonSwingProgress() {
+		if (!isBadmintonSwinging()) {
+			return 0.0F;
+		}
+		long elapsed = System.nanoTime() - badmintonSwingStartNanos;
+		return MathHelper.clamp((float) elapsed / (float) badmintonSwingDurationNanos, 0.0F, 1.0F);
+	}
+
+	public static BadmintonMotionType badmintonMotionType() {
+		return badmintonMotionType;
+	}
+
+	public static float badmintonSwingStartWindup() {
+		return badmintonSwingStartWindup;
+	}
+
+	public static boolean isBadmintonSwingAirborne() {
+		return badmintonSwingAirborne;
+	}
+
 	public static void cancelBadmintonPress() {
 		badmintonPressed = false;
 		badmintonPressStartNanos = 0L;
+		badmintonSwingActive = false;
+		badmintonMotionType = BadmintonMotionType.NONE;
 	}
 
 	public static float matchStamina() {

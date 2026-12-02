@@ -230,6 +230,113 @@ public final class BallSportsModelPose {
 		if (!holding) {
 			st.active = false;
 			st.resetTargets();
+		} else if (holdingBadminton) {
+			st.active = true;
+			diagHoldingFrames++;
+
+			boolean local = player == MinecraftClient.getInstance().player;
+			double sideMirror = leftMain ? -1.0 : 1.0;
+
+			BallSportsClientState.BadmintonMotionType motion;
+			BallSportsAnimations.BadmintonPhases bPhases;
+			if (local) {
+				boolean charging = BallSportsClientState.isBadmintonPressed();
+				boolean swinging = BallSportsClientState.isBadmintonSwinging();
+				float chargeRatio = charging ? BallSportsClientState.badmintonVisualChargeRatio() : 0.0F;
+				float progress = BallSportsClientState.badmintonSwingProgress();
+				if (charging) {
+					motion = BallSportsClientState.isBadmintonPressRight()
+							? BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP
+							: (!player.isOnGround()
+							? BallSportsClientState.BadmintonMotionType.JUMP_SMASH
+							: BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE);
+				} else if (swinging) {
+					motion = BallSportsClientState.badmintonMotionType();
+				} else {
+					motion = BallSportsClientState.BadmintonMotionType.NONE;
+				}
+				bPhases = BallSportsAnimations.computeBadmintonPhases(
+						swinging, progress, charging, chargeRatio,
+						BallSportsClientState.badmintonSwingStartWindup());
+			} else {
+				PaddlePoseCache.Pose cached = PaddlePoseCache.get(player.getUuid());
+				StrokeType stroke = cached.stroke != null ? cached.stroke : StrokeType.DRIVE_FOREHAND;
+				boolean swinging = cached.swingTicks > 0;
+				float progress = PaddlePoseCache.swingProgressOf(cached, tickDelta);
+				motion = stroke.isPush()
+						? BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP
+						: (stroke.isChop()
+						? BallSportsClientState.BadmintonMotionType.JUMP_SMASH
+						: BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE);
+				bPhases = BallSportsAnimations.computeBadmintonPhases(
+						swinging, progress, false, 0.0F, cached.swingStartWindup);
+			}
+
+			float w = bPhases.windup;
+			float s = bPhases.strike;
+			swing = bPhases.swinging ? s : (bPhases.charging ? w : 0.0F);
+
+			float pitch = -28.0F;
+			float yaw = 6.0F;
+			float roll = 10.0F;
+			double targetBend = 38.0;
+			double targetAxis = 0.0;
+			float bodyPitch = 2.0F;
+			float bodyYaw = 0.0F;
+
+			if (w > 1.0e-4F || s > 1.0e-4F) {
+				if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
+					// 右键低手兜捞：大臂前伸压低，随后由下往上大力挥摆挑起
+					pitch = -18.0F + 26.0F * w - 96.0F * s;
+					yaw = -10.0F * w + 20.0F * s;
+					roll = 8.0F + 12.0F * s;
+					targetBend = 24.0 - 12.0 * w + 46.0 * s;
+					targetAxis = 12.0 * s;
+					bodyPitch = 14.0F * w - 8.0F * s;
+					bodyYaw = 10.0F * w - 18.0F * s;
+				} else if (motion == BallSportsClientState.BadmintonMotionType.JUMP_SMASH) {
+					// 空中跳杀：高举过头顶后倒引拍 -> 猛烈向前下挥劈
+					pitch = -28.0F - 134.0F * w + 10.0F * s;
+					yaw = 18.0F * w - 34.0F * s;
+					roll = 14.0F + 14.0F * w - 10.0F * s;
+					targetBend = 42.0 + 46.0 * w - 24.0 * s;
+					targetAxis = 16.0 * s;
+					bodyPitch = -12.0F * w + 20.0F * s;
+					bodyYaw = 28.0F * w - 36.0F * s;
+				} else {
+					// 左键高远 / 平抽：高位举拍蓄势 -> 大臂带动前下快速鞭打
+					pitch = -28.0F - 118.0F * w - 8.0F * s;
+					yaw = 14.0F * w - 30.0F * s;
+					roll = 12.0F + 12.0F * w - 8.0F * s;
+					targetBend = 40.0 + 38.0 * w - 16.0 * s;
+					targetAxis = 16.0 * s;
+					bodyPitch = -8.0F * w + 12.0F * s;
+					bodyYaw = 22.0F * w - 30.0F * s;
+				}
+			}
+			if (bendOverride >= 0.0F) {
+				targetBend = bendOverride;
+			}
+
+			st.armPitch = pitch;
+			st.armYaw = (float) (yaw * sideMirror);
+			st.armRoll = (float) (roll * sideMirror);
+			st.elbowBend = (float) MathHelper.clamp(targetBend, 0.0, 125.0);
+			st.elbowAxis = (float) (targetAxis * sideMirror);
+
+			// 副臂在架拍与挥拍期间明显外张保持平衡
+			st.offArmPitch = -24.0F - 24.0F * w + 10.0F * s;
+			st.offArmYaw = (float) ((14.0F * w - 12.0F * s) * sideMirror);
+			st.offArmRoll = (float) ((-14.0F - 14.0F * w - 8.0F * s) * sideMirror);
+			st.offElbowBend = 34.0F + 24.0F * w + 10.0F * s;
+
+			st.bodyPitch = bodyPitch;
+			st.bodyYaw = (float) (bodyYaw * sideMirror);
+			st.waistBend = (float) MathHelper.clamp(12.0F + 14.0F * Math.max(w, s), 0.0F, 32.0F);
+			st.waistAxis = (float) ((-18.0F * w + 22.0F * s) * sideMirror);
+			st.legBend = (float) MathHelper.clamp(14.0F + 12.0F * Math.max(w, s), 0.0F, 36.0F);
+			st.headYaw = (float) (-bodyYaw * 0.55F * sideMirror);
+			st.bodyOffsetY = -(st.legBend / 36.0F) * 0.045F;
 		} else {
 			st.active = true;
 			diagHoldingFrames++;

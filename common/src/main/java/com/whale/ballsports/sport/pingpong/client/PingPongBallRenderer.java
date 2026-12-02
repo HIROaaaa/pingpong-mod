@@ -33,6 +33,12 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 	}
 
 	@Override
+	public boolean shouldRender(PingPongBallEntity entity, net.minecraft.client.render.Frustum frustum,
+								double x, double y, double z) {
+		return entity != null && entity.shouldRender(x, y, z);
+	}
+
+	@Override
 	public void render(PingPongBallEntity entity, float yaw, float tickDelta, MatrixStack matrices,
 					   VertexConsumerProvider vertexConsumers, int light) {
 		matrices.push();
