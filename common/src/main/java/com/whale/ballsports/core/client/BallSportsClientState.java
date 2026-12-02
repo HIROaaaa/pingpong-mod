@@ -491,7 +491,8 @@ public final class BallSportsClientState {
 		NONE,
 		HIGH_CLEAR_DRIVE,
 		JUMP_SMASH,
-		UNDERHAND_SCOOP
+		UNDERHAND_SCOOP,
+		BADMINTON_SERVE
 	}
 
 	public static final long BADMINTON_TAP_THRESHOLD_NANOS = 150_000_000L;
@@ -499,7 +500,8 @@ public final class BallSportsClientState {
 	private static final long BADMINTON_VISUAL_CHARGE_NANOS = 420_000_000L;
 	private static final long BADMINTON_CLEAR_SWING_NANOS = 420_000_000L;
 	private static final long BADMINTON_SMASH_SWING_NANOS = 480_000_000L;
-	private static final long BADMINTON_SCOOP_SWING_NANOS = 450_000_000L;
+	private static final long BADMINTON_SCOOP_SWING_NANOS = 360_000_000L;
+	private static final long BADMINTON_SERVE_SWING_NANOS = 460_000_000L;
 
 	private static int badmintonTier = 5;
 	private static boolean badmintonPressed = false;
@@ -581,11 +583,15 @@ public final class BallSportsClientState {
 		badmintonMotionType = motion != null ? motion : BadmintonMotionType.HIGH_CLEAR_DRIVE;
 		badmintonSwingStartWindup = MathHelper.clamp(startWindup, 0.0F, 1.0F);
 		badmintonSwingAirborne = airborne;
-		badmintonSwingDurationNanos = badmintonMotionType == BadmintonMotionType.JUMP_SMASH
-				? BADMINTON_SMASH_SWING_NANOS
-				: (badmintonMotionType == BadmintonMotionType.UNDERHAND_SCOOP
-				? BADMINTON_SCOOP_SWING_NANOS
-				: BADMINTON_CLEAR_SWING_NANOS);
+		if (badmintonMotionType == BadmintonMotionType.JUMP_SMASH) {
+			badmintonSwingDurationNanos = BADMINTON_SMASH_SWING_NANOS;
+		} else if (badmintonMotionType == BadmintonMotionType.UNDERHAND_SCOOP) {
+			badmintonSwingDurationNanos = BADMINTON_SCOOP_SWING_NANOS;
+		} else if (badmintonMotionType == BadmintonMotionType.BADMINTON_SERVE) {
+			badmintonSwingDurationNanos = BADMINTON_SERVE_SWING_NANOS;
+		} else {
+			badmintonSwingDurationNanos = BADMINTON_CLEAR_SWING_NANOS;
+		}
 		badmintonSwingStartNanos = System.nanoTime();
 		badmintonSwingActive = true;
 	}

@@ -2,6 +2,7 @@ package com.whale.ballsports.core.net;
 
 import com.whale.ballsports.BallSportsMod;
 import com.whale.ballsports.core.match.MatchStamina;
+import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
 import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
@@ -21,6 +22,7 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
@@ -49,6 +51,7 @@ public final class ModNetworking {
 	public static final Identifier MOTION_CHANNEL = BallSportsMod.id("ball_motion");
 	public static final Identifier SHUTTLE_MOTION_CHANNEL = BallSportsMod.id("shuttle_motion");
 	public static final Identifier BADMINTON_SWING_CHANNEL = BallSportsMod.id("badminton_swing");
+	public static final Identifier BADMINTON_SERVE_CHANNEL = BallSportsMod.id("badminton_serve");
 	public static final Identifier SCOREBOARD_ACTION_CHANNEL = BallSportsMod.id("scoreboard_action");
 	public static final Identifier SETTINGS_CHANNEL = BallSportsMod.id("player_settings");
 	public static final Identifier ENTITY_ANIM_CHANNEL = BallSportsMod.id("entity_anim");
@@ -131,6 +134,11 @@ public final class ModNetworking {
 			boolean rightButton = buf.readBoolean();
 			boolean airborne = buf.readBoolean();
 			server.execute(() -> handleBadmintonSwing(player, power, rightButton, airborne));
+		});
+
+		BallSportsServices.PLATFORM.registerC2S(BADMINTON_SERVE_CHANNEL, (server, player, buf) -> {
+			int tier = buf.isReadable() ? buf.readVarInt() : 5;
+			server.execute(() -> handleBadmintonServe(player, tier));
 		});
 	}
 
@@ -340,6 +348,12 @@ public final class ModNetworking {
 			buf.writeBoolean(rightButton);
 			buf.writeBoolean(airborne);
 		});
+	}
+
+	/** 客户端发送羽毛球专属一步式低手发球（主手球拍 + 副手羽毛球 + 1~9 档位）。 */
+	public static void sendBadmintonServe(int tier) {
+		final int clampedTier = MathHelper.clamp(tier, 1, 9);
+		BallSportsServices.PLATFORM.sendToServer(BADMINTON_SERVE_CHANNEL, buf -> buf.writeVarInt(clampedTier));
 	}
 
 	/** 小工具：取当前客户端手型序号（避免在发送方法里散落客户端状态引用）。 */
@@ -819,6 +833,47 @@ public final class ModNetworking {
 					net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_WEAK,
 					net.minecraft.sound.SoundCategory.PLAYERS, 0.25F, 1.9F);
 		}
+	}
+
+	/** 玩家一步式羽毛球专属低手发球：先同步播放 BADMINTON_SERVE 动作，约 4 tick 放球瞬间从腰下发射。 */
+	private static void handleBadmintonServe(ServerPlayerEntity player, int tier) {
+		if (player.isRemoved() || player.isSpectator()) {
+			return;
+		}
+		if (!(player.getMainHandStack().getItem() instanceof BadmintonRacketItem)
+				|| !player.getOffHandStack().isOf(com.whale.ballsports.core.registry.ModItems.SHUTTLECOCK)) {
+			return;
+		}
+		if (com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(
+				player.getWorld(), player.getPos())) {
+			return;
+		}
+		BadmintonCourtGeometry.CourtSpec spec = BadmintonCourtGeometry.findCourtSpec(player.getWorld(), player.getPos());
+		Vec3d ref = spec != null ? spec.center : player.getPos();
+		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref)) {
+			return;
+		}
+		com.whale.ballsports.core.match.ScoreboardBlockEntity board =
+				ScoreboardMatchRegistry.findActiveMatchNear(player.getWorld(), ref);
+		if (board != null && com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasActiveMatchShuttle(
+				player.getWorld(), spec, player.getPos())) {
+			return;
+		}
+
+		PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
+		if (state.pendingBadmintonServeTicks > 0) {
+			return;
+		}
+		long now = player.getWorld().getTime();
+		int clampedTier = MathHelper.clamp(tier, 1, 9);
+		double tierPower = com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(clampedTier);
+		state.hand = PlayerHand.FOREHAND;
+		state.lastStroke = StrokeType.BADMINTON_SERVE;
+		state.swingUntil = now + 9;
+		state.swingPower = 0.40F + 0.60F * (float) tierPower;
+		state.pendingBadmintonServeTicks = 4;
+		state.pendingBadmintonServeTier = clampedTier;
+		PaddlePoseTracker.broadcast(player.getServer(), player, true);
 	}
 
 	private static void applyPose(UUID uuid, float tilt, float sideTilt, PlayerHand hand,

@@ -257,19 +257,23 @@ public final class BallSportsModelPose {
 				}
 				bPhases = BallSportsAnimations.computeBadmintonPhases(
 						swinging, progress, charging, chargeRatio,
-						BallSportsClientState.badmintonSwingStartWindup());
+						BallSportsClientState.badmintonSwingStartWindup(), motion);
 			} else {
 				PaddlePoseCache.Pose cached = PaddlePoseCache.get(player.getUuid());
 				StrokeType stroke = cached.stroke != null ? cached.stroke : StrokeType.DRIVE_FOREHAND;
 				boolean swinging = cached.swingTicks > 0;
 				float progress = PaddlePoseCache.swingProgressOf(cached, tickDelta);
-				motion = stroke.isPush()
-						? BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP
-						: (stroke.isChop()
-						? BallSportsClientState.BadmintonMotionType.JUMP_SMASH
-						: BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE);
+				if (stroke == StrokeType.BADMINTON_SERVE) {
+					motion = BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE;
+				} else if (stroke.isPush()) {
+					motion = BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP;
+				} else if (stroke.isChop()) {
+					motion = BallSportsClientState.BadmintonMotionType.JUMP_SMASH;
+				} else {
+					motion = BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE;
+				}
 				bPhases = BallSportsAnimations.computeBadmintonPhases(
-						swinging, progress, false, 0.0F, cached.swingStartWindup);
+						swinging, progress, false, 0.0F, cached.swingStartWindup, motion);
 			}
 
 			float w = bPhases.windup;
@@ -285,11 +289,16 @@ public final class BallSportsModelPose {
 			float bodyYaw = 0.0F;
 
 			if (w > 1.0e-4F || s > 1.0e-4F) {
-				if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
-					// 右键低手兜捞：保持拍面正朝前（yaw=0, roll=0），大臂前下压低后由下往上大力挑起
-					pitch = -14.0F + 24.0F * w - 98.0F * s;
-					targetBend = 20.0 - 10.0 * w + 40.0 * s;
-					bodyPitch = 14.0F * w - 8.0F * s;
+				if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE) {
+					// 专属低手发球：右臂从容垂于腰侧轻引后，沿柔和钟摆由后下方往前上方送出
+					pitch = -10.0F + 26.0F * w - 74.0F * s;
+					targetBend = 22.0 + 18.0 * s;
+					bodyPitch = 6.0F * w - 4.0F * s;
+				} else if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
+					// 右键低手兜捞：保持拍面正朝前（yaw=0, roll=0），大臂前下深压低探后由下往上大力挑起
+					pitch = -14.0F + 38.0F * w - 108.0F * s;
+					targetBend = 18.0 - 10.0 * w + 46.0 * s;
+					bodyPitch = 18.0F * w - 8.0F * s;
 				} else if (motion == BallSportsClientState.BadmintonMotionType.JUMP_SMASH) {
 					// 空中跳杀：沿正前方高举过顶 -> 猛烈向前下劈砍
 					pitch = -28.0F - 134.0F * w + 10.0F * s;
@@ -312,11 +321,19 @@ public final class BallSportsModelPose {
 			st.elbowBend = (float) MathHelper.clamp(targetBend, 0.0, 125.0);
 			st.elbowAxis = (float) (targetAxis * sideMirror);
 
-			// 副臂在架拍与挥拍期间明显外张保持平衡
-			st.offArmPitch = -24.0F - 24.0F * w + 10.0F * s;
-			st.offArmYaw = (float) ((14.0F * w - 12.0F * s) * sideMirror);
-			st.offArmRoll = (float) ((-14.0F - 14.0F * w - 8.0F * s) * sideMirror);
-			st.offElbowBend = 34.0F + 24.0F * w + 10.0F * s;
+			// 副臂：低手发球期间前伸胸腰前轻托放球，其余拍型保持平衡张开
+			if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE && (w > 1.0e-4F || s > 1.0e-4F)) {
+				float offHold = MathHelper.clamp(w * 1.35F + s * 0.25F, 0.0F, 1.0F);
+				st.offArmPitch = -56.0F * offHold;
+				st.offArmYaw = (float) (-22.0F * offHold * sideMirror);
+				st.offArmRoll = 0.0F;
+				st.offElbowBend = 42.0F * offHold;
+			} else {
+				st.offArmPitch = -24.0F - 24.0F * w + 10.0F * s;
+				st.offArmYaw = (float) ((14.0F * w - 12.0F * s) * sideMirror);
+				st.offArmRoll = (float) ((-14.0F - 14.0F * w - 8.0F * s) * sideMirror);
+				st.offElbowBend = 34.0F + 24.0F * w + 10.0F * s;
+			}
 
 			st.bodyPitch = bodyPitch;
 			st.bodyYaw = (float) (bodyYaw * sideMirror);

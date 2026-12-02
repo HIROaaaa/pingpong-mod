@@ -55,6 +55,9 @@ public final class PaddlePoseTracker {
 		public boolean wasOnGround = true;
 		public float lastSyncedStamina = com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
 		public boolean lastSyncedStaminaActive = false;
+		/** 羽毛球专属低手发球延迟释放计时（约 4 tick 放球瞬间出球）。 */
+		public int pendingBadmintonServeTicks = 0;
+		public int pendingBadmintonServeTier = 5;
 
 		public boolean isSwinging(long now) {
 			return this.swingUntil > now;

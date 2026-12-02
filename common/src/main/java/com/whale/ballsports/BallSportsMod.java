@@ -105,6 +105,13 @@ public final class BallSportsMod {
 				updatePaddleSpeedModifier(player, holdingPingPong ? state.paddleSpeedLevel : 0);
 				updateBadmintonSpeedEffect(player, state, holdingBadminton);
 
+				if (state.pendingBadmintonServeTicks > 0) {
+					state.pendingBadmintonServeTicks--;
+					if (state.pendingBadmintonServeTicks == 0) {
+						completePendingPlayerBadmintonServe(player, state);
+					}
+				}
+
 				// 比赛体力推进与跳跃软惩罚
 				ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(player.getWorld(), player.getUuid());
 				boolean staminaActiveNow = activeMatch != null && activeMatch.isStaminaEnabled();
@@ -158,6 +165,7 @@ public final class BallSportsMod {
 				state.sideTilt = 0.0F;
 				state.swingUntil = 0L;
 				state.swingPower = 0.0F;
+				state.pendingBadmintonServeTicks = 0;
 				PaddlePoseTracker.broadcast(server, player, true);
 			}
 		});
@@ -210,6 +218,56 @@ public final class BallSportsMod {
 				player.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SPEED);
 			}
 			state.appliedBadmintonSpeed = false;
+		}
+	}
+
+	private static void completePendingPlayerBadmintonServe(ServerPlayerEntity player, PaddlePoseTracker.State state) {
+		if (player.isRemoved() || player.isSpectator()) {
+			return;
+		}
+		if (!(player.getMainHandStack().getItem() instanceof BadmintonRacketItem)) {
+			return;
+		}
+		net.minecraft.item.ItemStack offhand = player.getOffHandStack();
+		if (!offhand.isOf(com.whale.ballsports.core.registry.ModItems.SHUTTLECOCK)) {
+			return;
+		}
+		net.minecraft.world.World world = player.getWorld();
+		if (com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(world, player.getPos())) {
+			return;
+		}
+		com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry.CourtSpec spec =
+				com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry.findCourtSpec(world, player.getPos());
+		net.minecraft.util.math.Vec3d ref = spec != null ? spec.center : player.getPos();
+		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref)) {
+			return;
+		}
+		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findActiveMatchNear(world, ref);
+		if (board != null && com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasActiveMatchShuttle(
+				world, spec, player.getPos())) {
+			return;
+		}
+		if (!player.getAbilities().creativeMode) {
+			offhand.decrement(1);
+		}
+		double stamMul = state.staminaActive ? MatchStamina.shotSpeedMultiplier(state.stamina) : 1.0;
+		double yawRad = Math.toRadians(player.getYaw());
+		double hx = -Math.sin(yawRad);
+		double hz = Math.cos(yawRad);
+		net.minecraft.util.math.Vec3d launchOrigin = new net.minecraft.util.math.Vec3d(
+				player.getX() + hx * 0.48, player.getY() + 1.00, player.getZ() + hz * 0.48);
+		net.minecraft.util.math.Vec3d vel = com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry
+				.solvePlayerUnderhandServe(world, launchOrigin, player.getPos(),
+						player.getYaw(), state.pendingBadmintonServeTier, stamMul);
+		int side = spec != null ? spec.sideSignOf(player.getPos()) : 0;
+		if (side == 0 && board != null) {
+			side = board.assignedSideSign(player.getUuid());
+		}
+		com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.launchUnderhandServe(
+				world, player, vel, false, board != null ? board.getPos() : null, side);
+		if (state.staminaActive) {
+			double tierPwr = com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(state.pendingBadmintonServeTier);
+			state.stamina = MatchStamina.drain(state.stamina, MatchStamina.badmintonHitCost(tierPwr, false, false) * 0.6F);
 		}
 	}
 }

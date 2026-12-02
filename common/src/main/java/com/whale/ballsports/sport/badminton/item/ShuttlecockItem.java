@@ -42,9 +42,9 @@ public class ShuttlecockItem extends Item {
 	@Override
 	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
 		ItemStack stack = user.getStackInHand(hand);
+		// 玩家主手持羽毛球拍 + 副手持羽毛球：发球与捞球均由 BallSportsClient 专属分支接管，绝不进入原版高抛拉弓流程
 		if (hand == Hand.OFF_HAND
-				&& user.getMainHandStack().getItem() instanceof BadmintonRacketItem
-				&& hasLiveRallyShuttleNear(world, user.getPos())) {
+				&& user.getMainHandStack().getItem() instanceof BadmintonRacketItem) {
 			return TypedActionResult.pass(stack);
 		}
 		if (!world.isClient) {
@@ -93,18 +93,18 @@ public class ShuttlecockItem extends Item {
 		}
 		int usedTicks = this.getMaxUseTime(stack) - remainingUseTicks;
 		double ratio = chargeRatio(usedTicks);
-		double tossSpeed = MIN_TOSS_SPEED + (MAX_TOSS_SPEED - MIN_TOSS_SPEED) * ratio;
+		double tossSpeed = 0.14 + 0.08 * ratio;
 
-		ShuttlecockEntity.toss(world, user, tossSpeed);
+		ShuttlecockEntity.tossShortFront(world, user, tossSpeed, 0.13);
 		if (!(user instanceof PlayerEntity) || !((PlayerEntity) user).getAbilities().creativeMode) {
 			stack.decrement(1);
 		}
 		world.playSound(null, user.getX(), user.getY(), user.getZ(),
 				SoundEvents.ENTITY_SNOWBALL_THROW, SoundCategory.PLAYERS,
-				0.55F, (float) (1.15 + 0.25 * ratio));
+				0.45F, (float) (1.20 + 0.20 * ratio));
 	}
 
-	private static boolean hasActiveMatchShuttle(World world, BadmintonCourtGeometry.CourtSpec spec, Vec3d fallbackPos) {
+	public static boolean hasActiveMatchShuttle(World world, BadmintonCourtGeometry.CourtSpec spec, Vec3d fallbackPos) {
 		Vec3d center = spec != null ? spec.center : fallbackPos;
 		net.minecraft.util.math.Box box = net.minecraft.util.math.Box.of(center, 64.0, 256.0, 64.0);
 		return !world.getEntitiesByClass(

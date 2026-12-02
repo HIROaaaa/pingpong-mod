@@ -40,6 +40,8 @@ public final class BallSportsClient {
 	private static boolean attackKeyWasDown;
 	/** 右键是否按着（搓/削，需求 17） */
 	private static boolean useKeyWasDown;
+	/** 右键低手发球按键沿锁定，避免发球松手误触发捞球 */
+	private static boolean serveKeyWasDown;
 	/** 松手后的挥拍冷却，避免连点刷包（服务端还会再限流一次） */
 	private static int swingCooldown;
 	/** 拍形没被服务端确认的持续 tick 数，用来决定要不要重发 */
@@ -205,6 +207,7 @@ public final class BallSportsClient {
 		if (client.player == null) {
 			attackKeyWasDown = false;
 			useKeyWasDown = false;
+			serveKeyWasDown = false;
 			BallSportsClientState.cancelBadmintonPress();
 			return;
 		}
@@ -278,13 +281,27 @@ public final class BallSportsClient {
 				&& com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(
 				client.world, client.player.getPos());
 		boolean usingItem = client.player.isUsingItem();
-		boolean useDown = client.options.useKey.isPressed() && noScreen
+		boolean rawUseDown = client.options.useKey.isPressed() && noScreen
 				&& !usingItem
-				&& (!holdingShuttleOffhand || liveRally)
 				&& !client.player.isSneaking();
+		boolean wantServe = rawUseDown && holdingShuttleOffhand && !liveRally;
+		boolean useDown = rawUseDown && (!holdingShuttleOffhand || liveRally) && !serveKeyWasDown;
 
 		if (swingCooldown > 0) {
 			swingCooldown--;
+		}
+
+		if (wantServe && !serveKeyWasDown && swingCooldown <= 0) {
+			serveKeyWasDown = true;
+			useKeyWasDown = false;
+			BallSportsClientState.cancelBadmintonPress();
+			BallSportsClientState.setLastStroke(StrokeType.BADMINTON_SERVE);
+			BallSportsClientState.startBadmintonSwing(
+					BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE, 0.0F, false);
+			ModNetworking.sendBadmintonServe(BallSportsClientState.badmintonTier());
+			swingCooldown = 10;
+		} else if (!rawUseDown) {
+			serveKeyWasDown = false;
 		}
 
 		if (attackDown && !attackKeyWasDown && swingCooldown <= 0) {

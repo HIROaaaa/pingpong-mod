@@ -34,9 +34,14 @@ public class BadmintonCourtBlock extends Block {
 	public static final double NET_HEIGHT = 1.80;
 
 	public static final BooleanProperty ALONG_X = BooleanProperty.of("along_x");
-	/** 沿长轴分区：0=负底线(u=0), 1=负发球线(u=9), 2=中线/球网(u=12), 3=正发球线(u=15), 4=正底线(u=24), 5=常规区 */
-	public static final IntProperty U_BAND = IntProperty.of("u_band", 0, 5);
-	/** 沿宽轴分区：0=左双打外线(v=0), 1=左单打线(v=1), 2=中线(v=6), 3=右单打线(v=11), 4=右双打外线(v=12), 5=常规区 */
+	/**
+	 * 沿长轴分区（u = 0..24）：
+	 * 0=负底线(u=0,-12.5), 1=负双打后发球线(u=1,-11.0), 2=负中后场(u=2..8,带中线),
+	 * 3=负前发球线(u=9,-3.5), 4=网前无中线区(u=10..11,13..14), 5=球网中位(u=12,无地面白线),
+	 * 6=正前发球线(u=15,+3.5), 7=正中后场(u=16..22,带中线), 8=正双打后发球线(u=23,+11.0), 9=正底线(u=24,+12.5)
+	 */
+	public static final IntProperty U_BAND = IntProperty.of("u_band", 0, 9);
+	/** 沿宽轴分区：0=左双打外线(v=0,|w|=6.5), 1=左单打线(v=1,|w|=5.5), 2=中线(v=6,w=0), 3=右单打线(v=11,|w|=5.5), 4=右双打外线(v=12,|w|=6.5), 5=常规区 */
 	public static final IntProperty V_BAND = IntProperty.of("v_band", 0, 5);
 
 	private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
@@ -58,19 +63,31 @@ public class BadmintonCourtBlock extends Block {
 		if (u == 0) {
 			return 0;
 		}
-		if (u == 9) {
+		if (u == 1) {
 			return 1;
 		}
-		if (u == CENTER_U) {
+		if (u >= 2 && u <= 8) {
 			return 2;
 		}
-		if (u == 15) {
+		if (u == 9) {
 			return 3;
 		}
-		if (u == LENGTH - 1) {
+		if (u == 10 || u == 11 || u == 13 || u == 14) {
 			return 4;
 		}
-		return 5;
+		if (u == CENTER_U) {
+			return 5;
+		}
+		if (u == 15) {
+			return 6;
+		}
+		if (u >= 16 && u <= 22) {
+			return 7;
+		}
+		if (u == 23) {
+			return 8;
+		}
+		return 9;
 	}
 
 	public static int vBandFor(int v) {
@@ -168,7 +185,7 @@ public class BadmintonCourtBlock extends Block {
 
 		return this.getDefaultState()
 				.with(ALONG_X, alongX)
-				.with(U_BAND, 2)
+				.with(U_BAND, 5)
 				.with(V_BAND, 2);
 	}
 

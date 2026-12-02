@@ -200,21 +200,41 @@ public final class EntityAnimCache {
 		float pwr = 0.65F + 0.35F * e.power;
 
 		if (e.sportType == SPORT_BADMINTON) {
+			BallSportsClientState.BadmintonMotionType bMotion =
+					e.stroke == StrokeType.BADMINTON_SERVE
+							? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE
+							: (e.stroke == StrokeType.PUSH_FOREHAND
+							? BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP
+							: (e.stroke == StrokeType.CHOP_FOREHAND
+							? BallSportsClientState.BadmintonMotionType.JUMP_SMASH
+							: BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE));
 			BallSportsAnimations.BadmintonPhases bp = BallSportsAnimations.computeBadmintonPhases(
-					true, p, false, 0.0F, 0.55F);
+					true, p, false, 0.0F, 0.0F, bMotion);
 			float bw = bp.windup;
 			float bs = bp.strike;
 			out.badmintonWindup = bw;
 			out.badmintonStrike = bs;
-			if (e.stroke == StrokeType.PUSH_FOREHAND) {
-				// 女仆右键低手兜捞：保持正朝前垂直面，大臂前伸压低后由下往上大幅挥起，副臂平衡张开
-				out.rightArmRotX = (-14.0F * bw - 118.0F * bs) * deg2Rad;
+			if (e.stroke == StrokeType.BADMINTON_SERVE) {
+				// 女仆专属低手发球：左手前伸轻放球于腰胸高度，右臂略后引下垂再柔和向前上钟摆送出
+				float offHold = MathHelper.clamp(bw * 1.35F + bs * 0.25F, 0.0F, 1.0F);
+				out.rightArmRotX = (16.0F * bw - 82.0F * bs) * deg2Rad;
 				out.rightArmRotY = 0.0F;
 				out.rightArmRotZ = 0.0F;
-				out.rightForeArmRotX = (-14.0F * bw - 48.0F * bs) * deg2Rad;
+				out.rightForeArmRotX = (-12.0F * bw - 36.0F * bs) * deg2Rad;
+				out.leftArmRotX = (-58.0F * offHold) * deg2Rad;
+				out.leftArmRotY = (-24.0F * offHold) * deg2Rad;
+				out.leftForeArmRotX = (-36.0F * offHold) * deg2Rad;
+				out.bodyRotX = (6.0F * bw - 4.0F * bs) * deg2Rad;
+				out.bodyRotY = 0.0F;
+			} else if (e.stroke == StrokeType.PUSH_FOREHAND) {
+				// 女仆右键低手兜捞：显著加深前探下压与身体微俯，再由下往上大力挑起，保持拍面正朝前
+				out.rightArmRotX = (-16.0F * bw - 124.0F * bs) * deg2Rad;
+				out.rightArmRotY = 0.0F;
+				out.rightArmRotZ = 0.0F;
+				out.rightForeArmRotX = (-10.0F * bw - 54.0F * bs) * deg2Rad;
 				out.leftArmRotX = (-24.0F * bw - 18.0F * bs) * deg2Rad;
 				out.leftArmRotZ = (-16.0F * bw - 14.0F * bs) * deg2Rad;
-				out.bodyRotX = (14.0F * bw - 8.0F * bs) * deg2Rad;
+				out.bodyRotX = (18.0F * bw - 8.0F * bs) * deg2Rad;
 				out.bodyRotY = 0.0F;
 			} else if (e.stroke == StrokeType.CHOP_FOREHAND) {
 				// 女仆跳杀/重扣：沿正前方高举过顶引拍 -> 猛力直劈向前下方

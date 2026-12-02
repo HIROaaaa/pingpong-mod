@@ -114,6 +114,87 @@ public class ShuttlecockEntity extends Entity {
 		return spawnTossed(world, thrower, null, verticalSpeed, false);
 	}
 
+	/** 未持拍单手使用羽毛球物品时：仅在身前做极轻短距抛/丢出，避免高抛遮挡。 */
+	public static ShuttlecockEntity tossShortFront(World world, LivingEntity thrower,
+												   double verticalSpeed, double forwardSpeed) {
+		ShuttlecockEntity shuttle = spawnTossed(world, thrower, null, verticalSpeed, false);
+		Vec3d dir = thrower.getRotationVec(1.0F);
+		Vec3d flat = new Vec3d(dir.x, 0.0, dir.z);
+		flat = flat.lengthSquared() < 1.0e-6 ? new Vec3d(0.0, 0.0, 1.0) : flat.normalize();
+		shuttle.setPhysicsVelocity(new Vec3d(flat.x * forwardSpeed, verticalSpeed, flat.z * forwardSpeed));
+		shuttle.bumpMotionRevision();
+		return shuttle;
+	}
+
+	/**
+	 * 羽毛球专属一步式低手发球（禁止高抛补拍）：
+	 * 于持拍者身前腰部以下高度生成实体，并立即以合法低手发球速度射出。
+	 */
+	public static ShuttlecockEntity launchUnderhandServe(World world, LivingEntity server, Vec3d velocity,
+														 boolean maidOwned, BlockPos boardPos, int hitterSide) {
+		ShuttlecockEntity shuttle = new ShuttlecockEntity(ModEntities.SHUTTLECOCK, world);
+		Vec3d flat = new Vec3d(velocity.x, 0.0, velocity.z);
+		if (flat.lengthSquared() < 1.0e-6) {
+			Vec3d look = server.getRotationVec(1.0F);
+			flat = new Vec3d(look.x, 0.0, look.z);
+		}
+		flat = flat.lengthSquared() < 1.0e-6 ? new Vec3d(0.0, 0.0, 1.0) : flat.normalize();
+
+		double waistY = server.getY() + (maidOwned ? 0.92 : 1.00);
+		Vec3d pos = new Vec3d(server.getX() + flat.x * 0.48, waistY, server.getZ() + flat.z * 0.48);
+		shuttle.refreshPositionAndAngles(pos.x, pos.y, pos.z, server.getYaw(), -25.0F);
+		shuttle.ownerUuid = server.getUuid();
+		shuttle.serveOwnerUuid = server.getUuid();
+		shuttle.lastHitterUuid = server.getUuid();
+
+		BlockPos resolvedBoardPos = boardPos;
+		int resolvedSide = hitterSide != 0 ? hitterSide : shuttle.courtHalfSide(server.getPos());
+		if (!world.isClient) {
+			ScoreboardBlockEntity matchBoard = resolvedBoardPos != null
+					&& world.getBlockEntity(resolvedBoardPos) instanceof ScoreboardBlockEntity
+					? (ScoreboardBlockEntity) world.getBlockEntity(resolvedBoardPos)
+					: ScoreboardMatchRegistry.findActiveMatchNear(world, pos);
+			if (matchBoard != null) {
+				resolvedBoardPos = matchBoard.getPos();
+				if (resolvedSide == 0) {
+					resolvedSide = matchBoard.assignedSideSign(server.getUuid());
+				}
+			}
+		}
+		shuttle.matchBoardPos = resolvedBoardPos;
+		shuttle.lastHitterSide = resolvedSide;
+		shuttle.maidOwnedShuttle = maidOwned;
+		shuttle.hitByServe = true;
+		shuttle.netTouchedThisShot = false;
+		shuttle.ceilingFaultedThisPoint = false;
+		shuttle.noSelfCollisionTicks = 4;
+		shuttle.hitCooldown = HIT_COOLDOWN_TICKS;
+		shuttle.setPointEnded(false);
+		shuttle.setAwaitingServe(false);
+		shuttle.setSmashShot(false);
+		shuttle.setPhysicsVelocity(velocity);
+		shuttle.updateRotationFromVec(velocity);
+		shuttle.bumpMotionRevision();
+
+		if (!world.isClient) {
+			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
+			for (ShuttlecockEntity old : world.getEntitiesByClass(ShuttlecockEntity.class,
+					server.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
+				old.refundItemBeforeDiscard();
+				old.discard();
+			}
+		}
+
+		world.spawnEntity(shuttle);
+		if (!world.isClient) {
+			ScoreboardMatchRegistry.onBadmintonShuttleHit(shuttle, server, true);
+			ModNetworking.broadcastShuttleMotion(shuttle);
+		}
+		world.playSound(null, shuttle.getX(), shuttle.getY(), shuttle.getZ(),
+				SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 0.65F, 1.35F);
+		return shuttle;
+	}
+
 	private static ShuttlecockEntity spawnTossed(World world, LivingEntity thrower, Vec3d explicitForward,
 												 double verticalSpeed, boolean maidOwned) {
 		ShuttlecockEntity shuttle = new ShuttlecockEntity(ModEntities.SHUTTLECOCK, world);
@@ -680,7 +761,7 @@ public class ShuttlecockEntity extends Entity {
 			return;
 		}
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findJudgeBoardForBadminton(this, court.center);
-		boolean doubles = board != null && (board.isDoublesMode() || board.isNoRulesMode());
+		boolean doubles = board != null && board.isEffectiveBadmintonDoubles();
 		boolean inBounds = court.isInBounds(this.getPos(), doubles, BadmintonPhysics.SHUTTLE_RADIUS + 0.18);
 		int landSide = court.sideSignOf(this.getPos());
 

@@ -486,7 +486,11 @@ public final class MaidPingPongCompat {
 		}
 		if (board != null) {
 			board.configureForBadminton();
-			board.setNoRulesRostersAndStart(world, teamA, teamB, -1, true);
+			if (teamA.size() == 1 && teamB.size() == 1) {
+				board.setSinglesPairAndStart(world, teamA.get(0), teamB.get(0), -1, true);
+			} else {
+				board.setNoRulesRostersAndStart(world, teamA, teamB, -1, true);
+			}
 		}
 		return teamA.size() + teamB.size();
 	}

@@ -481,6 +481,25 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		return this.matchMode == MODE_NO_RULES;
 	}
 
+	/**
+	 * 单一权威的羽毛球单打/双打边线宽度判定：
+	 * - 1v1 单打（{@code MODE_SINGLES} 或无规则大乱斗双方各 <= 1 人）：使用单打内侧边线（5.5）；
+	 * - 双打或每边 >= 2 人大乱斗（如 spawn 2 / spawn10v10）：使用双打外侧边线（6.5）。
+	 */
+	public boolean isEffectiveBadmintonDoubles() {
+		if (this.matchMode == MODE_DOUBLES) {
+			return true;
+		}
+		if (this.matchMode == MODE_NO_RULES) {
+			return this.noRulesTeamA.size() >= 2 || this.noRulesTeamB.size() >= 2;
+		}
+		return false;
+	}
+
+	public boolean isSinglesBadminton() {
+		return !isEffectiveBadmintonDoubles();
+	}
+
 	public int getMatchMode() {
 		return this.matchMode;
 	}
@@ -1457,6 +1476,34 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		}
 		sync();
 		return added;
+	}
+
+	/** 供指令绑定 1v1 单打选手并直接开赛（严格启用单打内线判界）。 */
+	public void setSinglesPairAndStart(ServerWorld world, LivingEntity pA, LivingEntity pB,
+									   int sideSignForA, boolean startImmediately) {
+		resetMatch();
+		this.matchMode = MODE_SINGLES;
+		this.doublesMode = false;
+		clearNoRulesRosters();
+		if (sideSignForA != 0) {
+			this.sideSignA = sideSignForA;
+		}
+		if (pA != null && pA.isAlive()) {
+			this.participantA = pA.getUuid();
+			this.nameA = pA.getDisplayName().getString();
+			this.aIsMaid = !(pA instanceof PlayerEntity);
+		}
+		if (pB != null && pB.isAlive()) {
+			this.participantB = pB.getUuid();
+			this.nameB = pB.getDisplayName().getString();
+			this.bIsMaid = !(pB instanceof PlayerEntity);
+		}
+		if (startImmediately && this.participantA != null && this.participantB != null) {
+			this.readyA = true;
+			this.readyB = true;
+			tryStartMatch();
+		}
+		sync();
 	}
 
 	/** 供导演指令批量写入无规则 50v50 名单并直接准备开赛。 */

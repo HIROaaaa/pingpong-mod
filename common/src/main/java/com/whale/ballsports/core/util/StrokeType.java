@@ -44,7 +44,9 @@ public enum StrokeType {
 	/** 正手削球（需求 21）：后仰 42°、从上往下斜劈。强烈下旋。 */
 	CHOP_FOREHAND("chop_fh", 42, 0.87, -0.49, 0.62, PingPongContact.PaddleSurface.BRUSH),
 	/** 反手削球：后仰 41°、斜劈带强下旋并稳健过网。 */
-	CHOP_BACKHAND("chop_bh", 41, 0.88, -0.47, 0.59, PingPongContact.PaddleSurface.BRUSH);
+	CHOP_BACKHAND("chop_bh", 41, 0.88, -0.47, 0.59, PingPongContact.PaddleSurface.BRUSH),
+	/** 羽毛球专属低手发球：持球前轻放后，以柔和钟摆弧线由后下方往前上方送出。 */
+	BADMINTON_SERVE("serve_bd", 36, 0.92, 0.39, 0.34, PingPongContact.PaddleSurface.NORMAL);
 
 	/** 稳定标识（日志 / 调试用） */
 	public final String id;
@@ -73,6 +75,8 @@ public enum StrokeType {
 		String family = id.substring(0, id.indexOf('_'));
 		if ("drive".equals(family) || "loop".equals(family) || "push".equals(family)) {
 			this.translationKey = "stroke.pingpong." + family;
+		} else if ("serve".equals(family)) {
+			this.translationKey = "stroke.ballsports.badminton_serve";
 		} else {
 			this.translationKey = "stroke.pingpong.chop";
 		}
@@ -119,6 +123,8 @@ public enum StrokeType {
 				return PUSH_FOREHAND;
 			case CHOP_FOREHAND:
 				return CHOP_BACKHAND;
+			case BADMINTON_SERVE:
+				return BADMINTON_SERVE;
 			case CHOP_BACKHAND:
 			default:
 				return CHOP_FOREHAND;

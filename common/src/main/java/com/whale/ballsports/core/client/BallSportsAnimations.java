@@ -473,14 +473,25 @@ public final class BallSportsAnimations {
 	}
 
 	/**
-	 * 羽毛球三段式非线性曲线：
-	 * 1) 蓄力/引拍段：easeOutCubic 平滑拉到位，蓄满带轻微发力颤动；
-	 * 2) 击球爆发段（约 0%~26%）：easeOutExpo 极快鞭打扫过大幅度；
-	 * 3) 随挥与回正段（约 26%~100%）：短暂随挥定格后柔和回正待机。
+	 * 羽毛球三段式非线性曲线（兼容旧签名，默认按高远/扣杀）。
 	 */
 	public static BadmintonPhases computeBadmintonPhases(boolean swinging, float progress,
 														 boolean charging, float chargeRatio,
 														 float startWindup) {
+		return computeBadmintonPhases(swinging, progress, charging, chargeRatio, startWindup,
+				BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE);
+	}
+
+	/**
+	 * 羽毛球三段式非线性曲线（按动作类型独立分化）：
+	 * - {@code UNDERHAND_SCOOP} 不蓄力短按时强制走足：前 30% 快速深探下潜至 w=1.0 -> 30%~65% 由最深低位爆发上兜 -> 后 35% 随挥回正；
+	 * - {@code BADMINTON_SERVE}：0~44% 从容沉拍放球 -> 44%~72% 低手钟摆柔和上送 -> 72%~100% 平滑回正；
+	 * - {@code HIGH_CLEAR_DRIVE / JUMP_SMASH}：快速架拍后倒 -> 极快爆发鞭打 -> 随挥回正。
+	 */
+	public static BadmintonPhases computeBadmintonPhases(boolean swinging, float progress,
+														 boolean charging, float chargeRatio,
+														 float startWindup,
+														 BallSportsClientState.BadmintonMotionType motion) {
 		if (!swinging) {
 			if (!charging) {
 				return new BadmintonPhases(0.0F, 0.0F, 0.0F, 0.0F, false, false);
@@ -495,6 +506,46 @@ public final class BallSportsAnimations {
 
 		float p = MathHelper.clamp(progress, 0.0F, 1.0F);
 		float s0 = MathHelper.clamp(startWindup, 0.0F, 1.0F);
+
+		if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
+			float windup;
+			float strike;
+			float followHold;
+			if (s0 >= 0.30F) {
+				// 长按蓄力已沉到低位：松手直接从最深低位爆发由下往上兜捞，不重复下探
+				windup = s0 * (1.0F - easeOutCubic(p / 0.28F));
+				float up = p <= 0.02F ? 0.0F : easeOutExpo((p - 0.02F) / 0.30F);
+				float rec = p <= 0.44F ? 1.0F : (1.0F - easeInOutCubic((p - 0.44F) / 0.56F));
+				strike = up * rec;
+				followHold = p >= 0.30F && p <= 0.48F ? 1.0F
+						: (p > 0.48F ? (1.0F - smoothstep((p - 0.48F) / 0.36F)) : smoothstep(p / 0.30F));
+			} else {
+				// 不蓄力短按右键：第1段 0~30% 快速深探下潜至完整低位 w=1.0 -> 第2段 30%~65% 爆发上兜 -> 第3段 65%~100% 随挥回正
+				if (p < 0.30F) {
+					windup = MathHelper.lerp(easeOutCubic(p / 0.26F), s0, 1.0F);
+				} else {
+					windup = 1.0F - easeOutCubic((p - 0.30F) / 0.24F);
+				}
+				float snapIn = p <= 0.29F ? 0.0F : easeOutExpo((p - 0.29F) / 0.27F);
+				float recoverOut = p <= 0.65F ? 1.0F : (1.0F - easeInOutCubic((p - 0.65F) / 0.35F));
+				strike = snapIn * recoverOut;
+				followHold = p >= 0.50F && p <= 0.68F ? 1.0F
+						: (p > 0.68F ? (1.0F - smoothstep((p - 0.68F) / 0.32F)) : smoothstep((p - 0.28F) / 0.22F));
+			}
+			return new BadmintonPhases(windup, strike, followHold, 0.0F, false, true);
+		}
+
+		if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE) {
+			float windup = p < 0.44F
+					? easeOutCubic(p / 0.38F)
+					: 1.0F - easeOutCubic((p - 0.44F) / 0.24F);
+			float pushIn = p <= 0.40F ? 0.0F : easeInOutCubic((p - 0.40F) / 0.28F);
+			float pushOut = p <= 0.72F ? 1.0F : (1.0F - easeInOutCubic((p - 0.72F) / 0.28F));
+			float strike = pushIn * pushOut;
+			float followHold = p >= 0.62F && p <= 0.78F ? 1.0F
+					: (p > 0.78F ? (1.0F - smoothstep((p - 0.78F) / 0.22F)) : smoothstep((p - 0.40F) / 0.22F));
+			return new BadmintonPhases(windup, strike, followHold, 0.0F, false, true);
+		}
 
 		float windup;
 		if (s0 >= 0.30F) {
@@ -539,13 +590,18 @@ public final class BallSportsAnimations {
 		float rotZ = 0.0F;
 
 		if (w > 1.0e-4F || s > 1.0e-4F) {
-			if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
-				// 右键低手兜捞：起势沉至低位并将拍头向前下方压至 -106°（低于水平面、拍面斜朝前上方开面），
-				// 随即沿正前方弧线向上兜起并翻回 -26°（拍头斜指前上方，全程正拍面托挑，绝不向面部后翻）
+			if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE) {
+				// 羽毛球专属低手发球：保持拍面正朝前，从容下沉至腰胯侧（-112°）再以平滑钟摆弧线由后下方往前上方柔和送出（-28°）
 				dx += -0.02F * s * hs;
-				dy += -0.24F * w + 0.28F * s;
-				dz += -0.08F * w - 0.24F * s;
-				rotX += -96.0F * w - 16.0F * s + 2.0F * trem;
+				dy += -0.20F * w + 0.22F * s;
+				dz += 0.04F * w - 0.24F * s;
+				rotX += -102.0F * w - 18.0F * s;
+			} else if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
+				// 右键低手兜捞：快速深探沉至低位（dy=-0.28, rotX=-118°），再由最深低位爆发由下往上兜捞扫至 rotX=+2°（总扫幅 120°）
+				dx += -0.02F * s * hs;
+				dy += -0.22F * w + 0.30F * s;
+				dz += -0.06F * w - 0.22F * s;
+				rotX += -108.0F * w + 12.0F * s + 2.0F * trem;
 			} else if (motion == BallSportsClientState.BadmintonMotionType.JUMP_SMASH || (airborne && motion != BallSportsClientState.BadmintonMotionType.NONE)) {
 				// 空中跳杀：高位架拍（向上抬起并略微后仰蓄势） -> 沿正前方爆发向前下方暴劈约 128°
 				dy += 0.28F * w - 0.30F * s;
@@ -607,8 +663,10 @@ public final class BallSportsAnimations {
 
 		// 围绕第三人称握柄底端锚点旋转（仅绕 X 轴做纯正前方挥拍翻转，保持拍面正朝前方）
 		matrices.translate(0.0F, -0.06F, 0.0F);
-		if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-58.0F * w + 42.0F * s));
+		if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE) {
+			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-44.0F * w + 34.0F * s));
+		} else if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
+			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-78.0F * w + 48.0F * s));
 		} else if (motion == BallSportsClientState.BadmintonMotionType.JUMP_SMASH) {
 			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(40.0F * w - 92.0F * s));
 		} else {
@@ -635,8 +693,10 @@ public final class BallSportsAnimations {
 				float bw = cached.badmintonWindup;
 				float bs = cached.badmintonStrike;
 				matrices.translate(0.0F, -0.06F, 0.0F);
-				if (stroke == StrokeType.PUSH_FOREHAND) {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-58.0F * bw + 42.0F * bs));
+				if (stroke == StrokeType.BADMINTON_SERVE) {
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-42.0F * bw + 32.0F * bs));
+				} else if (stroke == StrokeType.PUSH_FOREHAND) {
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-76.0F * bw + 48.0F * bs));
 				} else if (stroke == StrokeType.CHOP_FOREHAND) {
 					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(38.0F * bw - 90.0F * bs));
 				} else {
