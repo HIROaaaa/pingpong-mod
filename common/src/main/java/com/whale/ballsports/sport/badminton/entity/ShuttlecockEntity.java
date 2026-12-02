@@ -140,7 +140,19 @@ public class ShuttlecockEntity extends Entity {
 		shuttle.ownerUuid = thrower.getUuid();
 		shuttle.serveOwnerUuid = thrower.getUuid();
 		shuttle.lastHitterUuid = thrower.getUuid();
-		shuttle.lastHitterSide = shuttle.courtHalfSide(thrower.getPos());
+		net.minecraft.util.math.BlockPos boardPos = null;
+		int resolvedSide = shuttle.courtHalfSide(thrower.getPos());
+		if (!world.isClient) {
+			ScoreboardBlockEntity tossBoard = ScoreboardMatchRegistry.findActiveMatchNear(world, pos);
+			if (tossBoard != null) {
+				boardPos = tossBoard.getPos();
+				if (resolvedSide == 0) {
+					resolvedSide = tossBoard.assignedSideSign(thrower.getUuid());
+				}
+			}
+		}
+		shuttle.matchBoardPos = boardPos;
+		shuttle.lastHitterSide = resolvedSide;
 		shuttle.maidOwnedShuttle = maidOwned;
 		shuttle.netTouchedThisShot = false;
 		shuttle.setPhysicsVelocity(new Vec3d(0.0, verticalSpeed, 0.0));
@@ -151,7 +163,7 @@ public class ShuttlecockEntity extends Entity {
 		if (!world.isClient) {
 			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
 			for (ShuttlecockEntity old : world.getEntitiesByClass(ShuttlecockEntity.class,
-					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
+					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
 				old.refundItemBeforeDiscard();
 				old.discard();
 			}
@@ -402,7 +414,8 @@ public class ShuttlecockEntity extends Entity {
 		this.updateRotationFromVec(this.physicsVelocity);
 		ModNetworking.broadcastShuttleMotionIfPeriodic(this);
 
-		if (this.lifeTicks > MAX_LIFE_TICKS || this.getY() < this.getWorld().getBottomY() - 16) {
+		// 飞行/高空吊球绝不因高度或滞空时间被提前销毁，仅在跌出世界虚空下界时兜底回收
+		if (this.getY() < this.getWorld().getBottomY() - 16) {
 			startReturn();
 		}
 	}
@@ -501,15 +514,9 @@ public class ShuttlecockEntity extends Entity {
 						this.netTouchedThisShot = true;
 						this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
 								SoundEvents.BLOCK_WOOL_HIT, SoundCategory.PLAYERS, 0.45F, 1.35F);
-						if (normal.y <= 0.5 && bounced.length() < 0.14) {
-							if (this.lastHitterSide != 0) {
-								ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -this.lastHitterSide, "badminton_net");
-							}
-							endPoint();
-							ModNetworking.broadcastShuttleMotion(this);
-							return;
-						}
 						this.setSmashShot(false);
+						// 撞网或擦网顶时绝不原地冻结或判停：推离网片厚度并给予清晰滑落初速，直到真正触地再判分
+						resolveNetEscape(true, preVel, normal);
 						ModNetworking.broadcastShuttleMotion(this);
 					} else if (surface == BadmintonPhysics.Surface.FLOOR && normal.y > 0.5) {
 						// 羽毛球落地瞬间立即判分（若本回合已因撞顶/撞墙判过分，则只稳稳落地不重复计分）
@@ -559,6 +566,108 @@ public class ShuttlecockEntity extends Entity {
 				}
 			}
 		}
+
+		// 子步结束后兜底检查：绝不允许球卡停或重叠在 BadmintonNetBlock 上方/内部
+		if (!this.isPointEnded() && !this.isReturning()) {
+			resolveNetEscape(false, this.physicsVelocity, Vec3d.ZERO);
+		}
+	}
+
+	/**
+	 * 球网脱离保护：一旦碰撞或重叠在 {@code BadmintonNetBlock} 上/内部，
+	 * 立即推出网片有效厚度之外并赋予清晰的水平滑离 + 下坠速度，彻底杜绝卡网悬停。
+	 */
+	private void resolveNetEscape(boolean fromContact, Vec3d preVel, Vec3d normal) {
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(this.getWorld(), this.getPos());
+		boolean overlapsNet = isOverlappingNetBlock();
+		if (!fromContact && !overlapsNet) {
+			return;
+		}
+		double minClearU = 0.095 + BadmintonPhysics.SHUTTLE_RADIUS + 0.08;
+		if (court != null) {
+			Vec3d uAxis = court.uAxis();
+			Vec3d wAxis = court.wAxis();
+			Vec3d rel = this.getPos().subtract(court.center);
+			double u = rel.dotProduct(uAxis);
+			double w = rel.dotProduct(wAxis);
+			double uVel = preVel != null ? preVel.dotProduct(uAxis) : this.physicsVelocity.dotProduct(uAxis);
+			boolean nearNetPlane = Math.abs(u) <= minClearU + 0.04
+					&& Math.abs(w) <= court.halfAcrossDoubles + 1.0
+					&& this.getY() >= court.floorY + 0.55
+					&& this.getY() <= court.floorY + court.netHeight + BadmintonPhysics.SHUTTLE_RADIUS + 0.14;
+			if (!fromContact && !nearNetPlane && !overlapsNet) {
+				return;
+			}
+			int pushSign;
+			if (fromContact && normal != null && normal.y > 0.5) {
+				// 擦网顶滚动：若有足够前冲动量则翻过球网，否则回落击球者一侧
+				if (Math.abs(uVel) >= 0.05) {
+					pushSign = uVel >= 0.0 ? 1 : -1;
+				} else if (this.lastHitterSide != 0) {
+					pushSign = this.lastHitterSide;
+				} else {
+					pushSign = u >= 0.0 ? 1 : -1;
+				}
+			} else if (this.lastHitterSide != 0) {
+				pushSign = this.lastHitterSide;
+			} else if (Math.abs(uVel) > 1.0e-4) {
+				pushSign = uVel > 0.0 ? -1 : 1;
+			} else {
+				pushSign = u >= 0.0 ? 1 : -1;
+			}
+
+			double targetAbsU = Math.max(Math.abs(u), minClearU);
+			Vec3d escaped = new Vec3d(
+					court.center.x + uAxis.x * (pushSign * targetAbsU) + wAxis.x * w,
+					this.getY(),
+					court.center.z + uAxis.z * (pushSign * targetAbsU) + wAxis.z * w);
+			this.setPosition(escaped);
+
+			double outU = Math.max(0.14, Math.min(0.28, Math.abs(this.physicsVelocity.dotProduct(uAxis)) + 0.10));
+			double outW = this.physicsVelocity.dotProduct(wAxis) * 0.55;
+			double outY = Math.min(this.physicsVelocity.y, -0.07);
+			this.setPhysicsVelocity(new Vec3d(
+					uAxis.x * (pushSign * outU) + wAxis.x * outW,
+					outY,
+					uAxis.z * (pushSign * outU) + wAxis.z * outW));
+			this.bumpMotionRevision();
+			return;
+		}
+
+		// 无场地几何登记时的通用脱离兜底
+		Vec3d pushAxis = Math.abs(this.physicsVelocity.x) >= Math.abs(this.physicsVelocity.z)
+				? new Vec3d(this.physicsVelocity.x >= 0.0 ? -1.0 : 1.0, 0.0, 0.0)
+				: new Vec3d(0.0, 0.0, this.physicsVelocity.z >= 0.0 ? -1.0 : 1.0);
+		if (fromContact && normal != null && (Math.abs(normal.x) > 0.4 || Math.abs(normal.z) > 0.4)) {
+			pushAxis = new Vec3d(normal.x, 0.0, normal.z).normalize();
+		}
+		this.setPosition(this.getPos().add(pushAxis.multiply(0.18)));
+		this.setPhysicsVelocity(new Vec3d(
+				pushAxis.x * 0.15,
+				Math.min(this.physicsVelocity.y, -0.07),
+				pushAxis.z * 0.15));
+		this.bumpMotionRevision();
+	}
+
+	private boolean isOverlappingNetBlock() {
+		Box box = this.getBoundingBox().expand(0.04, 0.06, 0.04);
+		int minX = MathHelper.floor(box.minX);
+		int maxX = MathHelper.floor(box.maxX);
+		int minY = MathHelper.floor(box.minY - 0.08);
+		int maxY = MathHelper.floor(box.maxY);
+		int minZ = MathHelper.floor(box.minZ);
+		int maxZ = MathHelper.floor(box.maxZ);
+		for (int x = minX; x <= maxX; x++) {
+			for (int y = minY; y <= maxY; y++) {
+				for (int z = minZ; z <= maxZ; z++) {
+					BlockPos p = new BlockPos(x, y, z);
+					if (this.getWorld().getBlockState(p).isOf(ModBlocks.BADMINTON_NET)) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
 	}
 
 	private void judgeLanding() {
@@ -650,10 +759,15 @@ public class ShuttlecockEntity extends Entity {
 		this.ceilingFaultedThisPoint = false;
 		this.lastHitterUuid = hitter.getUuid();
 		int resolvedSide = courtHalfSide(hitter.getPos());
-		if (resolvedSide == 0 && !this.getWorld().isClient) {
+		if (!this.getWorld().isClient) {
 			ScoreboardBlockEntity matchBoard = ScoreboardMatchRegistry.findActiveMatchNear(this.getWorld(), this.getPos());
 			if (matchBoard != null) {
-				resolvedSide = matchBoard.assignedSideSign(hitter.getUuid());
+				if (this.matchBoardPos == null) {
+					this.matchBoardPos = matchBoard.getPos();
+				}
+				if (resolvedSide == 0) {
+					resolvedSide = matchBoard.assignedSideSign(hitter.getUuid());
+				}
 			}
 		}
 		this.lastHitterSide = resolvedSide;

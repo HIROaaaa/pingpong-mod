@@ -67,7 +67,7 @@ public class ShuttlecockItem extends Item {
 		if (world == null || pos == null) {
 			return false;
 		}
-		net.minecraft.util.math.Box box = net.minecraft.util.math.Box.of(pos, 28.0, 18.0, 28.0);
+		net.minecraft.util.math.Box box = net.minecraft.util.math.Box.of(pos, 48.0, 256.0, 48.0);
 		return !world.getEntitiesByClass(
 				ShuttlecockEntity.class, box,
 				s -> s != null && !s.isRemoved() && !s.isReturning() && !s.isPointEnded() && !s.isAwaitingServe()).isEmpty();
@@ -106,7 +106,7 @@ public class ShuttlecockItem extends Item {
 
 	private static boolean hasActiveMatchShuttle(World world, BadmintonCourtGeometry.CourtSpec spec, Vec3d fallbackPos) {
 		Vec3d center = spec != null ? spec.center : fallbackPos;
-		net.minecraft.util.math.Box box = net.minecraft.util.math.Box.of(center, 44.0, 20.0, 44.0);
+		net.minecraft.util.math.Box box = net.minecraft.util.math.Box.of(center, 64.0, 256.0, 64.0);
 		return !world.getEntitiesByClass(
 				ShuttlecockEntity.class, box,
 				s -> s != null && !s.isRemoved() && !s.isReturning() && !s.isPointEnded()).isEmpty();

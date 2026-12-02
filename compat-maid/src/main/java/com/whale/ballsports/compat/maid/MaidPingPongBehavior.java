@@ -74,6 +74,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	private int drillCornerSide = 1;
 	private boolean celebratingActive;
 	private int celebrationGroundPauseTicks;
+	private int serveSettleTicks;
 
 	public MaidPingPongBehavior() {
 		super(ImmutableMap.of(), 2400, 2400);
@@ -397,8 +398,25 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			moveMaidSafely(maid, table, idleSpot, maidAxis, wAxis, groundY, effectiveMoveSpeed, detourPrefSide, true, false);
 			lookAtHorizontally(maid, tableCenter);
 
-			if (shouldAttemptServe(world, table, maid, opponent, teammate, activeMatch, maidAxis, wAxis, serverRight, idleSpot, isDoublesMatch, isRightLane, doublesDiagonalServe)) {
+			boolean attemptServe = shouldAttemptServe(world, table, maid, opponent, teammate, activeMatch, maidAxis, wAxis, serverRight, idleSpot, isDoublesMatch, isRightLane, doublesDiagonalServe);
+			double serveMaxDist = isGiantTable ? 1.20 : 0.90;
+			double horizSpeedSq = maid.getVelocity().x * maid.getVelocity().x + maid.getVelocity().z * maid.getVelocity().z;
+			boolean settledAtServe = attemptServe
+					&& maid.getPos().subtract(tableCenter).dotProduct(maidAxis) >= table.halfAlong + 0.35
+					&& horizDist(maid.getPos(), idleSpot) <= serveMaxDist
+					&& !maid.getNavigation().isFollowingPath()
+					&& maid.isOnGround()
+					&& horizSpeedSq <= 0.012;
+			if (settledAtServe) {
+				this.serveSettleTicks++;
+				snapFacingToward(maid, tableCenter);
+			} else {
+				this.serveSettleTicks = 0;
+			}
+
+			if (settledAtServe && this.serveSettleTicks >= 10) {
 				if (this.serveCooldownTicks <= 0 && MaidPingPongCompat.consumePingPongBall(maid)) {
+					this.serveSettleTicks = 0;
 					Vec3d oppFront = doublesDiagonalServe
 							? tableCenter.add(maidAxis.multiply(-table.halfAlong * 0.60)).add(serverRight.multiply(-table.halfAcross * 0.48))
 							: tableCenter.add(maidAxis.multiply(-table.halfAlong * 0.60));
@@ -423,6 +441,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			return;
 		}
 		this.noBallIdleTicks = 0;
+		this.serveSettleTicks = 0;
 
 		this.serveCooldownTicks = Math.min(this.serveCooldownTicks, isGiantTable ? 8 : (diff == MaidPingPongDifficulty.EASY ? 36 : 26));
 		if (ball.isReturning() || ball.isPointEnded()) {
@@ -858,6 +877,14 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 					|| diff == MaidPingPongDifficulty.LUNATIC || diff == MaidPingPongDifficulty.GODLIKE) ? 0.0 : diff.aimNoise;
 			solvedVelocity = solveTwoBounceServe(ballOrigin, table, oppDir, oppRight,
 					targetPoint, forward, spin, baseServeSpeed, serveNoise, maid, doublesMatch);
+			if (solvedVelocity.dotProduct(oppDir) <= 0.08) {
+				double uForward = Math.max(0.18, Math.abs(solvedVelocity.dotProduct(oppDir)));
+				double wSide = solvedVelocity.dotProduct(oppRight);
+				solvedVelocity = new Vec3d(
+						oppDir.x * uForward + oppRight.x * wSide,
+						Math.max(solvedVelocity.y, 0.14),
+						oppDir.z * uForward + oppRight.z * wSide);
+			}
 		} else if (maidSmash) {
 			// #2 女仆必杀技能：与玩家共用超高速 3D 必杀求解与强上旋下扎（1.40~1.85 格/tick）
 			Vec3d topspinAxis = new Vec3d(0.0, 1.0, 0.0).crossProduct(basis.forward()).normalize();
@@ -1818,7 +1845,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 
 	private PingPongBallEntity findActiveBall(ServerWorld world, TableGeometry.TableSpec table) {
 		double span = table.isGiant ? 136.0 : 24.0;
-		Box search = Box.of(table.center, span, table.isGiant ? 20.0 : 12.0, span);
+		Box search = Box.of(table.center, span, table.isGiant ? 96.0 : 48.0, span);
 		List<PingPongBallEntity> balls = world.getEntitiesByClass(PingPongBallEntity.class, search, b -> !b.isRemoved());
 		PingPongBallEntity best = null;
 		double bestDist = Double.MAX_VALUE;

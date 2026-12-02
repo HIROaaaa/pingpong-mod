@@ -1778,6 +1778,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				this.sideSignA = -this.sideSignA;
 				this.gameInitialServer = (this.matchInitialServer + this.gamesA + this.gamesB) & 1;
 				ScoreboardMatchRegistry.restoreParticipantsStaminaFull(serverWorld, this);
+				if (this.isBadmintonMode()) {
+					broadcastNearby(Text.translatable("message.ballsports.scoreboard.badminton_switch_sides").formatted(Formatting.AQUA));
+				}
 				if (this.doublesMode) {
 					this.doublesServerUuid = (this.gameInitialServer == 0) ? this.participantA : this.participantB;
 					this.doublesReceiverUuid = (this.gameInitialServer == 0) ? this.participantB : this.participantA;
@@ -1824,12 +1827,17 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 					}
 				}
 			}
-			if (decidingGame && !this.switchedAtFive && !this.isNoRulesMode()
-					&& ((!this.isBadmintonMode() && (this.scoreA == 5 || this.scoreB == 5))
-					|| (this.isBadmintonMode() && (this.scoreA == 11 || this.scoreB == 11)))) {
+			int badSwitch = (winPts == 21) ? 11 : Math.max(1, (int) Math.ceil(winPts / 2.0));
+			boolean doPingPongSwitch = decidingGame && !this.switchedAtFive && !this.isBadmintonMode() && !this.isNoRulesMode()
+					&& (this.scoreA == 5 || this.scoreB == 5);
+			boolean doBadmintonSwitch = decidingGame && !this.switchedAtFive && this.isBadmintonMode()
+					&& (this.scoreA == badSwitch || this.scoreB == badSwitch);
+			if (doPingPongSwitch || doBadmintonSwitch) {
 				this.switchedAtFive = true;
 				this.sideSignA = -this.sideSignA;
-				if (this.doublesMode) {
+				if (this.isBadmintonMode()) {
+					broadcastNearby(Text.translatable("message.ballsports.scoreboard.badminton_switch_sides").formatted(Formatting.AQUA));
+				} else if (this.doublesMode) {
 					// 国际乒联双打规则：决胜局先到 5 分换边后，接发球方对调接发球次序
 					UUID swappedRcv = getPartnerUuid(this.doublesReceiverUuid);
 					if (swappedRcv != null) {

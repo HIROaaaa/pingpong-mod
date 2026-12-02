@@ -81,7 +81,7 @@ public class HeldItemRendererMixin {
 	@Inject(method = "renderItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;"
 			+ "Lnet/minecraft/client/render/model/json/ModelTransformationMode;Z"
 			+ "Lnet/minecraft/client/util/math/MatrixStack;"
-			+ "Lnet/minecraft/client/render/VertexConsumerProvider;I)V", at = @At("HEAD"))
+			+ "Lnet/minecraft/client/render/VertexConsumerProvider;I)V", at = @At("HEAD"), cancellable = true)
 	private void ballsports$beforeRenderItem(LivingEntity entity, ItemStack item,
 										   ModelTransformationMode mode,
 										   boolean leftHanded, MatrixStack matrices,
@@ -93,6 +93,12 @@ public class HeldItemRendererMixin {
 		boolean isBadminton = item.getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem
 				|| item.getItem() instanceof com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 		if (!isPingPong && !isBadminton) {
+			return;
+		}
+		// 胜利庆祝期间纯客户端跳过女仆手持羽毛球拍渲染（同时覆盖 Bedrock 与 GeckoLib 手持渲染层，不改动服务端物品栏）
+		if (entity != null && !(entity instanceof AbstractClientPlayerEntity) && isBadminton
+				&& com.whale.ballsports.core.client.EntityAnimCache.isCelebrating(entity.getId())) {
+			ci.cancel();
 			return;
 		}
 

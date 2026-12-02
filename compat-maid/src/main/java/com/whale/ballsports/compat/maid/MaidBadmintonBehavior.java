@@ -61,6 +61,8 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	private boolean chaseSettled;
 	private boolean celebratingActive;
 	private int celebrationGroundPauseTicks;
+	private int sideSwitchWaitTicks;
+	private int serveSettleTicks;
 
 	public MaidBadmintonBehavior() {
 		super(ImmutableMap.of(), 2400, 2400);
@@ -93,6 +95,8 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			this.celebratingActive = false;
 		}
 		this.celebrationGroundPauseTicks = 0;
+		this.sideSwitchWaitTicks = 0;
+		this.serveSettleTicks = 0;
 	}
 
 	private static void clearLegacyModSpeedEffect(EntityMaid maid) {
@@ -297,7 +301,27 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			moveToward(maid, court, idleTarget, moveSpeed, false);
 			lookAt(maid, court.center);
 
-			if (isServer && this.serveCooldownTicks <= 0 && MaidPingPongCompat.consumeShuttlecock(maid)) {
+			double maidPosU = maid.getPos().subtract(court.center).dotProduct(maidAxis);
+			double distToServe = Math.hypot(maid.getX() - idleTarget.x, maid.getZ() - idleTarget.z);
+			double horizSpeedSq = maid.getVelocity().x * maid.getVelocity().x + maid.getVelocity().z * maid.getVelocity().z;
+			boolean atServeSpot = maidPosU >= 1.5
+					&& distToServe <= 0.90
+					&& !maid.getNavigation().isFollowingPath()
+					&& maid.isOnGround()
+					&& horizSpeedSq <= 0.012;
+			if (isServer && atServeSpot) {
+				this.serveSettleTicks++;
+				snapFacingToward(maid, court.center);
+			} else {
+				this.serveSettleTicks = 0;
+			}
+			double yawRad = Math.toRadians(maid.getYaw());
+			Vec3d maidForward = new Vec3d(-Math.sin(yawRad), 0.0, Math.cos(yawRad));
+			boolean facingNet = maidForward.dotProduct(oppDir) > 0.70;
+
+			if (isServer && atServeSpot && this.serveSettleTicks >= 12 && facingNet
+					&& this.serveCooldownTicks <= 0 && MaidPingPongCompat.consumeShuttlecock(maid)) {
+				this.serveSettleTicks = 0;
 				Vec3d oppTarget = court.center.add(oppDir.multiply(7.5));
 				snapFacingToward(maid, oppTarget);
 				ShuttlecockEntity.tossFromMaid(world, maid, oppTarget.subtract(maid.getPos()).normalize(), 0.27);
@@ -310,6 +334,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			}
 			return;
 		}
+		this.serveSettleTicks = 0;
 
 		if (shuttle.isReturning() || shuttle.isPointEnded()) {
 			this.smashMeter = 0.0F;
@@ -353,6 +378,35 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				&& !shuttle.isTeamHitLocked(this.maidSideSign, world.getTime())) {
 			pred = BadmintonPredictionCache.getOrCompute(world, shuttle, court, this.maidSideSign, activeMatch);
 			myTurnToHit = pred != null ? pred.incomingOnSide : (vu > -0.02 || uShuttle > 0.20);
+			if (myTurnToHit && activeMatch != null && activeMatch.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING
+					&& pred != null && pred.hasGroundLanding) {
+				boolean doublesRule = activeMatch.isDoublesMode() || activeMatch.isNoRulesMode();
+				double validHalfW = court.halfAcross(doublesRule) + BadmintonPhysics.SHUTTLE_RADIUS + 0.18;
+				double validHalfU = court.halfAlong + BadmintonPhysics.SHUTTLE_RADIUS + 0.18;
+				double leaveMargin;
+				switch (diff) {
+					case GODLIKE:
+						leaveMargin = 0.25;
+						break;
+					case LUNATIC:
+						leaveMargin = 0.30;
+						break;
+					case HARD:
+						leaveMargin = 0.45;
+						break;
+					case NORMAL:
+						leaveMargin = 0.85;
+						break;
+					default:
+						leaveMargin = 1.15;
+						break;
+				}
+				boolean clearlyOut = pred.landU > (validHalfU + leaveMargin)
+						|| Math.abs(pred.landW) > (validHalfW + leaveMargin);
+				if (clearlyOut) {
+					myTurnToHit = false;
+				}
+			}
 		} else {
 			myTurnToHit = false;
 		}
@@ -536,6 +590,16 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 
 		Vec3d solvedVelocity = BadmintonCourtGeometry.solveMaidShot(
 				sPos, targetPoint, court, oppDir, degMin, degMax, preferDeg, useSmash, doubles);
+		if (isServe && solvedVelocity.dotProduct(oppDir) <= 0.15) {
+			Vec3d safeDir = targetPoint.subtract(sPos);
+			Vec3d flat = new Vec3d(safeDir.x, 0.0, safeDir.z);
+			if (flat.dotProduct(oppDir) <= 0.10) {
+				flat = oppDir;
+			} else {
+				flat = flat.normalize();
+			}
+			solvedVelocity = new Vec3d(flat.x * 0.56, 0.48, flat.z * 0.56);
+		}
 
 		snapFacingToward(maid, targetPoint);
 		maid.swingHand(Hand.MAIN_HAND);
@@ -587,6 +651,31 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				court.center.x + maidAxis.x * relU + wAxis.x * relW,
 				court.floorY,
 				court.center.z + maidAxis.z * relU + wAxis.z * relW);
+
+		double maidU = maid.getPos().subtract(court.center).dotProduct(maidAxis);
+		double maidW = maid.getPos().subtract(court.center).dotProduct(wAxis);
+		if (maidU < 0.35) {
+			this.sideSwitchWaitTicks++;
+			if (this.sideSwitchWaitTicks > 80) {
+				maid.refreshPositionAndAngles(safe.x, safe.y, safe.z, maid.getYaw(), maid.getPitch());
+				maid.getNavigation().stop();
+				maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
+				this.sideSwitchWaitTicks = 0;
+				return;
+			}
+			double detourW = maidW >= 0.0 ? (court.halfAcrossDoubles + 1.15) : -(court.halfAcrossDoubles + 1.15);
+			double detourU = Math.abs(maidW) < court.halfAcrossDoubles + 0.55
+					? (maidU < -0.45 ? -0.45 : 1.50)
+					: 1.85;
+			Vec3d detour = new Vec3d(
+					court.center.x + maidAxis.x * detourU + wAxis.x * detourW,
+					court.floorY,
+					court.center.z + maidAxis.z * detourU + wAxis.z * detourW);
+			this.chaseSettled = false;
+			maid.getBrain().remember(MemoryModuleType.WALK_TARGET, new WalkTarget(detour, Math.max(speed, 0.56F), 0));
+			return;
+		}
+		this.sideSwitchWaitTicks = 0;
 
 		double horizDist = Math.hypot(maid.getX() - safe.x, maid.getZ() - safe.z);
 		double stopDist = chasing ? 0.85 : 0.70;
@@ -646,7 +735,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	}
 
 	private static ShuttlecockEntity findActiveShuttle(ServerWorld world, BadmintonCourtGeometry.CourtSpec court) {
-		Box box = Box.of(court.center, 44.0, 18.0, 44.0);
+		Box box = Box.of(court.center, 64.0, 256.0, 64.0);
 		List<ShuttlecockEntity> list = world.getEntitiesByClass(ShuttlecockEntity.class, box, s -> !s.isRemoved());
 		return list.isEmpty() ? null : list.get(0);
 	}

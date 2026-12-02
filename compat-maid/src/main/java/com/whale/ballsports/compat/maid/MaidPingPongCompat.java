@@ -434,7 +434,7 @@ public final class MaidPingPongCompat {
 		discardBadmintonMaids(world, court);
 		BadmintonPredictionCache.clear();
 		List<ShuttlecockEntity> stale = world.getEntitiesByClass(
-				ShuttlecockEntity.class, Box.of(court.center, 72.0, 24.0, 72.0), s -> true);
+				ShuttlecockEntity.class, Box.of(court.center, 72.0, 256.0, 72.0), s -> true);
 		for (int i = 0; i < stale.size(); i++) {
 			stale.get(i).discard();
 		}
@@ -565,7 +565,7 @@ public final class MaidPingPongCompat {
 			}
 		}
 		List<ShuttlecockEntity> shuttles = world.getEntitiesByClass(
-				ShuttlecockEntity.class, Box.of(center, 72.0, 24.0, 72.0), s -> !s.isRemoved());
+				ShuttlecockEntity.class, Box.of(center, 72.0, 256.0, 72.0), s -> !s.isRemoved());
 		String sInfo = shuttles.isEmpty() ? "none"
 				: String.format(Locale.ROOT, "pos=(%.1f,%.1f,%.1f),await=%s,age=%d",
 				shuttles.get(0).getX(), shuttles.get(0).getY(), shuttles.get(0).getZ(),

@@ -106,6 +106,11 @@ public final class EntityAnimCache {
 		}
 	}
 
+	public static boolean isCelebrating(int entityId) {
+		Entry e = ENTRIES.get(entityId);
+		return e != null && e.celebrateUntilNanos > System.nanoTime();
+	}
+
 	public static boolean hasActiveAnim(int entityId) {
 		Entry e = ENTRIES.get(entityId);
 		if (e == null) {
@@ -202,35 +207,35 @@ public final class EntityAnimCache {
 			out.badmintonWindup = bw;
 			out.badmintonStrike = bs;
 			if (e.stroke == StrokeType.PUSH_FOREHAND) {
-				// 女仆右键低手兜捞：大臂前伸压低后由下往上大幅挥起，副臂张开平衡
-				out.rightArmRotX = (-14.0F * bw - 122.0F * bs) * deg2Rad;
-				out.rightArmRotY = (-12.0F * bw + 26.0F * bs) * deg2Rad;
-				out.rightArmRotZ = (14.0F * bw - 8.0F * bs) * deg2Rad;
-				out.rightForeArmRotX = (-18.0F * bw - 56.0F * bs) * deg2Rad;
-				out.leftArmRotX = (-26.0F * bw - 18.0F * bs) * deg2Rad;
-				out.leftArmRotZ = (-18.0F * bw - 14.0F * bs) * deg2Rad;
+				// 女仆右键低手兜捞：保持正朝前垂直面，大臂前伸压低后由下往上大幅挥起，副臂平衡张开
+				out.rightArmRotX = (-14.0F * bw - 118.0F * bs) * deg2Rad;
+				out.rightArmRotY = 0.0F;
+				out.rightArmRotZ = 0.0F;
+				out.rightForeArmRotX = (-14.0F * bw - 48.0F * bs) * deg2Rad;
+				out.leftArmRotX = (-24.0F * bw - 18.0F * bs) * deg2Rad;
+				out.leftArmRotZ = (-16.0F * bw - 14.0F * bs) * deg2Rad;
 				out.bodyRotX = (14.0F * bw - 8.0F * bs) * deg2Rad;
-				out.bodyRotY = (-14.0F * bw + 20.0F * bs) * deg2Rad;
+				out.bodyRotY = 0.0F;
 			} else if (e.stroke == StrokeType.CHOP_FOREHAND) {
-				// 女仆跳杀/重扣：右臂高举过顶向后架拍（不往下缩），随即猛力向前下方暴劈
+				// 女仆跳杀/重扣：沿正前方高举过顶引拍 -> 猛力直劈向前下方
 				out.rightArmRotX = (-168.0F * bw - 34.0F * bs) * deg2Rad;
-				out.rightArmRotY = (-24.0F * bw + 38.0F * bs) * deg2Rad;
-				out.rightArmRotZ = (-16.0F * bw + 24.0F * bs) * deg2Rad;
-				out.rightForeArmRotX = (-76.0F * bw - 18.0F * bs) * deg2Rad;
-				out.leftArmRotX = (-56.0F * bw + 18.0F * bs) * deg2Rad;
-				out.leftArmRotZ = (-28.0F * bw - 16.0F * bs) * deg2Rad;
-				out.bodyRotX = (-12.0F * bw + 22.0F * bs) * deg2Rad;
-				out.bodyRotY = (-26.0F * bw + 32.0F * bs) * deg2Rad;
+				out.rightArmRotY = 0.0F;
+				out.rightArmRotZ = 0.0F;
+				out.rightForeArmRotX = (-72.0F * bw - 18.0F * bs) * deg2Rad;
+				out.leftArmRotX = (-52.0F * bw + 18.0F * bs) * deg2Rad;
+				out.leftArmRotZ = (-24.0F * bw - 16.0F * bs) * deg2Rad;
+				out.bodyRotX = (-10.0F * bw + 22.0F * bs) * deg2Rad;
+				out.bodyRotY = 0.0F;
 			} else {
-				// 女仆高远/平抽：高举架拍再斜前下方高速鞭打甩腕
-				out.rightArmRotX = (-148.0F * bw - 56.0F * bs) * pwr * deg2Rad;
-				out.rightArmRotY = (-22.0F * bw + 34.0F * bs) * deg2Rad;
-				out.rightArmRotZ = (20.0F * bw - 12.0F * bs) * deg2Rad;
-				out.rightForeArmRotX = (-64.0F * bw - 32.0F * bs) * deg2Rad;
-				out.leftArmRotX = (-38.0F * Math.max(bw, bs)) * deg2Rad;
-				out.leftArmRotZ = (-24.0F * Math.max(bw, bs)) * deg2Rad;
+				// 女仆高远/平抽：沿正前方高位举拍后倒再直抽挥出
+				out.rightArmRotX = (-148.0F * bw - 54.0F * bs) * pwr * deg2Rad;
+				out.rightArmRotY = 0.0F;
+				out.rightArmRotZ = 0.0F;
+				out.rightForeArmRotX = (-60.0F * bw - 28.0F * bs) * deg2Rad;
+				out.leftArmRotX = (-34.0F * Math.max(bw, bs)) * deg2Rad;
+				out.leftArmRotZ = (-22.0F * Math.max(bw, bs)) * deg2Rad;
 				out.bodyRotX = (-8.0F * bw + 14.0F * bs) * deg2Rad;
-				out.bodyRotY = (-22.0F * bw + 28.0F * bs) * deg2Rad;
+				out.bodyRotY = 0.0F;
 			}
 			return out;
 		}

@@ -297,6 +297,7 @@
 	"message.ballsports.scoreboard.badminton_in": "In Bounds",
 	"message.ballsports.scoreboard.badminton_out": "Out of Bounds",
 	"message.ballsports.scoreboard.badminton_net": "Net Fault",
+	"message.ballsports.scoreboard.badminton_switch_sides": "Change ends!",
 	"message.ballsports.scoreboard.batch_bound_red": "Bound %d Red half-court participants.",
 	"message.ballsports.scoreboard.batch_bound_blue": "Bound %d Blue half-court participants.",
 	"message.ballsports.badminton_hall_built": "29x41x22 Indoor Badminton Hall built! Toss a Shuttlecock or run /ballsports arena spawn10v10!",

@@ -277,41 +277,29 @@ public final class BallSportsModelPose {
 			swing = bPhases.swinging ? s : (bPhases.charging ? w : 0.0F);
 
 			float pitch = -28.0F;
-			float yaw = 6.0F;
-			float roll = 10.0F;
-			double targetBend = 38.0;
+			float yaw = 0.0F;
+			float roll = 0.0F;
+			double targetBend = 32.0;
 			double targetAxis = 0.0;
 			float bodyPitch = 2.0F;
 			float bodyYaw = 0.0F;
 
 			if (w > 1.0e-4F || s > 1.0e-4F) {
 				if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
-					// 右键低手兜捞：大臂前伸压低，随后由下往上大力挥摆挑起
-					pitch = -18.0F + 26.0F * w - 96.0F * s;
-					yaw = -10.0F * w + 20.0F * s;
-					roll = 8.0F + 12.0F * s;
-					targetBend = 24.0 - 12.0 * w + 46.0 * s;
-					targetAxis = 12.0 * s;
+					// 右键低手兜捞：保持拍面正朝前（yaw=0, roll=0），大臂前下压低后由下往上大力挑起
+					pitch = -14.0F + 24.0F * w - 98.0F * s;
+					targetBend = 20.0 - 10.0 * w + 40.0 * s;
 					bodyPitch = 14.0F * w - 8.0F * s;
-					bodyYaw = 10.0F * w - 18.0F * s;
 				} else if (motion == BallSportsClientState.BadmintonMotionType.JUMP_SMASH) {
-					// 空中跳杀：高举过头顶后倒引拍 -> 猛烈向前下挥劈
+					// 空中跳杀：沿正前方高举过顶 -> 猛烈向前下劈砍
 					pitch = -28.0F - 134.0F * w + 10.0F * s;
-					yaw = 18.0F * w - 34.0F * s;
-					roll = 14.0F + 14.0F * w - 10.0F * s;
-					targetBend = 42.0 + 46.0 * w - 24.0 * s;
-					targetAxis = 16.0 * s;
-					bodyPitch = -12.0F * w + 20.0F * s;
-					bodyYaw = 28.0F * w - 36.0F * s;
+					targetBend = 40.0 + 44.0 * w - 24.0 * s;
+					bodyPitch = -10.0F * w + 20.0F * s;
 				} else {
-					// 左键高远 / 平抽：高位举拍蓄势 -> 大臂带动前下快速鞭打
+					// 左键高远 / 平抽：沿正前方高位举拍蓄势 -> 快速前下鞭打
 					pitch = -28.0F - 118.0F * w - 8.0F * s;
-					yaw = 14.0F * w - 30.0F * s;
-					roll = 12.0F + 12.0F * w - 8.0F * s;
-					targetBend = 40.0 + 38.0 * w - 16.0 * s;
-					targetAxis = 16.0 * s;
+					targetBend = 36.0 + 38.0 * w - 16.0 * s;
 					bodyPitch = -8.0F * w + 12.0F * s;
-					bodyYaw = 22.0F * w - 30.0F * s;
 				}
 			}
 			if (bendOverride >= 0.0F) {

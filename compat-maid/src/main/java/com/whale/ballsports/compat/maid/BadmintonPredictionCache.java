@@ -30,15 +30,22 @@ public final class BadmintonPredictionCache {
 		public final boolean incomingOnSide;
 		public final UUID primaryAssignee;
 		public final UUID secondaryAssignee;
+		public final double landU;
+		public final double landW;
+		public final boolean hasGroundLanding;
 
 		public Prediction(long stamp, long computedTick, Vec3d interceptPos, boolean incomingOnSide,
-						  UUID primaryAssignee, UUID secondaryAssignee) {
+						  UUID primaryAssignee, UUID secondaryAssignee,
+						  double landU, double landW, boolean hasGroundLanding) {
 			this.stamp = stamp;
 			this.computedTick = computedTick;
 			this.interceptPos = interceptPos;
 			this.incomingOnSide = incomingOnSide;
 			this.primaryAssignee = primaryAssignee;
 			this.secondaryAssignee = secondaryAssignee;
+			this.landU = landU;
+			this.landW = landW;
+			this.hasGroundLanding = hasGroundLanding;
 		}
 
 		public boolean isAssigned(UUID uuid) {
@@ -115,7 +122,8 @@ public final class BadmintonPredictionCache {
 		}
 		InterceptResult res = predictInterceptPoint(shuttle, court, sideSign);
 		UUID[] pair = findBestAssignees(world, court, sideSign, res.pos, activeMatch);
-		Prediction next = new Prediction(stamp, now, res.pos, res.incomingOnSide, pair[0], pair[1]);
+		Prediction next = new Prediction(stamp, now, res.pos, res.incomingOnSide, pair[0], pair[1],
+				res.landU, res.landW, res.hasGroundLanding);
 		CACHE.put(shuttle.getUuid(), next);
 		return next;
 	}
@@ -123,10 +131,16 @@ public final class BadmintonPredictionCache {
 	private static final class InterceptResult {
 		final Vec3d pos;
 		final boolean incomingOnSide;
+		final double landU;
+		final double landW;
+		final boolean hasGroundLanding;
 
-		InterceptResult(Vec3d pos, boolean incomingOnSide) {
+		InterceptResult(Vec3d pos, boolean incomingOnSide, double landU, double landW, boolean hasGroundLanding) {
 			this.pos = pos;
 			this.incomingOnSide = incomingOnSide;
+			this.landU = landU;
+			this.landW = landW;
+			this.hasGroundLanding = hasGroundLanding;
 		}
 	}
 
@@ -147,24 +161,34 @@ public final class BadmintonPredictionCache {
 
 		boolean enteredSide = p.subtract(court.center).dotProduct(maidAxis) >= 0.05;
 		Vec3d best = p;
-		for (int t = 0; t < 64; t++) {
+		boolean lockedIntercept = false;
+		double landU = 0.0;
+		double landW = 0.0;
+		boolean hasGroundLanding = false;
+		for (int t = 0; t < 160; t++) {
 			v = BadmintonPhysics.stepVelocity(v, smash && t < 10);
 			p = p.add(v);
-			double relU = p.subtract(court.center).dotProduct(maidAxis);
+			Vec3d relVec = p.subtract(court.center);
+			double relU = relVec.dotProduct(maidAxis);
 			if (relU >= 0.15) {
 				enteredSide = true;
 			}
-			if (relU > 0.45 && p.y <= court.floorY + 2.45 && p.y >= court.floorY + 0.15) {
+			if (!lockedIntercept && relU > 0.45 && p.y <= court.floorY + 2.45 && p.y >= court.floorY + 0.15) {
 				best = p;
 				if (p.y <= court.floorY + 1.55 && v.y <= 0.05) {
-					break;
+					lockedIntercept = true;
 				}
 			}
 			if (p.y <= court.floorY + BadmintonPhysics.SHUTTLE_RADIUS) {
 				if (relU >= -0.25) {
 					enteredSide = true;
 				}
-				best = new Vec3d(p.x, court.floorY, p.z);
+				if (!lockedIntercept) {
+					best = new Vec3d(p.x, court.floorY, p.z);
+				}
+				landU = relU;
+				landW = relVec.dotProduct(wAxis);
+				hasGroundLanding = true;
 				break;
 			}
 		}
@@ -174,7 +198,8 @@ public final class BadmintonPredictionCache {
 		double relW = MathHelper.clamp(best.subtract(court.center).dotProduct(wAxis),
 				-(court.halfAcrossDoubles + 1.2), court.halfAcrossDoubles + 1.2);
 		Vec3d centerOnSide = court.center.add(maidAxis.multiply(relU)).add(wAxis.multiply(relW));
-		return new InterceptResult(new Vec3d(centerOnSide.x, court.floorY, centerOnSide.z), enteredSide);
+		return new InterceptResult(new Vec3d(centerOnSide.x, court.floorY, centerOnSide.z),
+				enteredSide, landU, landW, hasGroundLanding);
 	}
 
 	private static UUID[] findBestAssignees(ServerWorld world, BadmintonCourtGeometry.CourtSpec court,

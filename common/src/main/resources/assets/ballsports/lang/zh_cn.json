@@ -297,6 +297,7 @@
 	"message.ballsports.scoreboard.badminton_in": "界内得分",
 	"message.ballsports.scoreboard.badminton_out": "出界失分",
 	"message.ballsports.scoreboard.badminton_net": "下网失分",
+	"message.ballsports.scoreboard.badminton_switch_sides": "交换场地！",
 	"message.ballsports.scoreboard.batch_bound_red": "已收录红方半场 %d 名参赛者。",
 	"message.ballsports.scoreboard.batch_bound_blue": "已收录蓝方半场 %d 名参赛者。",
 	"message.ballsports.badminton_hall_built": "29×41×22 室内羽毛球馆已建成！持羽毛球右键抛球或输入 /ballsports arena spawn10v10 开打！",
