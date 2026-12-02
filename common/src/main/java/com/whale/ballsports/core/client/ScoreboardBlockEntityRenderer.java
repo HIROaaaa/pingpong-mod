@@ -95,7 +95,14 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 				matrices.peek().getPositionMatrix(), vertexConsumers,
 				TextRenderer.TextLayerType.NORMAL, 0, light);
 
-		if (entity.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
+		if (entity.getPhase() == ScoreboardBlockEntity.PHASE_INTERMISSION) {
+			String sw = I18n.translate("gui.ballsports.scoreboard.intermission_short",
+					entity.getIntermissionSecondsRemaining());
+			int xSw = -this.textRenderer.getWidth(sw) / 2;
+			this.textRenderer.draw(sw, xSw, 14, 0x38BDF8, false,
+					matrices.peek().getPositionMatrix(), vertexConsumers,
+					TextRenderer.TextLayerType.NORMAL, 0, light);
+		} else if (entity.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
 			boolean serverIsA = (entity.getCurrentServerIndex() == 0);
 			boolean serverIsRight = (serverIsA == aOnRight);
 			String srv = I18n.translate(serverIsRight

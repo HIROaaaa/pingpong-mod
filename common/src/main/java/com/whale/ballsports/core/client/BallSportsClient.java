@@ -76,6 +76,7 @@ public final class BallSportsClient {
 		ModNetworking.registerClient();
 		BallSportsHud.register();
 		BallSportsClientSettings.load();
+		com.whale.ballsports.core.match.BallSportsMatchConfig.load();
 		registerKeyBindings(clientHelper);
 		clientHelper.registerItemColor(
 				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof PingPongPaddleItem
@@ -320,6 +321,18 @@ public final class BallSportsClient {
 			float visualWindup = BallSportsClientState.badmintonServeVisualChargeRatio();
 			float chargedPower = BallSportsClientState.endBadmintonServePress();
 			if (!liveRally && holdingShuttleOffhand) {
+				com.whale.ballsports.core.match.ScoreboardBlockEntity nearby =
+						client.world != null
+								? com.whale.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchNear(client.world, client.player.getPos())
+								: null;
+				if (nearby != null && nearby.isIntermission() && nearby.isParticipant(client.player.getUuid())) {
+					client.inGameHud.setOverlayMessage(
+							Text.translatable("message.ballsports.scoreboard.intermission_serve_locked",
+									nearby.getIntermissionSecondsRemaining()).formatted(Formatting.YELLOW),
+							true);
+					swingCooldown = 6;
+					return;
+				}
 				boolean useCharge = chargedPower >= 0.0F;
 				boolean backhand = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND;
 				BallSportsClientState.BadmintonMotionType motion = backhand

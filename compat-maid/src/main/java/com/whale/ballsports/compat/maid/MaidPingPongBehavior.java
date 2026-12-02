@@ -293,19 +293,25 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				&& activeMatch.isParticipant(maid.getUuid());
 		float maidStamina = staminaActive ? ScoreboardMatchRegistry.getStamina(maid.getUuid())
 				: com.whale.ballsports.core.match.MatchStamina.MAX_STAMINA;
+		boolean inIntermission = activeMatch != null && activeMatch.isIntermission();
 		if (staminaActive) {
-			double hDelta = Math.hypot(maid.getX() - maid.prevX, maid.getZ() - maid.prevZ);
-			double hVel = Math.hypot(maid.getVelocity().x, maid.getVelocity().z);
-			double moveMag = Math.max(hDelta, hVel);
-			if (moveMag > 0.22D) {
-				maidStamina = com.whale.ballsports.core.match.MatchStamina.drain(
-						maidStamina, com.whale.ballsports.core.match.MatchStamina.SPRINT_DRAIN_PER_TICK * 0.65F);
-			} else if (maid.isOnGround() && moveMag > com.whale.ballsports.core.match.MatchStamina.WALK_MOVE_DEADZONE) {
-				maidStamina = com.whale.ballsports.core.match.MatchStamina.drain(
-						maidStamina, com.whale.ballsports.core.match.MatchStamina.WALK_DRAIN_PER_TICK * 0.75F);
-			} else {
+			if (inIntermission) {
 				maidStamina = com.whale.ballsports.core.match.MatchStamina.recover(
 						maidStamina, com.whale.ballsports.core.match.MatchStamina.IDLE_RECOVER_PER_TICK);
+			} else {
+				double hDelta = Math.hypot(maid.getX() - maid.prevX, maid.getZ() - maid.prevZ);
+				double hVel = Math.hypot(maid.getVelocity().x, maid.getVelocity().z);
+				double moveMag = Math.max(hDelta, hVel);
+				if (moveMag > 0.22D) {
+					maidStamina = com.whale.ballsports.core.match.MatchStamina.drain(
+							maidStamina, com.whale.ballsports.core.match.MatchStamina.SPRINT_DRAIN_PER_TICK * 0.65F);
+				} else if (maid.isOnGround() && moveMag > com.whale.ballsports.core.match.MatchStamina.WALK_MOVE_DEADZONE) {
+					maidStamina = com.whale.ballsports.core.match.MatchStamina.drain(
+							maidStamina, com.whale.ballsports.core.match.MatchStamina.WALK_DRAIN_PER_TICK * 0.75F);
+				} else {
+					maidStamina = com.whale.ballsports.core.match.MatchStamina.recover(
+							maidStamina, com.whale.ballsports.core.match.MatchStamina.IDLE_RECOVER_PER_TICK);
+				}
 			}
 			ScoreboardMatchRegistry.setStamina(world, maid.getUuid(), maidStamina);
 		}
@@ -440,6 +446,13 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				this.serveApproachTicks = 0;
 			}
 
+			if (inIntermission) {
+				this.serveApproachTicks = 0;
+				this.serveSettleTicks = 0;
+				moveMaidSafely(maid, table, idleSpot, maidAxis, wAxis, groundY, Math.min(effectiveMoveSpeed, 0.78F), detourPrefSide, true, false);
+				lookAtHorizontally(maid, tableCenter);
+				return;
+			}
 			if (inServeZone) {
 				forceBrakeAndStopNav(maid, true);
 				this.positionSettled = true;
@@ -489,6 +502,13 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 					this.serveVariantCounter++;
 				}
 			}
+			return;
+		}
+		if (inIntermission) {
+			this.serveSettleTicks = 0;
+			this.serveApproachTicks = 0;
+			moveMaidSafely(maid, table, readySpot, maidAxis, wAxis, groundY, Math.min(effectiveMoveSpeed, 0.78F), detourPrefSide, true, false);
+			lookAtHorizontally(maid, tableCenter);
 			return;
 		}
 		this.noBallIdleTicks = 0;

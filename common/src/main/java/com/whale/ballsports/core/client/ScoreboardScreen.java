@@ -1,5 +1,8 @@
 package com.whale.ballsports.core.client;
 
+import com.whale.ballsports.core.match.MatchRuleOption;
+import com.whale.ballsports.core.match.MatchRuleRegistry;
+import com.whale.ballsports.core.match.MatchRuleSettings;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.core.match.ScoreboardScreenHandler;
 import com.whale.ballsports.core.net.ModNetworking;
@@ -35,6 +38,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 	private ButtonWidget batchBBtn;
 	private ButtonWidget targetPointsBtn;
 	private ButtonWidget clearNoRulesBtn;
+	private ButtonWidget skipIntermissionBtn;
 
 	private boolean showAutoRulesPage = false;
 	private ButtonWidget ruleHandBtn;
@@ -42,6 +46,12 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 	private ButtonWidget ruleSideBtn;
 	private ButtonWidget rulePowerBtn;
 	private ButtonWidget staminaRuleBtn;
+	private ButtonWidget gameBreakMinusBtn;
+	private ButtonWidget gameBreakLabelBtn;
+	private ButtonWidget gameBreakPlusBtn;
+	private ButtonWidget midGameMinusBtn;
+	private ButtonWidget midGameLabelBtn;
+	private ButtonWidget midGamePlusBtn;
 	private ButtonWidget backToMainBtn;
 
 	public ScoreboardScreen(ScoreboardScreenHandler handler, PlayerInventory inventory, Text title) {
@@ -101,27 +111,53 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 				.dimensions(left + 56, top + 154, 86, 16).build());
 		this.clearNoRulesBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.scoreboard.clear_teams"), b -> sendAction(20))
 				.dimensions(left + 150, top + 154, 86, 16).build());
+		this.skipIntermissionBtn = this.addDrawableChild(ButtonWidget.builder(
+						Text.translatable("gui.ballsports.scoreboard.skip_intermission").formatted(Formatting.GOLD), b -> sendAction(23))
+				.dimensions(left + 80, top + 148, 132, 18).build());
 
 		this.ruleHandBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(8))
-				.dimensions(left + 36, top + 46, 220, 20).build());
+				.dimensions(left + 28, top + 36, 236, 17).build());
 		this.ruleTiltBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(9))
-				.dimensions(left + 36, top + 68, 220, 20).build());
+				.dimensions(left + 28, top + 55, 236, 17).build());
 		this.ruleSideBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(10))
-				.dimensions(left + 36, top + 90, 220, 20).build());
+				.dimensions(left + 28, top + 74, 236, 17).build());
 		this.rulePowerBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(11))
-				.dimensions(left + 36, top + 112, 220, 20).build());
+				.dimensions(left + 28, top + 93, 236, 17).build());
 		this.staminaRuleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(21))
-				.dimensions(left + 36, top + 134, 220, 20).build());
+				.dimensions(left + 28, top + 112, 236, 17).build());
+
+		this.gameBreakMinusBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("-5s"),
+						b -> stepBoardRule(MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS, -1))
+				.dimensions(left + 28, top + 131, 34, 17).build());
+		this.gameBreakLabelBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {})
+				.dimensions(left + 64, top + 131, 164, 17).build());
+		this.gameBreakPlusBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("+5s"),
+						b -> stepBoardRule(MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS, 1))
+				.dimensions(left + 230, top + 131, 34, 17).build());
+
+		this.midGameMinusBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("-5s"),
+						b -> stepBoardRule(MatchRuleRegistry.MID_GAME_SWITCH_SECONDS, -1))
+				.dimensions(left + 28, top + 150, 34, 17).build());
+		this.midGameLabelBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {})
+				.dimensions(left + 64, top + 150, 164, 17).build());
+		this.midGamePlusBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("+5s"),
+						b -> stepBoardRule(MatchRuleRegistry.MID_GAME_SWITCH_SECONDS, 1))
+				.dimensions(left + 230, top + 150, 34, 17).build());
+
 		this.backToMainBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.scoreboard.back"), b -> {
 			this.showAutoRulesPage = false;
 			refreshButtons();
-		}).dimensions(left + 86, top + 164, 120, 20).build());
+		}).dimensions(left + 86, top + 174, 120, 18).build());
 
 		refreshButtons();
 	}
 
 	private void sendAction(int action) {
 		ModNetworking.sendScoreboardAction(this.handler.getBoardPos(), action);
+	}
+
+	private void stepBoardRule(MatchRuleOption option, int direction) {
+		ModNetworking.sendScoreboardRule(this.handler.getBoardPos(), option.id, true, direction);
 	}
 
 	@Override
@@ -139,7 +175,8 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		boolean noRules = board.isNoRulesMode();
 		boolean badminton = board.isBadmintonMode();
 		boolean mainVisible = !this.showAutoRulesPage;
-		boolean waiting = board.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING;
+		boolean waiting = !board.isMatchActiveOrIntermission();
+		boolean intermission = board.isIntermission();
 		this.sportTypeBtn.visible = mainVisible;
 		this.modeBtn.visible = mainVisible;
 		this.formatBtn.visible = mainVisible;
@@ -159,12 +196,20 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.batchBBtn.visible = mainVisible && noRules;
 		this.targetPointsBtn.visible = mainVisible && noRules && waiting;
 		this.clearNoRulesBtn.visible = mainVisible && noRules && waiting;
+		this.skipIntermissionBtn.visible = mainVisible && intermission;
+		this.skipIntermissionBtn.active = intermission;
 
 		this.ruleHandBtn.visible = this.showAutoRulesPage && !badminton;
 		this.ruleTiltBtn.visible = this.showAutoRulesPage && !badminton;
 		this.ruleSideBtn.visible = this.showAutoRulesPage && !badminton;
 		this.rulePowerBtn.visible = this.showAutoRulesPage;
 		this.staminaRuleBtn.visible = this.showAutoRulesPage;
+		this.gameBreakMinusBtn.visible = this.showAutoRulesPage;
+		this.gameBreakLabelBtn.visible = this.showAutoRulesPage;
+		this.gameBreakPlusBtn.visible = this.showAutoRulesPage;
+		this.midGameMinusBtn.visible = this.showAutoRulesPage;
+		this.midGameLabelBtn.visible = this.showAutoRulesPage;
+		this.midGamePlusBtn.visible = this.showAutoRulesPage;
 		this.backToMainBtn.visible = this.showAutoRulesPage;
 
 		this.sportTypeBtn.active = waiting;
@@ -207,6 +252,19 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.ruleSideBtn.setMessage(ruleLabel("gui.ballsports.scoreboard.auto_side", board.isAllowAutoSide()));
 		this.rulePowerBtn.setMessage(ruleLabel("gui.ballsports.scoreboard.auto_power", board.isAllowAutoPower()));
 		this.staminaRuleBtn.setMessage(ruleLabel("gui.ballsports.scoreboard.stamina_rule", board.isStaminaEnabled()));
+
+		MatchRuleSettings rules = board.getRuleSettings();
+		int gbSec = board.getGameBreakSwitchSeconds();
+		int mgSec = board.getMidGameSwitchSeconds();
+		this.gameBreakMinusBtn.active = gbSec > MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS;
+		this.gameBreakPlusBtn.active = gbSec < MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS;
+		this.gameBreakLabelBtn.active = false;
+		this.gameBreakLabelBtn.setMessage(MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS.formatRowLabel(rules));
+
+		this.midGameMinusBtn.active = mgSec > MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS;
+		this.midGamePlusBtn.active = mgSec < MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS;
+		this.midGameLabelBtn.active = false;
+		this.midGameLabelBtn.setMessage(MatchRuleRegistry.MID_GAME_SWITCH_SECONDS.formatRowLabel(rules));
 
 		java.util.UUID myId = (this.client != null && this.client.player != null) ? this.client.player.getUuid() : null;
 		boolean selfInA1 = myId != null && myId.equals(board.getParticipantA());
@@ -301,7 +359,12 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 				this.backgroundWidth / 2, 70, 0xFFFFFF);
 
 		// 准备/发球/双打轮次/实时多拍状态指示
-		if (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
+		if (board.getPhase() == ScoreboardBlockEntity.PHASE_INTERMISSION) {
+			Text waitBanner = Text.translatable(
+					board.getIntermissionReason().hudBannerKey,
+					board.getIntermissionSecondsRemaining()).formatted(Formatting.AQUA, Formatting.BOLD);
+			context.drawCenteredTextWithShadow(this.textRenderer, waitBanner, this.backgroundWidth / 2, 134, 0xFFFFFF);
+		} else if (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
 			int srvIdx = board.getCurrentServerIndex();
 			Text serveTag = Text.translatable("gui.ballsports.scoreboard.serve_tag",
 					board.getRemainingServes(), board.getCurrentServerName());

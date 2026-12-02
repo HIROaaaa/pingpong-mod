@@ -1,10 +1,12 @@
 package com.whale.ballsports.core.match;
 
+import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
 import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.sport.pingpong.block.PingPongTableBlock;
+import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
 import com.whale.ballsports.core.registry.ModItems;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
@@ -56,6 +58,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	public static final int PHASE_WAITING = 0;
 	public static final int PHASE_PLAYING = 1;
 	public static final int PHASE_MATCH_OVER = 2;
+	public static final int PHASE_INTERMISSION = 3;
 
 	public static final int MODE_SINGLES = 0;
 	public static final int MODE_DOUBLES = 1;
@@ -81,7 +84,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private int matchMode = MODE_SINGLES;
 	private SportType sportType = SportType.PINGPONG;
 	private int targetPoints = 11;
-	private boolean staminaEnabled = true;
+	private final MatchRuleSettings ruleSettings = MatchRuleSettings.fromGlobalDefaults();
 	private int lastPointWinnerIndex = -1;
 	private UUID doublesServerUuid;
 	private UUID doublesReceiverUuid;
@@ -111,6 +114,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private int gamesB;
 	private int bestOf = 3;
 	private int phase = PHASE_WAITING;
+	private MatchIntermissionReason intermissionReason = MatchIntermissionReason.NONE;
+	private int intermissionTicksRemaining = 0;
+	private int lastBroadcastWholeSecond = -1;
 	private int gameInitialServer = 0;
 	private int matchInitialServer = 0;
 	/** A 方当前在本桌长轴上的站位符号（-1 或 +1），局间和决胜局 5 分自动翻转 */
@@ -129,11 +135,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	 * 有了它，一次实测就能看出是被哪一道挡掉的。</p>
 	 */
 	private String lastJudgeText = "";
-	/** 记分赛允许使用的自动模式功能开关 */
-	private boolean allowAutoHand = true;
-	private boolean allowAutoTilt = true;
-	private boolean allowAutoSide = true;
-	private boolean allowAutoPower = true;
+	/** 记分赛允许使用的自动模式功能开关由 {@link #ruleSettings} 统一承载 */
 	/** 实时多拍数、球速统计（m/s）与必杀制胜分 */
 	private int rallyHits;
 	private int maxRallyHits;
@@ -220,7 +222,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		nbt.putInt("MatchMode", this.matchMode);
 		nbt.putInt("SportType", this.sportType.id);
 		nbt.putInt("TargetPoints", this.targetPoints);
-		nbt.putBoolean("StaminaEnabled", this.staminaEnabled);
+		this.ruleSettings.writeToNbt(nbt);
 		nbt.putInt("LastPtWinner", this.lastPointWinnerIndex);
 		if (this.doublesServerUuid != null) {
 			nbt.putUuid("DoublesSrv", this.doublesServerUuid);
@@ -237,6 +239,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		nbt.putInt("GamesB", this.gamesB);
 		nbt.putInt("BestOf", this.bestOf);
 		nbt.putInt("Phase", this.phase);
+		nbt.putInt("IntermissionReason", this.intermissionReason.id);
+		nbt.putInt("IntermissionTicks", this.intermissionTicksRemaining);
 		nbt.putInt("GameInitSrv", this.gameInitialServer);
 		nbt.putInt("MatchInitSrv", this.matchInitialServer);
 		nbt.putInt("SideSignA", this.sideSignA);
@@ -246,10 +250,6 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		}
 		nbt.putString("WinnerName", this.winnerName);
 		nbt.putString("StatusNotice", this.statusNotice);
-		nbt.putBoolean("AllowAutoHand", this.allowAutoHand);
-		nbt.putBoolean("AllowAutoTilt", this.allowAutoTilt);
-		nbt.putBoolean("AllowAutoSide", this.allowAutoSide);
-		nbt.putBoolean("AllowAutoPower", this.allowAutoPower);
 		nbt.putInt("RallyHits", this.rallyHits);
 		nbt.putInt("MaxRallyHits", this.maxRallyHits);
 		nbt.putFloat("LastShotSpd", this.lastShotSpeedBps);
@@ -318,7 +318,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.sportType = nbt.contains("SportType") ? SportType.byId(nbt.getInt("SportType")) : SportType.PINGPONG;
 		int tp = nbt.getInt("TargetPoints");
 		this.targetPoints = (tp == 21 || tp == 50) ? tp : (this.sportType.isBadminton() ? 21 : 11);
-		this.staminaEnabled = !nbt.contains("StaminaEnabled") || nbt.getBoolean("StaminaEnabled");
+		this.ruleSettings.readFromNbt(nbt, MatchRuleSettings.fromGlobalDefaults());
 		this.lastPointWinnerIndex = nbt.contains("LastPtWinner") ? nbt.getInt("LastPtWinner") : -1;
 		this.doublesServerUuid = nbt.containsUuid("DoublesSrv") ? nbt.getUuid("DoublesSrv") : null;
 		this.doublesReceiverUuid = nbt.containsUuid("DoublesRcv") ? nbt.getUuid("DoublesRcv") : null;
@@ -329,6 +329,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.gamesB = nbt.getInt("GamesB");
 		this.bestOf = Math.max(1, nbt.getInt("BestOf"));
 		this.phase = nbt.getInt("Phase");
+		this.intermissionReason = MatchIntermissionReason.byId(nbt.getInt("IntermissionReason"));
+		this.intermissionTicksRemaining = Math.max(0, nbt.getInt("IntermissionTicks"));
+		if (this.phase != PHASE_INTERMISSION) {
+			this.intermissionReason = MatchIntermissionReason.NONE;
+			this.intermissionTicksRemaining = 0;
+		}
 		this.gameInitialServer = nbt.getInt("GameInitSrv");
 		this.matchInitialServer = nbt.getInt("MatchInitSrv");
 		int s = nbt.getInt("SideSignA");
@@ -337,10 +343,6 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.winnerUuid = nbt.containsUuid("WinnerUuid") ? nbt.getUuid("WinnerUuid") : null;
 		this.winnerName = nbt.getString("WinnerName");
 		this.statusNotice = nbt.getString("StatusNotice");
-		this.allowAutoHand = !nbt.contains("AllowAutoHand") || nbt.getBoolean("AllowAutoHand");
-		this.allowAutoTilt = !nbt.contains("AllowAutoTilt") || nbt.getBoolean("AllowAutoTilt");
-		this.allowAutoSide = !nbt.contains("AllowAutoSide") || nbt.getBoolean("AllowAutoSide");
-		this.allowAutoPower = !nbt.contains("AllowAutoPower") || nbt.getBoolean("AllowAutoPower");
 		this.rallyHits = nbt.getInt("RallyHits");
 		this.maxRallyHits = nbt.getInt("MaxRallyHits");
 		this.lastShotSpeedBps = nbt.getFloat("LastShotSpd");
@@ -513,11 +515,46 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public boolean isStaminaEnabled() {
-		return this.staminaEnabled;
+		return this.ruleSettings.isStaminaEnabled();
+	}
+
+	public MatchRuleSettings getRuleSettings() {
+		return this.ruleSettings;
+	}
+
+	public int getGameBreakSwitchSeconds() {
+		return this.ruleSettings.getGameBreakSwitchSeconds();
+	}
+
+	public int getMidGameSwitchSeconds() {
+		return this.ruleSettings.getMidGameSwitchSeconds();
+	}
+
+	public boolean isIntermission() {
+		return this.phase == PHASE_INTERMISSION;
+	}
+
+	public boolean isMatchActiveOrIntermission() {
+		return this.phase == PHASE_PLAYING || this.phase == PHASE_INTERMISSION;
+	}
+
+	public MatchIntermissionReason getIntermissionReason() {
+		return this.intermissionReason != null ? this.intermissionReason : MatchIntermissionReason.NONE;
+	}
+
+	public int getIntermissionTicksRemaining() {
+		return Math.max(0, this.intermissionTicksRemaining);
+	}
+
+	public int getIntermissionSecondsRemaining() {
+		if (this.phase != PHASE_INTERMISSION || this.intermissionTicksRemaining <= 0) {
+			return 0;
+		}
+		return (this.intermissionTicksRemaining + 19) / 20;
 	}
 
 	public void configureForBadminton() {
-		if (this.phase == PHASE_PLAYING || this.phase == PHASE_MATCH_OVER) {
+		if (isMatchActiveOrIntermission() || this.phase == PHASE_MATCH_OVER) {
 			resetMatch();
 		}
 		this.sportType = SportType.BADMINTON;
@@ -525,12 +562,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.doublesMode = false;
 		this.targetPoints = 21;
 		this.bestOf = 3;
-		this.staminaEnabled = true;
+		this.ruleSettings.setStaminaEnabled(true);
 		sync();
 	}
 
 	public void configureForPingPong() {
-		if (this.phase == PHASE_PLAYING || this.phase == PHASE_MATCH_OVER) {
+		if (isMatchActiveOrIntermission() || this.phase == PHASE_MATCH_OVER) {
 			resetMatch();
 		}
 		this.sportType = SportType.PINGPONG;
@@ -744,19 +781,19 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public boolean isAllowAutoHand() {
-		return this.allowAutoHand;
+		return this.ruleSettings.isAllowAutoHand();
 	}
 
 	public boolean isAllowAutoTilt() {
-		return this.allowAutoTilt;
+		return this.ruleSettings.isAllowAutoTilt();
 	}
 
 	public boolean isAllowAutoSide() {
-		return this.allowAutoSide;
+		return this.ruleSettings.isAllowAutoSide();
 	}
 
 	public boolean isAllowAutoPower() {
-		return this.allowAutoPower;
+		return this.ruleSettings.isAllowAutoPower();
 	}
 
 	public int getRallyHits() {
@@ -940,9 +977,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		return this.isDoublesMode() && (uuid.equals(this.participantA2) || uuid.equals(this.participantB2));
 	}
 
-	/** 若实体参与比赛且比赛正在进行，返回其应当站立的球台方向符号（-1 或 +1），否则返回 0。 */
+	/** 若实体参与比赛且比赛处于进行中或换边间歇，返回其当前半区符号（-1 或 +1），否则返回 0。 */
 	public int assignedSideSign(UUID uuid) {
-		if (this.phase != PHASE_PLAYING || uuid == null) {
+		if (!isMatchActiveOrIntermission() || uuid == null) {
 			return 0;
 		}
 		if (this.isNoRulesMode()) {
@@ -1008,26 +1045,26 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				resetMatch();
 				break;
 			case 8: // 允许/禁用自动切手
-				if (this.phase != PHASE_PLAYING) {
-					this.allowAutoHand = !this.allowAutoHand;
+				if (!isMatchActiveOrIntermission()) {
+					this.ruleSettings.stepOption(MatchRuleRegistry.ALLOW_AUTO_HAND.id, 1);
 					sync();
 				}
 				break;
 			case 9: // 允许/禁用自动倾角
-				if (this.phase != PHASE_PLAYING) {
-					this.allowAutoTilt = !this.allowAutoTilt;
+				if (!isMatchActiveOrIntermission()) {
+					this.ruleSettings.stepOption(MatchRuleRegistry.ALLOW_AUTO_TILT.id, 1);
 					sync();
 				}
 				break;
 			case 10: // 允许/禁用自动 A/D 变线
-				if (this.phase != PHASE_PLAYING) {
-					this.allowAutoSide = !this.allowAutoSide;
+				if (!isMatchActiveOrIntermission()) {
+					this.ruleSettings.stepOption(MatchRuleRegistry.ALLOW_AUTO_SIDE.id, 1);
 					sync();
 				}
 				break;
 			case 11: // 允许/禁用自动调力度
-				if (this.phase != PHASE_PLAYING) {
-					this.allowAutoPower = !this.allowAutoPower;
+				if (!isMatchActiveOrIntermission()) {
+					this.ruleSettings.stepOption(MatchRuleRegistry.ALLOW_AUTO_POWER.id, 1);
 					sync();
 				}
 				break;
@@ -1082,14 +1119,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				batchBindHalfCourt(serverWorld, actor, false);
 				break;
 			case 20: // 无规则：清空双方动态名单
-				if (this.phase != PHASE_PLAYING && this.matchMode == MODE_NO_RULES) {
+				if (!isMatchActiveOrIntermission() && this.matchMode == MODE_NO_RULES) {
 					clearNoRulesRosters();
 					sync();
 				}
 				break;
 			case 21: // 规则开关：启用/关闭比赛体力机制
-				if (this.phase != PHASE_PLAYING) {
-					this.staminaEnabled = !this.staminaEnabled;
+				if (!isMatchActiveOrIntermission()) {
+					this.ruleSettings.stepOption(MatchRuleRegistry.STAMINA_ENABLED.id, 1);
 					sync();
 				}
 				break;
@@ -1105,8 +1142,139 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 					}
 				}
 				break;
+			case 23: // 跳过当前换边间歇倒计时，立即继续比赛
+				skipIntermission(serverWorld);
+				break;
 			default:
 				break;
+		}
+	}
+
+	/**
+	 * 通用声明式比赛规则项设置入口（由记分牌面板步进、指令或配置同步统一调用，单场实时生效）。
+	 */
+	public boolean applyRuleOptionInt(String ruleId, int rawValue) {
+		MatchRuleOption opt = MatchRuleRegistry.byId(ruleId);
+		if (opt == null) {
+			return false;
+		}
+		if (opt.kind == MatchRuleOption.ValueKind.BOOLEAN && isMatchActiveOrIntermission()) {
+			return false;
+		}
+		if (!this.ruleSettings.applyOptionInt(ruleId, rawValue)) {
+			return false;
+		}
+		onRuleOptionChangedLive(opt);
+		sync();
+		return true;
+	}
+
+	public boolean stepRuleOption(String ruleId, int direction) {
+		MatchRuleOption opt = MatchRuleRegistry.byId(ruleId);
+		if (opt == null) {
+			return false;
+		}
+		if (opt.kind == MatchRuleOption.ValueKind.BOOLEAN && isMatchActiveOrIntermission()) {
+			return false;
+		}
+		this.ruleSettings.stepOption(ruleId, direction);
+		onRuleOptionChangedLive(opt);
+		sync();
+		return true;
+	}
+
+	private void onRuleOptionChangedLive(MatchRuleOption opt) {
+		if (this.phase != PHASE_INTERMISSION || !(this.world instanceof ServerWorld)) {
+			return;
+		}
+		boolean matchesActive = (this.intermissionReason == MatchIntermissionReason.BETWEEN_GAMES_SIDE_SWITCH
+				&& opt == MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS)
+				|| (this.intermissionReason == MatchIntermissionReason.MID_GAME_SIDE_SWITCH
+				&& opt == MatchRuleRegistry.MID_GAME_SWITCH_SECONDS);
+		if (!matchesActive) {
+			return;
+		}
+		int newSec = opt.getInt(this.ruleSettings);
+		if (newSec <= 0) {
+			finishIntermission((ServerWorld) this.world);
+		} else if (this.intermissionTicksRemaining > newSec * 20) {
+			this.intermissionTicksRemaining = newSec * 20;
+			this.lastBroadcastWholeSecond = newSec;
+		}
+	}
+
+	public void tickIntermissionServer(ServerWorld serverWorld) {
+		if (this.phase != PHASE_INTERMISSION || serverWorld == null) {
+			return;
+		}
+		this.intermissionTicksRemaining--;
+		if (this.intermissionTicksRemaining <= 0) {
+			finishIntermission(serverWorld);
+			return;
+		}
+		int wholeSec = (this.intermissionTicksRemaining + 19) / 20;
+		if (wholeSec != this.lastBroadcastWholeSecond) {
+			this.lastBroadcastWholeSecond = wholeSec;
+			if (wholeSec >= 1 && wholeSec <= 3) {
+				playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_HAT.value(), 1.15F + 0.14F * (4 - wholeSec));
+			}
+			sync();
+		}
+	}
+
+	public void skipIntermission(ServerWorld serverWorld) {
+		if (this.phase == PHASE_INTERMISSION && serverWorld != null) {
+			finishIntermission(serverWorld);
+		}
+	}
+
+	private void enterIntermission(ServerWorld serverWorld, MatchIntermissionReason reason, int seconds) {
+		clearVenueLiveProjectiles(serverWorld);
+		if (seconds <= 0) {
+			return;
+		}
+		this.phase = PHASE_INTERMISSION;
+		this.intermissionReason = reason;
+		this.intermissionTicksRemaining = seconds * 20;
+		this.lastBroadcastWholeSecond = seconds;
+		this.statusNotice = "message.ballsports.scoreboard.intermission_started";
+		broadcastNearby(Text.translatable(
+				reason == MatchIntermissionReason.BETWEEN_GAMES_SIDE_SWITCH
+						? "message.ballsports.scoreboard.intermission_game_break"
+						: "message.ballsports.scoreboard.intermission_mid_game",
+				seconds).formatted(Formatting.AQUA));
+		playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 1.05F);
+	}
+
+	private void finishIntermission(ServerWorld serverWorld) {
+		clearVenueLiveProjectiles(serverWorld);
+		this.phase = PHASE_PLAYING;
+		this.intermissionReason = MatchIntermissionReason.NONE;
+		this.intermissionTicksRemaining = 0;
+		this.lastBroadcastWholeSecond = -1;
+		this.statusNotice = "message.ballsports.scoreboard.intermission_resumed";
+		broadcastNearby(Text.translatable("message.ballsports.scoreboard.intermission_resumed").formatted(Formatting.GREEN));
+		playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 1.25F);
+		sync();
+	}
+
+	private void clearVenueLiveProjectiles(ServerWorld serverWorld) {
+		VenueBounds venue = findVenueBounds(serverWorld);
+		Vec3d center = venue != null ? venue.center : Vec3d.ofCenter(this.pos);
+		double rx = venue != null ? venue.halfAlong + 28.0 : 28.0;
+		double rz = venue != null ? venue.halfAcross + 24.0 : 24.0;
+		Box clearBox = Box.of(center, rx * 2.0, 96.0, rz * 2.0);
+		List<ShuttlecockEntity> shuttles = serverWorld.getEntitiesByClass(ShuttlecockEntity.class, clearBox, s -> true);
+		for (int i = 0; i < shuttles.size(); i++) {
+			shuttles.get(i).discard();
+		}
+		List<PingPongBallEntity> balls = serverWorld.getEntitiesByClass(PingPongBallEntity.class, clearBox, b -> true);
+		for (int i = 0; i < balls.size(); i++) {
+			balls.get(i).discard();
+		}
+		List<ServerPlayerEntity> players = serverWorld.getEntitiesByClass(ServerPlayerEntity.class, clearBox, p -> !p.isSpectator());
+		for (int i = 0; i < players.size(); i++) {
+			com.whale.ballsports.core.server.PaddlePoseTracker.get(players.get(i)).pendingBadmintonServeTicks = 0;
 		}
 	}
 
@@ -1211,7 +1379,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private void toggleJoinSide(ServerPlayerEntity player, boolean isA, boolean slotOne) {
-		if (this.phase == PHASE_PLAYING) {
+		if (isMatchActiveOrIntermission()) {
 			return;
 		}
 		UUID uid = player.getUuid();
@@ -1361,7 +1529,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private void bindNearbyMaid(ServerWorld world, ServerPlayerEntity actor, boolean isA, boolean slotOne) {
-		if (this.phase == PHASE_PLAYING) {
+		if (isMatchActiveOrIntermission()) {
 			return;
 		}
 		if (this.phase == PHASE_MATCH_OVER) {
@@ -1429,7 +1597,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	/** 按半场一键批量绑定：扫描当前球台/羽毛球场对应半区外延内所有持拍玩家与女仆，无上限全部绑定。 */
 	public int batchBindHalfCourt(ServerWorld world, ServerPlayerEntity actor, boolean isA) {
-		if (world == null || this.phase == PHASE_PLAYING) {
+		if (world == null || isMatchActiveOrIntermission()) {
 			return 0;
 		}
 		if (this.phase == PHASE_MATCH_OVER) {
@@ -1576,6 +1744,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return;
 		}
 		this.phase = PHASE_PLAYING;
+		this.intermissionReason = MatchIntermissionReason.NONE;
+		this.intermissionTicksRemaining = 0;
+		this.lastBroadcastWholeSecond = -1;
 		this.scoreA = 0;
 		this.scoreB = 0;
 		this.gamesA = 0;
@@ -1663,6 +1834,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			ScoreboardMatchRegistry.clearVictoryCelebrationForBoard((ServerWorld) this.world, this);
 		}
 		this.phase = PHASE_WAITING;
+		this.intermissionReason = MatchIntermissionReason.NONE;
+		this.intermissionTicksRemaining = 0;
+		this.lastBroadcastWholeSecond = -1;
 		this.readyA = false;
 		this.readyB = false;
 		this.scoreA = 0;
@@ -1840,6 +2014,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				this.statusNotice = "message.ballsports.scoreboard.game_won";
 				playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 1.1F);
 				spawnCelebrationEffects(serverWorld, false);
+				enterIntermission(serverWorld, MatchIntermissionReason.BETWEEN_GAMES_SIDE_SWITCH, getGameBreakSwitchSeconds());
 			}
 		} else {
 			if (this.doublesMode) {
@@ -1875,17 +2050,20 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 			}
 			int badSwitch = (winPts == 21) ? 11 : Math.max(1, (int) Math.ceil(winPts / 2.0));
-			boolean doPingPongSwitch = decidingGame && !this.switchedAtFive && !this.isBadmintonMode() && !this.isNoRulesMode()
-					&& (this.scoreA == 5 || this.scoreB == 5);
+			int ppSwitch = (winPts == 11) ? 5 : Math.max(1, (int) Math.ceil(winPts / 2.0));
+			boolean doPingPongSwitch = decidingGame && !this.switchedAtFive && !this.isBadmintonMode()
+					&& (this.scoreA == ppSwitch || this.scoreB == ppSwitch);
 			boolean doBadmintonSwitch = decidingGame && !this.switchedAtFive && this.isBadmintonMode()
 					&& (this.scoreA == badSwitch || this.scoreB == badSwitch);
+			boolean midGameSwitched = false;
 			if (doPingPongSwitch || doBadmintonSwitch) {
 				this.switchedAtFive = true;
 				this.sideSignA = -this.sideSignA;
+				midGameSwitched = true;
 				if (this.isBadmintonMode()) {
 					broadcastNearby(Text.translatable("message.ballsports.scoreboard.badminton_switch_sides").formatted(Formatting.AQUA));
 				} else if (this.doublesMode) {
-					// 国际乒联双打规则：决胜局先到 5 分换边后，接发球方对调接发球次序
+					// 国际乒联双打规则：决胜局先到换边分后，接发球方对调接发球次序
 					UUID swappedRcv = getPartnerUuid(this.doublesReceiverUuid);
 					if (swappedRcv != null) {
 						this.doublesReceiverUuid = swappedRcv;
@@ -1906,6 +2084,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			broadcastNearby(Text.translatable("message.ballsports.scoreboard.point",
 					scorerName, this.scoreA, this.scoreB, getCurrentServerName(), getRemainingServes())
 					.formatted(Formatting.WHITE));
+			if (midGameSwitched) {
+				enterIntermission(serverWorld, MatchIntermissionReason.MID_GAME_SIDE_SWITCH, getMidGameSwitchSeconds());
+			}
 		}
 		sync();
 	}

@@ -347,17 +347,22 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		}
 		ensureHomeMode(world, maid, court, this.maidSideSign, computeSafeHomeAnchor(maid, court, this.maidSideSign));
 
-		// 更新女仆体力走路/疾跑持续消耗与静止恢复
+		// 更新女仆体力走路/疾跑持续消耗与静止恢复（间歇期免耗体并恢复）
+		boolean inIntermission = activeMatch != null && activeMatch.isIntermission();
 		if (staminaActive) {
-			double hDelta = Math.hypot(maid.getX() - maid.prevX, maid.getZ() - maid.prevZ);
-			double hVel = Math.hypot(maid.getVelocity().x, maid.getVelocity().z);
-			double moveMag = Math.max(hDelta, hVel);
-			if (moveMag > 0.22D) {
-				stamina = MatchStamina.drain(stamina, MatchStamina.SPRINT_DRAIN_PER_TICK * 0.72F);
-			} else if (maid.isOnGround() && moveMag > MatchStamina.WALK_MOVE_DEADZONE) {
-				stamina = MatchStamina.drain(stamina, MatchStamina.WALK_DRAIN_PER_TICK * 0.85F);
-			} else {
+			if (inIntermission) {
 				stamina = MatchStamina.recover(stamina, MatchStamina.IDLE_RECOVER_PER_TICK);
+			} else {
+				double hDelta = Math.hypot(maid.getX() - maid.prevX, maid.getZ() - maid.prevZ);
+				double hVel = Math.hypot(maid.getVelocity().x, maid.getVelocity().z);
+				double moveMag = Math.max(hDelta, hVel);
+				if (moveMag > 0.22D) {
+					stamina = MatchStamina.drain(stamina, MatchStamina.SPRINT_DRAIN_PER_TICK * 0.72F);
+				} else if (maid.isOnGround() && moveMag > MatchStamina.WALK_MOVE_DEADZONE) {
+					stamina = MatchStamina.drain(stamina, MatchStamina.WALK_DRAIN_PER_TICK * 0.85F);
+				} else {
+					stamina = MatchStamina.recover(stamina, MatchStamina.IDLE_RECOVER_PER_TICK);
+				}
 			}
 			ScoreboardMatchRegistry.setStamina(world, maid.getUuid(), stamina);
 		}
@@ -401,6 +406,14 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 
 			// 靠近发球点时立即主动刹停水平速度并转向对侧球网，杜绝 GODLIKE 高移速反复过冲不发球
 			boolean inOwnServeZone = maidPosU >= 1.5 && distToServe <= 1.05;
+			if (inIntermission) {
+				this.serveApproachTicks = 0;
+				this.serveSettleTicks = 0;
+				this.pendingMaidServeTicks = 0;
+				moveToward(maid, court, idleTarget, Math.min(moveSpeed, 0.78F), false);
+				lookAt(maid, isServer ? oppLookTarget : court.center);
+				return;
+			}
 			if (isServer && (inOwnServeZone || this.pendingMaidServeTicks > 0)) {
 				forceBrakeAndStopNav(maid, true);
 				this.chaseSettled = true;
@@ -484,6 +497,14 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			} else if (!isServer || this.pendingMaidServeTicks <= 0) {
 				this.pendingMaidServeTicks = 0;
 			}
+			return;
+		}
+		if (inIntermission) {
+			this.serveSettleTicks = 0;
+			this.serveApproachTicks = 0;
+			this.pendingMaidServeTicks = 0;
+			moveToward(maid, court, readySpot, Math.min(moveSpeed, 0.78F), false);
+			lookAt(maid, court.center);
 			return;
 		}
 		this.serveSettleTicks = 0;

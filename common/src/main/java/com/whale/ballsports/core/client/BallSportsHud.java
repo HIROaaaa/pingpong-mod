@@ -141,14 +141,16 @@ public final class BallSportsHud {
 				client.textRenderer.getWidth(nameB)) + 16));
 
 		boolean playing = board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING;
-		int serverSide = playing ? board.getCurrentServerIndex() : -1;
+		boolean intermission = board.isIntermission();
+		boolean activeScoreView = playing || intermission;
+		int serverSide = activeScoreView ? board.getCurrentServerIndex() : -1;
 
-		String centerScore = playing
+		String centerScore = activeScoreView
 				? (board.getScoreA() + " : " + board.getScoreB())
 				: (board.getGamesA() + " - " + board.getGamesB());
 		Text centerText = Text.literal(centerScore).formatted(Formatting.BOLD);
 		int scoreNumW = client.textRenderer.getWidth(centerText);
-		int badgeW = playing ? (scoreNumW + 34) : (scoreNumW + 22);
+		int badgeW = activeScoreView ? (scoreNumW + 34) : (scoreNumW + 22);
 
 		int topY = 5;
 		int mainH = 16;
@@ -185,7 +187,7 @@ public final class BallSportsHud {
 		context.drawTextWithShadow(client.textRenderer, Text.literal(nameB), rightX + 5, textY, 0xFFD6EDFF);
 
 		// 中央局分 + 比分
-		if (playing) {
+		if (activeScoreView) {
 			context.drawTextWithShadow(client.textRenderer,
 					Text.literal(String.valueOf(board.getGamesA())).formatted(Formatting.GOLD),
 					badgeX + 5, textY, 0xFFFFFF);
@@ -198,9 +200,16 @@ public final class BallSportsHud {
 			context.drawCenteredTextWithShadow(client.textRenderer, centerText, centerX, textY, 0xFFFFD700);
 		}
 
-		// 第二行紧凑副标签：发球人 + 剩余发球/10平 + 多拍/球速（或冠军播报）
+		// 第二行紧凑副标签：间歇期显示醒目换边倒计时，其余显示发球人或冠军播报
 		Text subLine;
-		if (playing) {
+		int subTextColor = 0xFFE2E8F0;
+		if (intermission) {
+			int sec = board.getIntermissionSecondsRemaining();
+			Formatting fmtColor = sec <= 3 ? Formatting.YELLOW : Formatting.AQUA;
+			subLine = Text.translatable(board.getIntermissionReason().hudBannerKey, sec)
+					.formatted(fmtColor, Formatting.BOLD);
+			subTextColor = sec <= 3 ? 0xFFFDE047 : 0xFF38BDF8;
+		} else if (playing) {
 			String srvShort = ellipsize(client, board.getCurrentServerName(), 58);
 			Text serveInfo = board.isDeuce()
 					? Text.translatable(board.isBadmintonMode()
@@ -219,11 +228,11 @@ public final class BallSportsHud {
 			subLine = Text.translatable("hud.ballsports.banner.compact_winner", winShort).formatted(Formatting.GOLD);
 		}
 
-		int subW = Math.min(totalW + 24, client.textRenderer.getWidth(subLine) + 12);
+		int subW = Math.min(totalW + 44, client.textRenderer.getWidth(subLine) + 14);
 		int subY = topY + mainH + 1;
-		context.fill(centerX - subW / 2, subY, centerX + subW / 2, subY + 10, 0xBA10141D);
-		context.fill(centerX - subW / 2, subY + 9, centerX + subW / 2, subY + 10, 0x4488A0C0);
-		context.drawCenteredTextWithShadow(client.textRenderer, subLine, centerX, subY + 1, 0xFFE2E8F0);
+		context.fill(centerX - subW / 2, subY, centerX + subW / 2, subY + 10, intermission ? 0xE6142838 : 0xBA10141D);
+		context.fill(centerX - subW / 2, subY + 9, centerX + subW / 2, subY + 10, intermission ? 0xFF38BDF8 : 0x4488A0C0);
+		context.drawCenteredTextWithShadow(client.textRenderer, subLine, centerX, subY + 1, subTextColor);
 	}
 
 	private static String ellipsize(MinecraftClient client, String text, int maxPx) {

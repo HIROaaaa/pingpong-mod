@@ -57,6 +57,7 @@ public final class BallSportsMod {
 		ModItemGroups.register();
 		ModEntities.register();
 		ModNetworking.registerCommon();
+		com.whale.ballsports.core.match.BallSportsMatchConfig.load();
 		BallSportsServices.PLATFORM.registerCommonSetup(() -> {
 			net.minecraft.block.cauldron.CauldronBehavior.WATER_CAULDRON_BEHAVIOR.put(
 					ModItems.PINGPONG_PADDLE,
@@ -95,8 +96,9 @@ public final class BallSportsMod {
 				(world, player, pos, state, blockEntity) ->
 						!PingPongPaddleItem.isHoldingAnyPaddle(player) && !BadmintonRacketItem.isHoldingAnyRacket(player));
 
-		// 手里没拿球拍时把姿态复位；更新持拍移速加成与权威比赛体力条
+		// 手里没拿球拍时把姿态复位；更新持拍移速加成、记分牌间歇倒计时与权威比赛体力条
 		BallSportsServices.PLATFORM.registerEndServerTick(server -> {
+			ScoreboardMatchRegistry.tickServer(server);
 			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
 				boolean holdingPingPong = player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
@@ -112,9 +114,10 @@ public final class BallSportsMod {
 					}
 				}
 
-				// 比赛体力推进与跳跃软惩罚（使用真实位移增量判定走路/横移持续消耗，静止略延迟后平滑恢复）
+				// 比赛体力推进与跳跃软惩罚（换边间歇期间免耗体并顺畅恢复，其余比赛时段正常按真实位移耗体）
 				ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(player.getWorld(), player.getUuid());
 				boolean staminaActiveNow = activeMatch != null && activeMatch.isStaminaEnabled();
+				boolean inIntermission = activeMatch != null && activeMatch.isIntermission();
 				state.staminaActive = staminaActiveNow;
 				double curX = player.getX();
 				double curZ = player.getZ();
@@ -132,31 +135,37 @@ public final class BallSportsMod {
 					boolean onGroundNow = player.isOnGround();
 					long worldNow = player.getWorld().getTime();
 					boolean swingingNow = state.isSwinging(worldNow) || state.pendingBadmintonServeTicks > 0;
-					if (state.wasOnGround && !onGroundNow && player.getVelocity().y > 0.10) {
-						state.stamina = MatchStamina.drain(state.stamina, MatchStamina.JUMP_DRAIN);
-						state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
-						double jumpScale = MatchStamina.jumpVelocityScale(state.stamina);
-						if (jumpScale < 0.999) {
-							net.minecraft.util.math.Vec3d v = player.getVelocity();
-							player.setVelocity(v.x, v.y * jumpScale, v.z);
-							player.velocityModified = true;
+					if (inIntermission) {
+						state.wasOnGround = onGroundNow;
+						state.staminaRecoverDelayTicks = 0;
+						state.stamina = MatchStamina.recover(state.stamina, MatchStamina.IDLE_RECOVER_PER_TICK);
+					} else {
+						if (state.wasOnGround && !onGroundNow && player.getVelocity().y > 0.10) {
+							state.stamina = MatchStamina.drain(state.stamina, MatchStamina.JUMP_DRAIN);
+							state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
+							double jumpScale = MatchStamina.jumpVelocityScale(state.stamina);
+							if (jumpScale < 0.999) {
+								net.minecraft.util.math.Vec3d v = player.getVelocity();
+								player.setVelocity(v.x, v.y * jumpScale, v.z);
+								player.velocityModified = true;
+							}
 						}
-					}
-					state.wasOnGround = onGroundNow;
-					if (player.isSprinting()) {
-						state.stamina = MatchStamina.drain(state.stamina, MatchStamina.SPRINT_DRAIN_PER_TICK);
-						state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
-					} else if (onGroundNow && horizDelta > MatchStamina.WALK_MOVE_DEADZONE) {
-						state.stamina = MatchStamina.drain(state.stamina, MatchStamina.WALK_DRAIN_PER_TICK);
-						state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
-					} else if (horizDelta <= MatchStamina.WALK_MOVE_DEADZONE && !swingingNow) {
-						if (state.staminaRecoverDelayTicks > 0) {
-							state.staminaRecoverDelayTicks--;
-						} else {
-							state.stamina = MatchStamina.recover(state.stamina, MatchStamina.IDLE_RECOVER_PER_TICK);
+						state.wasOnGround = onGroundNow;
+						if (player.isSprinting()) {
+							state.stamina = MatchStamina.drain(state.stamina, MatchStamina.SPRINT_DRAIN_PER_TICK);
+							state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
+						} else if (onGroundNow && horizDelta > MatchStamina.WALK_MOVE_DEADZONE) {
+							state.stamina = MatchStamina.drain(state.stamina, MatchStamina.WALK_DRAIN_PER_TICK);
+							state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
+						} else if (horizDelta <= MatchStamina.WALK_MOVE_DEADZONE && !swingingNow) {
+							if (state.staminaRecoverDelayTicks > 0) {
+								state.staminaRecoverDelayTicks--;
+							} else {
+								state.stamina = MatchStamina.recover(state.stamina, MatchStamina.IDLE_RECOVER_PER_TICK);
+							}
+						} else if (swingingNow) {
+							state.staminaRecoverDelayTicks = Math.max(state.staminaRecoverDelayTicks, 4);
 						}
-					} else if (swingingNow) {
-						state.staminaRecoverDelayTicks = Math.max(state.staminaRecoverDelayTicks, 4);
 					}
 					ScoreboardMatchRegistry.setStamina((net.minecraft.server.world.ServerWorld) player.getWorld(), player.getUuid(), state.stamina);
 					if (state.stamina <= MatchStamina.EXHAUSTED_THRESHOLD && player.isSprinting()) {

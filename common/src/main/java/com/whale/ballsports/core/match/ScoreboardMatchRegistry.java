@@ -99,7 +99,7 @@ public final class ScoreboardMatchRegistry {
 			if (board.isRemoved()) {
 				continue;
 			}
-			if (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING && board.isParticipant(uuid)) {
+			if (board.isMatchActiveOrIntermission() && board.isParticipant(uuid)) {
 				board.notifyParticipantDisconnected(player.getName().getString());
 			}
 		}
@@ -122,7 +122,21 @@ public final class ScoreboardMatchRegistry {
 		CLIENT_BOARDS.clear();
 	}
 
-	/** 查找绑定到指定世界坐标附近球台的一块记分牌（优先正在比赛中的记分牌）。 */
+	public static void tickServer(net.minecraft.server.MinecraftServer server) {
+		if (server == null) {
+			return;
+		}
+		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
+			if (board.isRemoved() || !(board.getWorld() instanceof ServerWorld)) {
+				continue;
+			}
+			if (board.isIntermission()) {
+				board.tickIntermissionServer((ServerWorld) board.getWorld());
+			}
+		}
+	}
+
+	/** 查找绑定到指定世界坐标附近球台的一块记分牌（优先正在比赛或间歇中的记分牌）。 */
 	public static ScoreboardBlockEntity findBoardNear(World world, Vec3d pos) {
 		if (world == null || pos == null) {
 			return null;
@@ -144,7 +158,7 @@ public final class ScoreboardMatchRegistry {
 			if (dSq > maxDistSq) {
 				continue;
 			}
-			if (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
+			if (board.isMatchActiveOrIntermission()) {
 				if (dSq < bestPlayingDist) {
 					bestPlayingDist = dSq;
 					bestPlaying = board;
@@ -157,10 +171,10 @@ public final class ScoreboardMatchRegistry {
 		return bestPlaying != null ? bestPlaying : bestAny;
 	}
 
-	/** 寻找距离指定位置最近、正在进行比赛的记分牌（无比赛返回 null）。 */
+	/** 寻找距离指定位置最近、正在进行比赛或处于换边间歇的记分牌（未开赛/已结束返回 null）。 */
 	public static ScoreboardBlockEntity findActiveMatchNear(World world, Vec3d pos) {
 		ScoreboardBlockEntity board = findBoardNear(world, pos);
-		return (board != null && board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) ? board : null;
+		return (board != null && board.isMatchActiveOrIntermission()) ? board : null;
 	}
 
 	public static Set<ScoreboardBlockEntity> trackedClientBoards() {
@@ -283,13 +297,24 @@ public final class ScoreboardMatchRegistry {
 		return findActiveMatchNear(ball.getWorld(), ref) != null;
 	}
 
-	/** 若记分赛正在进行且发球人不是当前发球权拥有者，返回 false 并提示。 */
+	/** 若记分赛处于换边间歇或发球人不是当前发球权拥有者，返回 false 并给出 ActionBar 提示。 */
 	public static boolean checkServeAllowed(PlayerEntity player, Vec3d tableRef) {
 		if (player == null || player.getWorld().isClient) {
 			return true;
 		}
 		ScoreboardBlockEntity board = findActiveMatchNear(player.getWorld(), tableRef);
-		if (board == null || !board.isParticipant(player.getUuid())) {
+		if (board == null) {
+			return true;
+		}
+		if (board.isIntermission() && board.isParticipant(player.getUuid())) {
+			player.sendMessage(
+					net.minecraft.text.Text.translatable(
+							"message.ballsports.scoreboard.intermission_serve_locked",
+							board.getIntermissionSecondsRemaining()).formatted(net.minecraft.util.Formatting.YELLOW),
+					true);
+			return false;
+		}
+		if (!board.isParticipant(player.getUuid())) {
 			return true;
 		}
 		if (board.isNoRulesMode()) {
@@ -626,7 +651,7 @@ public final class ScoreboardMatchRegistry {
 		Set<ScoreboardBlockEntity> set = world.isClient ? CLIENT_BOARDS : SERVER_BOARDS;
 		for (ScoreboardBlockEntity board : set) {
 			if (!board.isRemoved() && board.getWorld() == world
-					&& board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING
+					&& board.isMatchActiveOrIntermission()
 					&& board.isParticipant(uuid)) {
 				return board;
 			}

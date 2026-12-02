@@ -64,6 +64,10 @@ public class PingPongBallItem extends Item {
 	@Override
 	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
 		ItemStack stack = user.getStackInHand(hand);
+		if (!world.isClient
+				&& !com.whale.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(user, user.getPos())) {
+			return TypedActionResult.fail(stack);
+		}
 		// 开始蓄力：只举个球在手里，等松手（onStoppedUsing）才真正抛出去
 		user.setCurrentHand(hand);
 		return TypedActionResult.consume(stack);

@@ -53,6 +53,8 @@ public final class ModNetworking {
 	public static final Identifier BADMINTON_SWING_CHANNEL = BallSportsMod.id("badminton_swing");
 	public static final Identifier BADMINTON_SERVE_CHANNEL = BallSportsMod.id("badminton_serve");
 	public static final Identifier SCOREBOARD_ACTION_CHANNEL = BallSportsMod.id("scoreboard_action");
+	public static final Identifier SCOREBOARD_RULE_CHANNEL = BallSportsMod.id("scoreboard_rule");
+	public static final Identifier MATCH_CONFIG_SYNC_CHANNEL = BallSportsMod.id("match_config_sync");
 	public static final Identifier SETTINGS_CHANNEL = BallSportsMod.id("player_settings");
 	public static final Identifier ENTITY_ANIM_CHANNEL = BallSportsMod.id("entity_anim");
 
@@ -107,6 +109,43 @@ public final class ModNetworking {
 			});
 		});
 
+		BallSportsServices.PLATFORM.registerC2S(SCOREBOARD_RULE_CHANNEL, (server, player, buf) -> {
+			BlockPos pos = buf.readBlockPos();
+			String ruleId = buf.readString(64);
+			boolean isStep = buf.readBoolean();
+			int valueOrDir = buf.readVarInt();
+			server.execute(() -> {
+				if (player.getWorld().isChunkLoaded(pos)
+						&& player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 144.0) {
+					net.minecraft.block.entity.BlockEntity be = player.getWorld().getBlockEntity(pos);
+					if (be instanceof com.whale.ballsports.core.match.ScoreboardBlockEntity) {
+						com.whale.ballsports.core.match.ScoreboardBlockEntity board =
+								(com.whale.ballsports.core.match.ScoreboardBlockEntity) be;
+						if (isStep) {
+							board.stepRuleOption(ruleId, valueOrDir);
+						} else {
+							board.applyRuleOptionInt(ruleId, valueOrDir);
+						}
+					}
+				}
+			});
+		});
+
+		BallSportsServices.PLATFORM.registerC2S(MATCH_CONFIG_SYNC_CHANNEL, (server, player, buf) -> {
+			String ruleId = buf.readString(64);
+			boolean isStep = buf.readBoolean();
+			int valueOrDir = buf.readVarInt();
+			server.execute(() -> {
+				if (server.isSingleplayer() || player.hasPermissionLevel(2)) {
+					if (isStep) {
+						com.whale.ballsports.core.match.BallSportsMatchConfig.stepDefaultRule(ruleId, valueOrDir);
+					} else {
+						com.whale.ballsports.core.match.BallSportsMatchConfig.setDefaultRuleInt(ruleId, valueOrDir);
+					}
+				}
+			});
+		});
+
 		BallSportsServices.PLATFORM.registerC2S(SETTINGS_CHANNEL, (server, player, buf) -> {
 			boolean serveMode = buf.readBoolean();
 			boolean prefAutoHand = buf.readBoolean();
@@ -149,6 +188,23 @@ public final class ModNetworking {
 		BallSportsServices.PLATFORM.sendToServer(SCOREBOARD_ACTION_CHANNEL, buf -> {
 			buf.writeBlockPos(pos);
 			buf.writeVarInt(action);
+		});
+	}
+
+	public static void sendScoreboardRule(BlockPos pos, String ruleId, boolean isStep, int valueOrDir) {
+		BallSportsServices.PLATFORM.sendToServer(SCOREBOARD_RULE_CHANNEL, buf -> {
+			buf.writeBlockPos(pos);
+			buf.writeString(ruleId, 64);
+			buf.writeBoolean(isStep);
+			buf.writeVarInt(valueOrDir);
+		});
+	}
+
+	public static void sendGlobalMatchRule(String ruleId, boolean isStep, int valueOrDir) {
+		BallSportsServices.PLATFORM.sendToServer(MATCH_CONFIG_SYNC_CHANNEL, buf -> {
+			buf.writeString(ruleId, 64);
+			buf.writeBoolean(isStep);
+			buf.writeVarInt(valueOrDir);
 		});
 	}
 

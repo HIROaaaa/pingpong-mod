@@ -4,6 +4,9 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.whale.ballsports.compat.maid.MaidPingPongDifficulty;
+import com.whale.ballsports.core.match.BallSportsMatchConfig;
+import com.whale.ballsports.core.match.MatchRuleRegistry;
+import com.whale.ballsports.core.match.MatchRuleSettings;
 import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
@@ -135,7 +138,57 @@ public final class BallSportsCommands {
 						.then(CommandManager.literal("diag")
 								.executes(ctx -> executeDiag(ctx.getSource())))
 						.then(CommandManager.literal("clear")
-								.executes(ctx -> executeClear(ctx.getSource())))));
+								.executes(ctx -> executeClear(ctx.getSource()))))
+				.then(CommandManager.literal("config")
+						.then(CommandManager.literal("switchtime")
+								.then(CommandManager.argument("seconds", IntegerArgumentType.integer(
+												MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
+												MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS))
+										.executes(ctx -> executeSwitchTime(
+												ctx.getSource(), "both", IntegerArgumentType.getInteger(ctx, "seconds"))))
+								.then(CommandManager.literal("game")
+										.then(CommandManager.argument("seconds", IntegerArgumentType.integer(
+														MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
+														MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS))
+												.executes(ctx -> executeSwitchTime(
+														ctx.getSource(), "game", IntegerArgumentType.getInteger(ctx, "seconds")))))
+								.then(CommandManager.literal("midgame")
+										.then(CommandManager.argument("seconds", IntegerArgumentType.integer(
+														MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
+														MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS))
+												.executes(ctx -> executeSwitchTime(
+														ctx.getSource(), "midgame", IntegerArgumentType.getInteger(ctx, "seconds"))))))));
+	}
+
+	private static int executeSwitchTime(ServerCommandSource source, String target, int rawSeconds) {
+		int clamped = Math.max(MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
+				Math.min(MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS, rawSeconds));
+		boolean setGame = "both".equals(target) || "game".equals(target);
+		boolean setMid = "both".equals(target) || "midgame".equals(target);
+		if (setGame) {
+			BallSportsMatchConfig.setDefaultRuleInt(MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS.id, clamped);
+		}
+		if (setMid) {
+			BallSportsMatchConfig.setDefaultRuleInt(MatchRuleRegistry.MID_GAME_SWITCH_SECONDS.id, clamped);
+		}
+		ServerWorld world = source.getWorld();
+		ScoreboardBlockEntity nearby = ScoreboardMatchRegistry.findBoardNear(world, source.getPosition());
+		if (nearby != null) {
+			if (setGame) {
+				nearby.applyRuleOptionInt(MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS.id, clamped);
+			}
+			if (setMid) {
+				nearby.applyRuleOptionInt(MatchRuleRegistry.MID_GAME_SWITCH_SECONDS.id, clamped);
+			}
+		}
+		String key = "both".equals(target)
+				? "message.ballsports.config.switchtime_both"
+				: ("game".equals(target)
+				? "message.ballsports.config.switchtime_game"
+				: "message.ballsports.config.switchtime_midgame");
+		source.sendFeedback(() -> Text.translatable(key, clamped,
+				nearby != null ? 1 : 0).formatted(Formatting.AQUA), true);
+		return 1;
 	}
 
 	private static boolean preferBadmintonVenue(Vec3d origin, TableGeometry.TableSpec table, BadmintonCourtGeometry.CourtSpec court) {
