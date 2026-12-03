@@ -157,7 +157,42 @@ public final class BallSportsCommands {
 														MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
 														MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS))
 												.executes(ctx -> executeSwitchTime(
-														ctx.getSource(), "midgame", IntegerArgumentType.getInteger(ctx, "seconds"))))))));
+														ctx.getSource(), "midgame", IntegerArgumentType.getInteger(ctx, "seconds"))))))
+						.then(CommandManager.literal("startprep")
+								.then(CommandManager.argument("seconds", IntegerArgumentType.integer(
+												MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
+												MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS))
+										.executes(ctx -> executeSingleRuleConfig(
+												ctx.getSource(),
+												MatchRuleRegistry.MATCH_START_PREP_SECONDS.id,
+												IntegerArgumentType.getInteger(ctx, "seconds"),
+												"message.ballsports.config.startprep"))))
+						.then(CommandManager.literal("staminarate")
+								.then(CommandManager.argument("percent", IntegerArgumentType.integer(
+												MatchRuleSettings.MIN_STAMINA_DRAIN_PERCENT,
+												MatchRuleSettings.MAX_STAMINA_DRAIN_PERCENT))
+										.executes(ctx -> executeSingleRuleConfig(
+												ctx.getSource(),
+												MatchRuleRegistry.STAMINA_DRAIN_PERCENT.id,
+												IntegerArgumentType.getInteger(ctx, "percent"),
+												"message.ballsports.config.staminarate"))))));
+	}
+
+	private static int executeSingleRuleConfig(ServerCommandSource source, String ruleId, int rawValue, String msgKey) {
+		com.whale.ballsports.core.match.MatchRuleOption opt = MatchRuleRegistry.byId(ruleId);
+		if (opt == null) {
+			return 0;
+		}
+		int clamped = opt.clampInt(rawValue);
+		BallSportsMatchConfig.setDefaultRuleInt(ruleId, clamped);
+		ServerWorld world = source.getWorld();
+		ScoreboardBlockEntity nearby = ScoreboardMatchRegistry.findBoardNear(world, source.getPosition());
+		if (nearby != null) {
+			nearby.applyRuleOptionInt(ruleId, clamped);
+		}
+		source.sendFeedback(() -> Text.translatable(msgKey, clamped,
+				nearby != null ? 1 : 0).formatted(Formatting.AQUA), true);
+		return 1;
 	}
 
 	private static int executeSwitchTime(ServerCommandSource source, String target, int rawSeconds) {

@@ -10,7 +10,8 @@ public enum MatchIntermissionReason {
 
 	NONE(0, "gui.ballsports.scoreboard.intermission.none"),
 	BETWEEN_GAMES_SIDE_SWITCH(1, "hud.ballsports.scoreboard.intermission.game_break"),
-	MID_GAME_SIDE_SWITCH(2, "hud.ballsports.scoreboard.intermission.mid_game");
+	MID_GAME_SIDE_SWITCH(2, "hud.ballsports.scoreboard.intermission.mid_game"),
+	MATCH_START_PREP(3, "hud.ballsports.scoreboard.intermission.start_prep");
 
 	public final int id;
 	public final String hudBannerKey;

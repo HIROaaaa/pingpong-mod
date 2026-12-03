@@ -307,10 +307,12 @@ public final class ScoreboardMatchRegistry {
 			return true;
 		}
 		if (board.isIntermission() && board.isParticipant(player.getUuid())) {
+			String key = board.getIntermissionReason() == MatchIntermissionReason.MATCH_START_PREP
+					? "message.ballsports.scoreboard.start_prep_serve_locked"
+					: "message.ballsports.scoreboard.intermission_serve_locked";
 			player.sendMessage(
-					net.minecraft.text.Text.translatable(
-							"message.ballsports.scoreboard.intermission_serve_locked",
-							board.getIntermissionSecondsRemaining()).formatted(net.minecraft.util.Formatting.YELLOW),
+					net.minecraft.text.Text.translatable(key, board.getIntermissionSecondsRemaining())
+							.formatted(net.minecraft.util.Formatting.YELLOW),
 					true);
 			return false;
 		}
@@ -336,7 +338,26 @@ public final class ScoreboardMatchRegistry {
 					true);
 			return false;
 		}
-		if (board.isDoublesMode()) {
+		if (board.isBadmintonMode()) {
+			com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry.CourtSpec court =
+					com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry.findCourtSpec(player.getWorld(), player.getPos());
+			if (court != null) {
+				int mySide = board.assignedSideSign(player.getUuid());
+				if (mySide == 0) {
+					mySide = court.sideSignOf(player.getPos());
+				}
+				boolean expectRight = board.isCurrentBadmintonServeRightCourt();
+				double rightCoord = player.getPos().subtract(court.center).dotProduct(court.serviceRightAxis(mySide));
+				if ((expectRight && rightCoord < -0.25) || (!expectRight && rightCoord > 0.25)) {
+					player.sendMessage(
+							net.minecraft.text.Text.translatable(expectRight
+											? "message.ballsports.scoreboard.badminton_stand_right"
+											: "message.ballsports.scoreboard.badminton_stand_left")
+									.formatted(net.minecraft.util.Formatting.YELLOW),
+							true);
+				}
+			}
+		} else if (board.isDoublesMode()) {
 			BlockPos tablePos = TableGeometry.findTable(player.getWorld(), player.getPos());
 			if (tablePos != null) {
 				net.minecraft.block.BlockState st = player.getWorld().getBlockState(tablePos);
@@ -607,6 +628,18 @@ public final class ScoreboardMatchRegistry {
 		if (!board.isParticipant(serveOwner) && !board.isParticipant(lastHitter)) {
 			return;
 		}
+		if ("badminton_serve_short".equals(reasonKey)
+				|| "badminton_serve_long".equals(reasonKey)
+				|| "badminton_serve_wrong_court".equals(reasonKey)) {
+			if (shuttle.getWorld() instanceof ServerWorld) {
+				net.minecraft.util.math.Box msgBox = net.minecraft.util.math.Box.of(ref, 32.0, 16.0, 32.0);
+				for (PlayerEntity p : ((ServerWorld) shuttle.getWorld())
+						.getEntitiesByClass(PlayerEntity.class, msgBox, e -> !e.isSpectator())) {
+					p.sendMessage(net.minecraft.text.Text.translatable("message.ballsports.scoreboard." + reasonKey)
+							.formatted(net.minecraft.util.Formatting.RED), false);
+				}
+			}
+		}
 		board.noteJudge(reasonKey + " 胜方侧=" + winnerSide);
 		board.awardPointBySideSign(shuttle.getUuid(), winnerSide, reasonKey, shuttle.hadSmashThisShot());
 	}
@@ -662,6 +695,12 @@ public final class ScoreboardMatchRegistry {
 	public static boolean isStaminaActiveFor(World world, UUID uuid) {
 		ScoreboardBlockEntity board = findActiveMatchForParticipant(world, uuid);
 		return board != null && board.isStaminaEnabled();
+	}
+
+	public static float getStaminaDrainMultiplier(World world, UUID uuid) {
+		ScoreboardBlockEntity board = findActiveMatchForParticipant(world, uuid);
+		int pct = board != null ? board.getStaminaDrainPercent() : BallSportsMatchConfig.getDefaultStaminaDrainPercent();
+		return MatchStamina.drainMultiplier(pct);
 	}
 
 	public static float getStamina(UUID uuid) {

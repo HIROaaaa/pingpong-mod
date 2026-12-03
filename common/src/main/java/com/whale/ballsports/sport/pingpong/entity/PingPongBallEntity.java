@@ -2564,7 +2564,9 @@ public class PingPongBallEntity extends Entity {
 			if (stamMul < 0.999) {
 				velocity = velocity.multiply(stamMul);
 			}
-			float cost = com.whale.ballsports.core.match.MatchStamina.pingPongHitCost(hitPower, smashShot && !wasServe);
+			float drainMul = com.whale.ballsports.core.match.ScoreboardMatchRegistry
+					.getStaminaDrainMultiplier(this.getWorld(), player.getUuid());
+			float cost = com.whale.ballsports.core.match.MatchStamina.pingPongHitCost(hitPower, smashShot && !wasServe) * drainMul;
 			com.whale.ballsports.core.match.ScoreboardMatchRegistry.consumeStamina(this.getWorld(), player.getUuid(), cost);
 		}
 		this.setPhysicsVelocity(velocity);

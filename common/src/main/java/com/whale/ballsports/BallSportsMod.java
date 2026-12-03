@@ -140,8 +140,9 @@ public final class BallSportsMod {
 						state.staminaRecoverDelayTicks = 0;
 						state.stamina = MatchStamina.recover(state.stamina, MatchStamina.IDLE_RECOVER_PER_TICK);
 					} else {
+						float drainMul = MatchStamina.drainMultiplier(activeMatch.getStaminaDrainPercent());
 						if (state.wasOnGround && !onGroundNow && player.getVelocity().y > 0.10) {
-							state.stamina = MatchStamina.drain(state.stamina, MatchStamina.JUMP_DRAIN);
+							state.stamina = MatchStamina.drain(state.stamina, MatchStamina.JUMP_DRAIN * drainMul);
 							state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
 							double jumpScale = MatchStamina.jumpVelocityScale(state.stamina);
 							if (jumpScale < 0.999) {
@@ -152,10 +153,10 @@ public final class BallSportsMod {
 						}
 						state.wasOnGround = onGroundNow;
 						if (player.isSprinting()) {
-							state.stamina = MatchStamina.drain(state.stamina, MatchStamina.SPRINT_DRAIN_PER_TICK);
+							state.stamina = MatchStamina.drain(state.stamina, MatchStamina.SPRINT_DRAIN_PER_TICK * drainMul);
 							state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
 						} else if (onGroundNow && horizDelta > MatchStamina.WALK_MOVE_DEADZONE) {
-							state.stamina = MatchStamina.drain(state.stamina, MatchStamina.WALK_DRAIN_PER_TICK);
+							state.stamina = MatchStamina.drain(state.stamina, MatchStamina.WALK_DRAIN_PER_TICK * drainMul);
 							state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
 						} else if (horizDelta <= MatchStamina.WALK_MOVE_DEADZONE && !swingingNow) {
 							if (state.staminaRecoverDelayTicks > 0) {
@@ -307,7 +308,11 @@ public final class BallSportsMod {
 			double tierPwr = state.pendingBadmintonServeUseCharge
 					? state.pendingBadmintonServePower
 					: com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(state.pendingBadmintonServeTier);
-			state.stamina = MatchStamina.drain(state.stamina, MatchStamina.badmintonHitCost(tierPwr, false, false) * 0.6F);
+			float drainMul = board != null
+					? MatchStamina.drainMultiplier(board.getStaminaDrainPercent())
+					: ScoreboardMatchRegistry.getStaminaDrainMultiplier(world, player.getUuid());
+			state.stamina = MatchStamina.drain(state.stamina,
+					MatchStamina.badmintonHitCost(tierPwr, false, false) * 0.6F * drainMul);
 		}
 	}
 }

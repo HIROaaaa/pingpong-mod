@@ -280,9 +280,9 @@ public final class BallSportsAnimations {
 
 		// 待机基准位姿：正手 (bh=0) 向画面内侧微收并抬高前移，确保整把拍面与完整拍柄稳稳落在 70~90 FOV 视野内不被裁切；反手 (bh=1) 收于胸前中下横置
 		matrices.translate(
-				MathHelper.lerp(bh, -0.04F * handMirror, -0.20F * handMirror),
-				MathHelper.lerp(bh, 0.05F, 0.16F),
-				MathHelper.lerp(bh, -0.07F, -0.06F));
+				MathHelper.lerp(bh, 0.06F * handMirror, -0.22F * handMirror),
+				MathHelper.lerp(bh, 0.00F, 0.16F),
+				0.00F);
 		if (hasMotion && bh > 1.0e-4F) {
 			applyBackhandFirstPersonOffset(matrices, w, f, fo, bh, stroke);
 		}

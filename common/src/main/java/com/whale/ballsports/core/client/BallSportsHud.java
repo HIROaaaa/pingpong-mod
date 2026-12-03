@@ -228,7 +228,8 @@ public final class BallSportsHud {
 			subLine = Text.translatable("hud.ballsports.banner.compact_winner", winShort).formatted(Formatting.GOLD);
 		}
 
-		int subW = Math.min(totalW + 44, client.textRenderer.getWidth(subLine) + 14);
+		int subW = Math.min(Math.max(totalW + 44, client.textRenderer.getWidth(subLine) + 14),
+				Math.max(120, client.getWindow().getScaledWidth() - 16));
 		int subY = topY + mainH + 1;
 		context.fill(centerX - subW / 2, subY, centerX + subW / 2, subY + 10, intermission ? 0xE6142838 : 0xBA10141D);
 		context.fill(centerX - subW / 2, subY + 9, centerX + subW / 2, subY + 10, intermission ? 0xFF38BDF8 : 0x4488A0C0);

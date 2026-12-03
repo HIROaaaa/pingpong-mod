@@ -87,6 +87,7 @@ public class ShuttlecockEntity extends Entity {
 	private int teamHitLockSide = 0;
 	private boolean itemReturned;
 	private boolean ceilingFaultedThisPoint;
+	private Vec3d serveStartPos;
 
 	private int motionRevision = 1;
 	private int shotRevision = 1;
@@ -176,6 +177,7 @@ public class ShuttlecockEntity extends Entity {
 		shuttle.lastHitterSide = resolvedSide;
 		shuttle.maidOwnedShuttle = maidOwned;
 		shuttle.hitByServe = true;
+		shuttle.serveStartPos = server.getPos();
 		shuttle.netTouchedThisShot = false;
 		shuttle.ceilingFaultedThisPoint = false;
 		shuttle.noSelfCollisionTicks = 4;
@@ -308,6 +310,14 @@ public class ShuttlecockEntity extends Entity {
 
 	public boolean isPointEnded() {
 		return this.dataTracker.get(POINT_ENDED);
+	}
+
+	public boolean isHitByServe() {
+		return this.hitByServe;
+	}
+
+	public Vec3d getServeStartPos() {
+		return this.serveStartPos;
 	}
 
 	public void setPointEnded(boolean ended) {
@@ -789,7 +799,25 @@ public class ShuttlecockEntity extends Entity {
 		}
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findJudgeBoardForBadminton(this, court.center);
 		boolean doubles = board != null && board.isEffectiveBadmintonDoubles();
-		boolean inBounds = court.isInBounds(this.getPos(), doubles, BadmintonPhysics.SHUTTLE_RADIUS + 0.18);
+		double tol = BadmintonPhysics.SHUTTLE_RADIUS + 0.18;
+		if (this.hitByServe && (board == null || !board.isNoRulesMode())) {
+			boolean expectRight;
+			if (board != null) {
+				expectRight = board.isCurrentBadmintonServeRightCourt();
+			} else if (this.serveStartPos != null) {
+				expectRight = this.serveStartPos.subtract(court.center)
+						.dotProduct(court.serviceRightAxis(this.lastHitterSide)) >= 0.0;
+			} else {
+				expectRight = true;
+			}
+			BadmintonCourtGeometry.ServeJudgment sj = BadmintonCourtGeometry.judgeServeLanding(
+					court, this.getPos(), this.lastHitterSide, expectRight, doubles, tol);
+			ScoreboardMatchRegistry.notifyBadmintonPointWon(this,
+					sj.inBounds ? this.lastHitterSide : -this.lastHitterSide, sj.reasonKey);
+			ScoreboardMatchRegistry.clearRallySmashNear(this.getWorld(), this.getPos());
+			return;
+		}
+		boolean inBounds = court.isInBounds(this.getPos(), doubles, tol);
 		int landSide = court.sideSignOf(this.getPos());
 
 		if (inBounds && landSide == -this.lastHitterSide) {
@@ -848,8 +876,9 @@ public class ShuttlecockEntity extends Entity {
 				if (actualSmash) {
 					speedMult = Math.min(speedMult, MatchStamina.smashPowerMultiplier(st.stamina));
 				}
+				float drainMul = ScoreboardMatchRegistry.getStaminaDrainMultiplier(this.getWorld(), sp.getUuid());
 				st.stamina = MatchStamina.drain(st.stamina,
-						MatchStamina.badmintonHitCost(hitPower, actualSmash, actualJumpSmash));
+						MatchStamina.badmintonHitCost(hitPower, actualSmash, actualJumpSmash) * drainMul);
 			}
 		}
 
@@ -863,6 +892,9 @@ public class ShuttlecockEntity extends Entity {
 		this.lifeTicks = 0;
 		this.pointEndTicks = 0;
 		this.hitByServe = wasServe;
+		if (wasServe) {
+			this.serveStartPos = hitter.getPos();
+		}
 		this.netTouchedThisShot = false;
 		this.ceilingFaultedThisPoint = false;
 		this.lastHitterUuid = hitter.getUuid();

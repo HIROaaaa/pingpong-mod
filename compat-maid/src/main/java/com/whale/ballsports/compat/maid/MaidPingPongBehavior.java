@@ -299,15 +299,16 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				maidStamina = com.whale.ballsports.core.match.MatchStamina.recover(
 						maidStamina, com.whale.ballsports.core.match.MatchStamina.IDLE_RECOVER_PER_TICK);
 			} else {
+				float drainMul = ScoreboardMatchRegistry.getStaminaDrainMultiplier(world, maid.getUuid());
 				double hDelta = Math.hypot(maid.getX() - maid.prevX, maid.getZ() - maid.prevZ);
 				double hVel = Math.hypot(maid.getVelocity().x, maid.getVelocity().z);
 				double moveMag = Math.max(hDelta, hVel);
 				if (moveMag > 0.22D) {
 					maidStamina = com.whale.ballsports.core.match.MatchStamina.drain(
-							maidStamina, com.whale.ballsports.core.match.MatchStamina.SPRINT_DRAIN_PER_TICK * 0.65F);
+							maidStamina, com.whale.ballsports.core.match.MatchStamina.SPRINT_DRAIN_PER_TICK * 0.65F * drainMul);
 				} else if (maid.isOnGround() && moveMag > com.whale.ballsports.core.match.MatchStamina.WALK_MOVE_DEADZONE) {
 					maidStamina = com.whale.ballsports.core.match.MatchStamina.drain(
-							maidStamina, com.whale.ballsports.core.match.MatchStamina.WALK_DRAIN_PER_TICK * 0.75F);
+							maidStamina, com.whale.ballsports.core.match.MatchStamina.WALK_DRAIN_PER_TICK * 0.75F * drainMul);
 				} else {
 					maidStamina = com.whale.ballsports.core.match.MatchStamina.recover(
 							maidStamina, com.whale.ballsports.core.match.MatchStamina.IDLE_RECOVER_PER_TICK);

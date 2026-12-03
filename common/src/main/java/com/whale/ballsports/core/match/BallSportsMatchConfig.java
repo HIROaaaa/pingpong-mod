@@ -23,9 +23,12 @@ public final class BallSportsMatchConfig {
 	private static final Path CONFIG_PATH = BallSportsServices.PLATFORM.configDir().resolve("ballsports-match.json");
 
 	public static final class Data {
+		public int configVersion = 2;
 		public int defaultGameBreakSwitchSeconds = MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS;
 		public int defaultMidGameSwitchSeconds = MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS;
+		public int defaultMatchStartPrepSeconds = MatchRuleSettings.DEFAULT_START_PREP_SECONDS;
 		public boolean defaultStaminaEnabled = true;
+		public int defaultStaminaDrainPercent = MatchRuleSettings.DEFAULT_STAMINA_DRAIN_PERCENT;
 	}
 
 	private static final MatchRuleSettings DEFAULTS = new MatchRuleSettings();
@@ -39,9 +42,20 @@ public final class BallSportsMatchConfig {
 			try (BufferedReader reader = Files.newBufferedReader(CONFIG_PATH, StandardCharsets.UTF_8)) {
 				Data raw = GSON.fromJson(reader, Data.class);
 				if (raw != null) {
-					DEFAULTS.setGameBreakSwitchSeconds(raw.defaultGameBreakSwitchSeconds);
-					DEFAULTS.setMidGameSwitchSeconds(raw.defaultMidGameSwitchSeconds);
+					int gb = raw.defaultGameBreakSwitchSeconds;
+					int mg = raw.defaultMidGameSwitchSeconds;
+					if (raw.configVersion < 2 && gb == 30 && mg == 30) {
+						gb = MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS;
+						mg = MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS;
+					}
+					DEFAULTS.setGameBreakSwitchSeconds(gb);
+					DEFAULTS.setMidGameSwitchSeconds(mg);
+					DEFAULTS.setMatchStartPrepSeconds(raw.defaultMatchStartPrepSeconds);
 					DEFAULTS.setStaminaEnabled(raw.defaultStaminaEnabled);
+					DEFAULTS.setStaminaDrainPercent(raw.defaultStaminaDrainPercent);
+					if (raw.configVersion < 2) {
+						save();
+					}
 				}
 			} catch (Exception e) {
 				BallSportsMod.LOGGER.warn("[ballsports] 读取比赛全局配置失败，使用默认值", e);
@@ -54,9 +68,12 @@ public final class BallSportsMatchConfig {
 
 	public static synchronized void save() {
 		Data out = new Data();
+		out.configVersion = 2;
 		out.defaultGameBreakSwitchSeconds = DEFAULTS.getGameBreakSwitchSeconds();
 		out.defaultMidGameSwitchSeconds = DEFAULTS.getMidGameSwitchSeconds();
+		out.defaultMatchStartPrepSeconds = DEFAULTS.getMatchStartPrepSeconds();
 		out.defaultStaminaEnabled = DEFAULTS.isStaminaEnabled();
+		out.defaultStaminaDrainPercent = DEFAULTS.getStaminaDrainPercent();
 		try {
 			Files.createDirectories(CONFIG_PATH.getParent());
 			try (BufferedWriter writer = Files.newBufferedWriter(CONFIG_PATH, StandardCharsets.UTF_8)) {
@@ -86,6 +103,22 @@ public final class BallSportsMatchConfig {
 	public static synchronized int getDefaultMidGameSwitchSeconds() {
 		ensureLoaded();
 		return DEFAULTS.getMidGameSwitchSeconds();
+	}
+
+	public static synchronized int getDefaultMatchStartPrepSeconds() {
+		ensureLoaded();
+		return DEFAULTS.getMatchStartPrepSeconds();
+	}
+
+	public static synchronized int getDefaultStaminaDrainPercent() {
+		ensureLoaded();
+		return DEFAULTS.getStaminaDrainPercent();
+	}
+
+	public static synchronized int getDefaultRuleInt(String ruleId) {
+		ensureLoaded();
+		MatchRuleOption opt = MatchRuleRegistry.byId(ruleId);
+		return opt != null ? opt.getInt(DEFAULTS) : 0;
 	}
 
 	public static synchronized boolean setDefaultRuleInt(String ruleId, int value) {

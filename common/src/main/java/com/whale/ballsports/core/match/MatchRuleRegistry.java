@@ -52,6 +52,18 @@ public final class MatchRuleRegistry {
 					MatchRuleSettings::getMidGameSwitchSeconds,
 					MatchRuleSettings::setMidGameSwitchSeconds));
 
+	public static final MatchRuleOption MATCH_START_PREP_SECONDS = register(
+			MatchRuleOption.intSeconds(
+					"match_start_prep_seconds",
+					"MatchStartPrepSec",
+					"gui.ballsports.scoreboard.rule.match_start_prep",
+					MatchRuleSettings.DEFAULT_START_PREP_SECONDS,
+					MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
+					MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS,
+					MatchRuleSettings.SIDE_SWITCH_STEP_SECONDS,
+					MatchRuleSettings::getMatchStartPrepSeconds,
+					MatchRuleSettings::setMatchStartPrepSeconds));
+
 	public static final MatchRuleOption STAMINA_ENABLED = register(
 			MatchRuleOption.boolToggle(
 					"stamina_enabled",
@@ -60,6 +72,18 @@ public final class MatchRuleRegistry {
 					true,
 					MatchRuleSettings::isStaminaEnabled,
 					MatchRuleSettings::setStaminaEnabled));
+
+	public static final MatchRuleOption STAMINA_DRAIN_PERCENT = register(
+			MatchRuleOption.intPercent(
+					"stamina_drain_percent",
+					"StaminaDrainPct",
+					"gui.ballsports.scoreboard.rule.stamina_drain_percent",
+					MatchRuleSettings.DEFAULT_STAMINA_DRAIN_PERCENT,
+					MatchRuleSettings.MIN_STAMINA_DRAIN_PERCENT,
+					MatchRuleSettings.MAX_STAMINA_DRAIN_PERCENT,
+					MatchRuleSettings.STAMINA_DRAIN_STEP_PERCENT,
+					MatchRuleSettings::getStaminaDrainPercent,
+					MatchRuleSettings::setStaminaDrainPercent));
 
 	public static final MatchRuleOption ALLOW_AUTO_HAND = register(
 			MatchRuleOption.boolToggle(

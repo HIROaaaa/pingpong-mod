@@ -89,6 +89,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private UUID doublesServerUuid;
 	private UUID doublesReceiverUuid;
 	private UUID doublesExpectedHitterUuid;
+	/** 羽毛球双打左右发球区成员快照（偶数分由 right 发/接，奇数分由 left 发/接；仅发球方得分对调，接发方得分不对调）。 */
+	private UUID badmintonRightA;
+	private UUID badmintonLeftA;
+	private UUID badmintonRightB;
+	private UUID badmintonLeftB;
 
 	/** 无规则模式动态队伍成员列表与 O(1) 查找索引（支持 50v50+ 百人同台）。 */
 	private final List<UUID> noRulesTeamA = new ArrayList<UUID>();
@@ -233,6 +238,18 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.doublesExpectedHitterUuid != null) {
 			nbt.putUuid("DoublesExp", this.doublesExpectedHitterUuid);
 		}
+		if (this.badmintonRightA != null) {
+			nbt.putUuid("BadRightA", this.badmintonRightA);
+		}
+		if (this.badmintonLeftA != null) {
+			nbt.putUuid("BadLeftA", this.badmintonLeftA);
+		}
+		if (this.badmintonRightB != null) {
+			nbt.putUuid("BadRightB", this.badmintonRightB);
+		}
+		if (this.badmintonLeftB != null) {
+			nbt.putUuid("BadLeftB", this.badmintonLeftB);
+		}
 		nbt.putInt("ScoreA", this.scoreA);
 		nbt.putInt("ScoreB", this.scoreB);
 		nbt.putInt("GamesA", this.gamesA);
@@ -323,6 +340,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.doublesServerUuid = nbt.containsUuid("DoublesSrv") ? nbt.getUuid("DoublesSrv") : null;
 		this.doublesReceiverUuid = nbt.containsUuid("DoublesRcv") ? nbt.getUuid("DoublesRcv") : null;
 		this.doublesExpectedHitterUuid = nbt.containsUuid("DoublesExp") ? nbt.getUuid("DoublesExp") : null;
+		this.badmintonRightA = nbt.containsUuid("BadRightA") ? nbt.getUuid("BadRightA") : this.participantA;
+		this.badmintonLeftA = nbt.containsUuid("BadLeftA") ? nbt.getUuid("BadLeftA") : this.participantA2;
+		this.badmintonRightB = nbt.containsUuid("BadRightB") ? nbt.getUuid("BadRightB") : this.participantB;
+		this.badmintonLeftB = nbt.containsUuid("BadLeftB") ? nbt.getUuid("BadLeftB") : this.participantB2;
 		this.scoreA = nbt.getInt("ScoreA");
 		this.scoreB = nbt.getInt("ScoreB");
 		this.gamesA = nbt.getInt("GamesA");
@@ -530,6 +551,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		return this.ruleSettings.getMidGameSwitchSeconds();
 	}
 
+	public int getMatchStartPrepSeconds() {
+		return this.ruleSettings.getMatchStartPrepSeconds();
+	}
+
+	public int getStaminaDrainPercent() {
+		return this.ruleSettings.getStaminaDrainPercent();
+	}
+
 	public boolean isIntermission() {
 		return this.phase == PHASE_INTERMISSION;
 	}
@@ -641,6 +670,60 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	public UUID getDoublesExpectedHitterUuid() {
 		return this.doublesExpectedHitterUuid;
+	}
+
+	/** 羽毛球单/双打通用：判断当前发球方分数奇偶以确定右区（true，偶数分）或左区（false，奇数分）。 */
+	public boolean isCurrentBadmintonServeRightCourt() {
+		int srvSide = getCurrentServerIndex();
+		int srvScore = srvSide == 0 ? this.scoreA : this.scoreB;
+		return (srvScore & 1) == 0;
+	}
+
+	/**
+	 * 返回羽毛球双打选手当前所在的发球站位区：+1 = 右发球区，-1 = 左发球区，0 = 非双打或未就绪。
+	 */
+	public int getBadmintonDoublesBoxSign(UUID uuid) {
+		if (!this.doublesMode || uuid == null) {
+			return 0;
+		}
+		if (uuid.equals(this.badmintonRightA) || uuid.equals(this.badmintonRightB)) {
+			return 1;
+		}
+		if (uuid.equals(this.badmintonLeftA) || uuid.equals(this.badmintonLeftB)) {
+			return -1;
+		}
+		return isSlotOne(uuid) ? 1 : -1;
+	}
+
+	private void initBadmintonDoublesCourts() {
+		this.badmintonRightA = this.participantA;
+		this.badmintonLeftA = this.participantA2;
+		this.badmintonRightB = this.participantB;
+		this.badmintonLeftB = this.participantB2;
+	}
+
+	private void resolveDoublesServeAndReceiveForBadminton(int servingSideIdx) {
+		if (this.badmintonRightA == null) {
+			this.badmintonRightA = this.participantA;
+		}
+		if (this.badmintonLeftA == null) {
+			this.badmintonLeftA = this.participantA2;
+		}
+		if (this.badmintonRightB == null) {
+			this.badmintonRightB = this.participantB;
+		}
+		if (this.badmintonLeftB == null) {
+			this.badmintonLeftB = this.participantB2;
+		}
+		int srvScore = servingSideIdx == 0 ? this.scoreA : this.scoreB;
+		boolean even = (srvScore & 1) == 0;
+		this.doublesServerUuid = servingSideIdx == 0
+				? (even ? this.badmintonRightA : this.badmintonLeftA)
+				: (even ? this.badmintonRightB : this.badmintonLeftB);
+		this.doublesReceiverUuid = servingSideIdx == 0
+				? (even ? this.badmintonRightB : this.badmintonLeftB)
+				: (even ? this.badmintonRightA : this.badmintonLeftA);
+		this.doublesExpectedHitterUuid = this.doublesServerUuid;
 	}
 
 	public String getDoublesReceiverName() {
@@ -1085,6 +1168,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 						this.doublesServerUuid = null;
 						this.doublesReceiverUuid = null;
 						this.doublesExpectedHitterUuid = null;
+						this.badmintonRightA = null;
+						this.badmintonLeftA = null;
+						this.badmintonRightB = null;
+						this.badmintonLeftB = null;
 					}
 					this.readyA = false;
 					this.readyB = false;
@@ -1190,7 +1277,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		boolean matchesActive = (this.intermissionReason == MatchIntermissionReason.BETWEEN_GAMES_SIDE_SWITCH
 				&& opt == MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS)
 				|| (this.intermissionReason == MatchIntermissionReason.MID_GAME_SIDE_SWITCH
-				&& opt == MatchRuleRegistry.MID_GAME_SWITCH_SECONDS);
+				&& opt == MatchRuleRegistry.MID_GAME_SWITCH_SECONDS)
+				|| (this.intermissionReason == MatchIntermissionReason.MATCH_START_PREP
+				&& opt == MatchRuleRegistry.MATCH_START_PREP_SECONDS);
 		if (!matchesActive) {
 			return;
 		}
@@ -1238,11 +1327,15 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.intermissionTicksRemaining = seconds * 20;
 		this.lastBroadcastWholeSecond = seconds;
 		this.statusNotice = "message.ballsports.scoreboard.intermission_started";
-		broadcastNearby(Text.translatable(
-				reason == MatchIntermissionReason.BETWEEN_GAMES_SIDE_SWITCH
-						? "message.ballsports.scoreboard.intermission_game_break"
-						: "message.ballsports.scoreboard.intermission_mid_game",
-				seconds).formatted(Formatting.AQUA));
+		String msgKey;
+		if (reason == MatchIntermissionReason.BETWEEN_GAMES_SIDE_SWITCH) {
+			msgKey = "message.ballsports.scoreboard.intermission_game_break";
+		} else if (reason == MatchIntermissionReason.MID_GAME_SIDE_SWITCH) {
+			msgKey = "message.ballsports.scoreboard.intermission_mid_game";
+		} else {
+			msgKey = "message.ballsports.scoreboard.intermission_start_prep";
+		}
+		broadcastNearby(Text.translatable(msgKey, seconds).formatted(Formatting.AQUA));
 		playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 1.05F);
 	}
 
@@ -1762,6 +1855,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.doublesServerUuid = this.participantA;
 		this.doublesReceiverUuid = this.participantB;
 		this.doublesExpectedHitterUuid = this.participantA;
+		initBadmintonDoublesCourts();
 		this.rallyHits = 0;
 		this.maxRallyHits = 0;
 		this.lastShotSpeedBps = 0.0F;
@@ -1782,6 +1876,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		broadcastNearby(Text.translatable("message.ballsports.scoreboard.started",
 				getTeamLabelA(), getTeamLabelB(), this.bestOf).formatted(Formatting.GOLD));
 		playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 1.2F);
+		if (this.world instanceof ServerWorld) {
+			int prepSec = getMatchStartPrepSeconds();
+			if (prepSec > 0) {
+				enterIntermission((ServerWorld) this.world, MatchIntermissionReason.MATCH_START_PREP, prepSec);
+			}
+		}
 	}
 
 	private void calibrateInitialSideSign() {
@@ -1852,6 +1952,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.doublesServerUuid = null;
 		this.doublesReceiverUuid = null;
 		this.doublesExpectedHitterUuid = null;
+		this.badmintonRightA = null;
+		this.badmintonLeftA = null;
+		this.badmintonRightB = null;
+		this.badmintonLeftB = null;
 		this.noRulesLockedServerUuid = null;
 		this.rallyHits = 0;
 		this.maxRallyHits = 0;
@@ -1997,15 +2101,22 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				this.switchedAtFive = false;
 				this.lastPointWinnerIndex = -1;
 				this.sideSignA = -this.sideSignA;
-				this.gameInitialServer = (this.matchInitialServer + this.gamesA + this.gamesB) & 1;
+				this.gameInitialServer = this.isBadmintonMode()
+						? (aWonGame ? 0 : 1)
+						: ((this.matchInitialServer + this.gamesA + this.gamesB) & 1);
 				ScoreboardMatchRegistry.restoreParticipantsStaminaFull(serverWorld, this);
 				if (this.isBadmintonMode()) {
 					broadcastNearby(Text.translatable("message.ballsports.scoreboard.badminton_switch_sides").formatted(Formatting.AQUA));
 				}
 				if (this.doublesMode) {
-					this.doublesServerUuid = (this.gameInitialServer == 0) ? this.participantA : this.participantB;
-					this.doublesReceiverUuid = (this.gameInitialServer == 0) ? this.participantB : this.participantA;
-					this.doublesExpectedHitterUuid = this.doublesServerUuid;
+					if (this.isBadmintonMode()) {
+						initBadmintonDoublesCourts();
+						resolveDoublesServeAndReceiveForBadminton(this.gameInitialServer);
+					} else {
+						this.doublesServerUuid = (this.gameInitialServer == 0) ? this.participantA : this.participantB;
+						this.doublesReceiverUuid = (this.gameInitialServer == 0) ? this.participantB : this.participantA;
+						this.doublesExpectedHitterUuid = this.doublesServerUuid;
+					}
 				}
 				if (this.isNoRulesMode()) {
 					lockNoRulesServer(serverWorld, true);
@@ -2022,23 +2133,19 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 					int prevSrvSide = (this.doublesServerUuid != null
 							&& (this.doublesServerUuid.equals(this.participantA) || this.doublesServerUuid.equals(this.participantA2))) ? 0 : 1;
 					int winnerSideIdx = pointToA ? 0 : 1;
-					if (winnerSideIdx != prevSrvSide) {
-						UUID nextSrv = winnerSideIdx == 0 ? this.participantA : this.participantB;
-						UUID nextRcv = winnerSideIdx == 0 ? this.participantB : this.participantA;
-						if (((winnerSideIdx == 0 ? this.scoreA : this.scoreB) & 1) == 1) {
-							UUID p = getPartnerUuid(nextSrv);
-							if (p != null) {
-								nextSrv = p;
-							}
-						}
-						this.doublesServerUuid = nextSrv;
-						this.doublesReceiverUuid = nextRcv;
-					} else {
-						UUID nextRcv = getPartnerUuid(this.doublesReceiverUuid);
-						if (nextRcv != null) {
-							this.doublesReceiverUuid = nextRcv;
+					if (winnerSideIdx == prevSrvSide) {
+						// BWF 21 分制双打规则：仅原发球方得分时由发球方两人对调左右发球区（接发球方不动）
+						if (winnerSideIdx == 0) {
+							UUID tmp = this.badmintonRightA;
+							this.badmintonRightA = this.badmintonLeftA;
+							this.badmintonLeftA = tmp;
+						} else {
+							UUID tmp = this.badmintonRightB;
+							this.badmintonRightB = this.badmintonLeftB;
+							this.badmintonLeftB = tmp;
 						}
 					}
+					resolveDoublesServeAndReceiveForBadminton(winnerSideIdx);
 				} else {
 					int total = this.scoreA + this.scoreB;
 					boolean serviceChanged = (total > 20) || (total % 2 == 0);

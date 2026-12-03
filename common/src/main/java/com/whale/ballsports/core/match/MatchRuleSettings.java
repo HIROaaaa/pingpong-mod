@@ -12,14 +12,22 @@ import java.util.List;
  */
 public final class MatchRuleSettings {
 
-	public static final int DEFAULT_SIDE_SWITCH_SECONDS = 30;
+	public static final int DEFAULT_SIDE_SWITCH_SECONDS = 10;
+	public static final int DEFAULT_START_PREP_SECONDS = 10;
 	public static final int MIN_SIDE_SWITCH_SECONDS = 0;
 	public static final int MAX_SIDE_SWITCH_SECONDS = 60;
 	public static final int SIDE_SWITCH_STEP_SECONDS = 5;
 
+	public static final int DEFAULT_STAMINA_DRAIN_PERCENT = 100;
+	public static final int MIN_STAMINA_DRAIN_PERCENT = 25;
+	public static final int MAX_STAMINA_DRAIN_PERCENT = 200;
+	public static final int STAMINA_DRAIN_STEP_PERCENT = 25;
+
 	private int gameBreakSwitchSeconds = DEFAULT_SIDE_SWITCH_SECONDS;
 	private int midGameSwitchSeconds = DEFAULT_SIDE_SWITCH_SECONDS;
+	private int matchStartPrepSeconds = DEFAULT_START_PREP_SECONDS;
 	private boolean staminaEnabled = true;
+	private int staminaDrainPercent = DEFAULT_STAMINA_DRAIN_PERCENT;
 	private boolean allowAutoHand = true;
 	private boolean allowAutoTilt = true;
 	private boolean allowAutoSide = true;
@@ -44,7 +52,9 @@ public final class MatchRuleSettings {
 		}
 		this.gameBreakSwitchSeconds = other.gameBreakSwitchSeconds;
 		this.midGameSwitchSeconds = other.midGameSwitchSeconds;
+		this.matchStartPrepSeconds = other.matchStartPrepSeconds;
 		this.staminaEnabled = other.staminaEnabled;
+		this.staminaDrainPercent = other.staminaDrainPercent;
 		this.allowAutoHand = other.allowAutoHand;
 		this.allowAutoTilt = other.allowAutoTilt;
 		this.allowAutoSide = other.allowAutoSide;
@@ -67,12 +77,28 @@ public final class MatchRuleSettings {
 		this.midGameSwitchSeconds = Math.max(MIN_SIDE_SWITCH_SECONDS, Math.min(MAX_SIDE_SWITCH_SECONDS, seconds));
 	}
 
+	public int getMatchStartPrepSeconds() {
+		return this.matchStartPrepSeconds;
+	}
+
+	public void setMatchStartPrepSeconds(int seconds) {
+		this.matchStartPrepSeconds = Math.max(MIN_SIDE_SWITCH_SECONDS, Math.min(MAX_SIDE_SWITCH_SECONDS, seconds));
+	}
+
 	public boolean isStaminaEnabled() {
 		return this.staminaEnabled;
 	}
 
 	public void setStaminaEnabled(boolean staminaEnabled) {
 		this.staminaEnabled = staminaEnabled;
+	}
+
+	public int getStaminaDrainPercent() {
+		return this.staminaDrainPercent;
+	}
+
+	public void setStaminaDrainPercent(int percent) {
+		this.staminaDrainPercent = Math.max(MIN_STAMINA_DRAIN_PERCENT, Math.min(MAX_STAMINA_DRAIN_PERCENT, percent));
 	}
 
 	public boolean isAllowAutoHand() {
