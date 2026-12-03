@@ -1,6 +1,8 @@
 package com.whale.ballsports.forge;
 
 import com.whale.ballsports.BallSportsMod;
+import com.whale.ballsports.core.match.MatchBallHelper;
+import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
 import com.whale.ballsports.core.platform.PlatformHelper;
 import io.netty.buffer.Unpooled;
 import net.minecraft.block.Block;
@@ -431,6 +433,67 @@ public final class ForgePlatformHelper implements PlatformHelper {
 			Consumer<com.mojang.brigadier.CommandDispatcher<net.minecraft.server.command.ServerCommandSource>> registrar) {
 		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent event) ->
 				registrar.accept(event.getDispatcher()));
+	}
+
+	@Override
+	public void registerMatchBallAntiDupeHooks() {
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.entity.item.ItemTossEvent event) -> {
+			if (event.getPlayer() != null && !event.getPlayer().getWorld().isClient
+					&& MatchBallHelper.discardIfMatchBallItemEntity(event.getEntity())) {
+				event.setCanceled(true);
+				if (event.getPlayer() instanceof ServerPlayerEntity) {
+					ServerPlayerEntity sp = (ServerPlayerEntity) event.getPlayer();
+					sp.getInventory().markDirty();
+					if (sp.currentScreenHandler != null) {
+						sp.currentScreenHandler.sendContentUpdates();
+					}
+				}
+			}
+		});
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.entity.EntityJoinLevelEvent event) -> {
+			if (!event.getLevel().isClient()
+					&& event.getEntity() instanceof net.minecraft.entity.ItemEntity
+					&& MatchBallHelper.discardIfMatchBallItemEntity((net.minecraft.entity.ItemEntity) event.getEntity())) {
+				event.setCanceled(true);
+			}
+		});
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.entity.living.LivingDropsEvent event) -> {
+			if (event.getEntity() == null || event.getEntity().getWorld().isClient) {
+				return;
+			}
+			java.util.Iterator<net.minecraft.entity.ItemEntity> it = event.getDrops().iterator();
+			while (it.hasNext()) {
+				if (MatchBallHelper.discardIfMatchBallItemEntity(it.next())) {
+					it.remove();
+				}
+			}
+		});
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.entity.living.LivingDeathEvent event) -> {
+			net.minecraft.entity.LivingEntity entity = event.getEntity();
+			if (entity == null || entity.getWorld().isClient) {
+				return;
+			}
+			if (entity instanceof ServerPlayerEntity) {
+				ScoreboardMatchRegistry.reclaimAllPlayerMatchBallsUnconditionally((ServerPlayerEntity) entity);
+			} else {
+				ScoreboardMatchRegistry.reclaimEntityMatchBalls(entity, null, null, false, 0);
+			}
+		});
+		MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerChangedDimensionEvent event) -> {
+			if (event.getEntity() instanceof ServerPlayerEntity) {
+				ScoreboardMatchRegistry.reclaimAllPlayerMatchBallsUnconditionally((ServerPlayerEntity) event.getEntity());
+			}
+		});
+		MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerRespawnEvent event) -> {
+			if (event.getEntity() instanceof ServerPlayerEntity) {
+				ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls((ServerPlayerEntity) event.getEntity());
+			}
+		});
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.entity.player.PlayerContainerEvent.Close event) -> {
+			if (event.getEntity() instanceof ServerPlayerEntity) {
+				ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls((ServerPlayerEntity) event.getEntity());
+			}
+		});
 	}
 
 	@Override

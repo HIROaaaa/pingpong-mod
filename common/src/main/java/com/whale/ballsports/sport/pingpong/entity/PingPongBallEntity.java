@@ -1,6 +1,9 @@
 package com.whale.ballsports.sport.pingpong.entity;
 
 
+import com.whale.ballsports.core.match.MatchBallHelper;
+import com.whale.ballsports.core.match.ScoreboardBlockEntity;
+import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
 import com.whale.ballsports.core.registry.ModEntities;
 import com.whale.ballsports.BallSportsMod;
 import com.whale.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
@@ -292,6 +295,8 @@ public class PingPongBallEntity extends Entity {
 	 * 与球最后落在哪里完全无关。</p>
 	 */
 	private net.minecraft.util.math.BlockPos matchBoardPos;
+	private boolean matchBall;
+	private UUID matchSessionUuid;
 	/** 双打/自由双人配合时：记录最近一次在本方负半区/正半区击球的队员 UUID，避免连击同一侧 */
 	private UUID lastNegSideHitterUuid;
 	private UUID lastPosSideHitterUuid;
@@ -425,7 +430,9 @@ public class PingPongBallEntity extends Entity {
 			com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
 			for (PingPongBallEntity old : world.getEntitiesByClass(PingPongBallEntity.class,
 					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS), b -> b != ball)) {
-				old.refundItemBeforeDiscard();
+				if (!old.isMatchBall()) {
+					old.refundItemBeforeDiscard();
+				}
 				old.discard();
 			}
 		}
@@ -668,6 +675,11 @@ public class PingPongBallEntity extends Entity {
 
 	/** 开始飞回：女仆/大乱斗等非玩家接发球场景直接静默回收并放回锁定发球人背包，彻底消除球体跨场乱飞穿帮。 */
 	private void startReturn() {
+		if (this.matchBall && !this.getWorld().isClient
+				&& ScoreboardMatchRegistry.getLoadedActiveBoard(this.getWorld(), this.matchBoardPos, this.matchSessionUuid) == null) {
+			this.discard();
+			return;
+		}
 		LivingEntity recipient = this.resolveReturnRecipient();
 		if (shouldUseSilentReturn(recipient)) {
 			this.finishReturnSilent(recipient);
@@ -686,7 +698,7 @@ public class PingPongBallEntity extends Entity {
 
 	private boolean shouldUseSilentReturn(LivingEntity recipient) {
 		if (recipient == null) {
-			return this.trainingBall || this.maidOwnedBall || this.isGiantScale();
+			return this.matchBall || this.trainingBall || this.maidOwnedBall || this.isGiantScale();
 		}
 		if (!(recipient instanceof PlayerEntity)) {
 			return true;
@@ -694,18 +706,49 @@ public class PingPongBallEntity extends Entity {
 		return this.maidOwnedBall || this.isGiantScale();
 	}
 
-	private void finishReturnSilent(LivingEntity recipient) {
-		if (!this.trainingBall && recipient != null) {
-			ItemStack stack = new ItemStack(com.whale.ballsports.core.registry.ModItems.PINGPONG_BALL);
+	private void giveReturnedBallToEntity(LivingEntity recipient) {
+		if (recipient == null || this.trainingBall) {
+			return;
+		}
+		if (this.matchBall) {
+			ScoreboardBlockEntity board = ScoreboardMatchRegistry.getLoadedActiveBoard(
+					this.getWorld(), this.matchBoardPos, this.matchSessionUuid);
+			if (board == null || !board.isParticipant(recipient.getUuid())
+					|| ScoreboardMatchRegistry.hasMatchBallForSession(recipient, this.matchBoardPos, this.matchSessionUuid)) {
+				return;
+			}
+			ItemStack stack = MatchBallHelper.createMatchBall(
+					com.whale.ballsports.core.registry.ModItems.PINGPONG_BALL,
+					1, this.matchBoardPos, this.matchSessionUuid);
 			if (recipient instanceof ServerPlayerEntity) {
-				ServerPlayerEntity player = (ServerPlayerEntity) recipient;
-				if (!player.giveItemStack(stack)) {
-					player.dropItem(stack, false);
-				}
+				MatchBallHelper.givePlayerMatchBall((ServerPlayerEntity) recipient, stack);
 			} else if (nonPlayerReturnHandler != null) {
 				nonPlayerReturnHandler.accept(recipient, stack);
 			}
+			return;
 		}
+		ItemStack stack = new ItemStack(com.whale.ballsports.core.registry.ModItems.PINGPONG_BALL);
+		if (recipient instanceof ServerPlayerEntity) {
+			ServerPlayerEntity player = (ServerPlayerEntity) recipient;
+			if (!player.giveItemStack(stack)) {
+				player.dropItem(stack, false);
+			}
+		} else if (nonPlayerReturnHandler != null) {
+			nonPlayerReturnHandler.accept(recipient, stack);
+		}
+	}
+
+	private void finishReturnSilent(LivingEntity recipient) {
+		giveReturnedBallToEntity(recipient);
+		this.discard();
+	}
+
+	public void discardFromMatchCleanup() {
+		if (this.matchBall) {
+			this.discard();
+			return;
+		}
+		this.refundItemBeforeDiscard();
 		this.discard();
 	}
 
@@ -716,6 +759,10 @@ public class PingPongBallEntity extends Entity {
 		}
 		LivingEntity target = resolveReturnRecipient();
 		if (target == null) {
+			return;
+		}
+		if (this.matchBall) {
+			giveReturnedBallToEntity(target);
 			return;
 		}
 		ItemStack stack = new ItemStack(com.whale.ballsports.core.registry.ModItems.PINGPONG_BALL);
@@ -736,24 +783,23 @@ public class PingPongBallEntity extends Entity {
 		nonPlayerReturnHandler = handler;
 	}
 
-	/** 确定回收归属：正式记分赛优先发往当前轮到发球的选手；其余情况女仆发球回收到女仆身上，玩家球回到最近玩家。 */
+	/** 确定回收归属：正式记分赛的比赛专用球发往当前发球人；普通玩家球回到其持有者，绝不转交他人或洗白。 */
 	private LivingEntity resolveReturnRecipient() {
-		if (!this.getWorld().isClient) {
-			// 【必杀球打飞后要回给正确的发球人】resolveActiveMatchServerEntity 按球的位置找记分牌，
-			// 必杀球落地时离球台十几格会找不到 → 退化成"回给最近玩家"（等于回错了人，还会打乱发球轮换）。
-			// 这里先用本回合记住的那块记分牌查当前发球人。
-			LivingEntity matchServer = com.whale.ballsports.core.match.ScoreboardMatchRegistry
-					.resolveMatchServerEntityForBoard(this);
-			if (matchServer == null) {
-				matchServer = com.whale.ballsports.core.match.ScoreboardMatchRegistry
-						.resolveActiveMatchServerEntity(this.getWorld(), this.getPos());
+		if (this.matchBall) {
+			if (this.getWorld().isClient) {
+				return null;
 			}
-			if (matchServer != null) {
-				return matchServer;
-			}
+			return ScoreboardMatchRegistry.resolveActiveMatchServerEntity(
+					this.getWorld(), this.matchBoardPos, this.matchSessionUuid);
 		}
 		if (this.trainingBall || this.maidOwnedBall) {
 			return this.resolveTrainerEntity();
+		}
+		if (this.ownerUuid != null) {
+			LivingEntity owner = this.resolveOwner();
+			if (owner != null && owner.isAlive()) {
+				return owner;
+			}
 		}
 		PlayerEntity closest = this.getWorld().getClosestPlayer(
 				this.getX(), this.getY(), this.getZ(), 64.0,
@@ -765,14 +811,19 @@ public class PingPongBallEntity extends Entity {
 	}
 
 	/**
-	 * 飞回：女仆发球飞回女仆身上，其余球高速飞回距离最近的玩家背包。
+	 * 飞回：女仆发球飞回女仆身上，其余球高速飞回目标玩家背包。
 	 */
 	private void tickReturning() {
 		this.returnTicks++;
 		this.noClip = true;
+		if (this.matchBall && !this.getWorld().isClient
+				&& ScoreboardMatchRegistry.getLoadedActiveBoard(this.getWorld(), this.matchBoardPos, this.matchSessionUuid) == null) {
+			this.discard();
+			return;
+		}
 		LivingEntity targetEntity = this.resolveReturnRecipient();
 		if (targetEntity == null) {
-			if (this.trainingBall || this.maidOwnedBall || this.returnTicks > 50) {
+			if (this.matchBall || this.trainingBall || this.maidOwnedBall || this.returnTicks > 50) {
 				this.discard();
 			}
 			// 找不到目标：兜底丢弃
@@ -795,19 +846,23 @@ public class PingPongBallEntity extends Entity {
 		this.updateRotationFromVelocity();
 	}
 
-	/** 飞到目标身上了：还回物品栏（或掉在脚下）后消失；纯陪练球直接收回消失不刷球。 */
+	/** 飞到目标身上了：还回物品栏后消失；比赛专用球受同场次与单球上限保护，绝不落成普通掉落物。 */
 	private void finishReturn(LivingEntity owner) {
 		if (!this.trainingBall) {
-			ItemStack stack = new ItemStack(com.whale.ballsports.core.registry.ModItems.PINGPONG_BALL);
-			if (owner instanceof ServerPlayerEntity) {
-				ServerPlayerEntity player = (ServerPlayerEntity) owner;
-				if (!player.giveItemStack(stack)) {
-					player.dropItem(stack, false);
-				}
-			} else if (nonPlayerReturnHandler != null) {
-				nonPlayerReturnHandler.accept(owner, stack);
+			if (this.matchBall) {
+				giveReturnedBallToEntity(owner);
 			} else {
-				owner.dropStack(stack);
+				ItemStack stack = new ItemStack(com.whale.ballsports.core.registry.ModItems.PINGPONG_BALL);
+				if (owner instanceof ServerPlayerEntity) {
+					ServerPlayerEntity player = (ServerPlayerEntity) owner;
+					if (!player.giveItemStack(stack)) {
+						player.dropItem(stack, false);
+					}
+				} else if (nonPlayerReturnHandler != null) {
+					nonPlayerReturnHandler.accept(owner, stack);
+				} else {
+					owner.dropStack(stack);
+				}
 			}
 		}
 		this.getWorld().playSound(null, owner.getX(), owner.getY(), owner.getZ(),
@@ -842,6 +897,13 @@ public class PingPongBallEntity extends Entity {
 		nbt.putBoolean("AwaitingServe", this.isAwaitingServe());
 		nbt.putBoolean("TrainingBall", this.trainingBall);
 		nbt.putBoolean("MaidOwnedBall", this.maidOwnedBall);
+		nbt.putBoolean("MatchBall", this.matchBall);
+		if (this.matchBoardPos != null) {
+			nbt.putLong("MatchBoardPos", this.matchBoardPos.asLong());
+		}
+		if (this.matchSessionUuid != null) {
+			nbt.putUuid("MatchSession", this.matchSessionUuid);
+		}
 		nbt.putFloat("BallScale", this.getBallScale());
 		nbt.putBoolean("HighlightGlow", this.isHighlightGlow());
 		if (this.ownerUuid != null) {
@@ -858,6 +920,13 @@ public class PingPongBallEntity extends Entity {
 		this.setAwaitingServe(nbt.getBoolean("AwaitingServe"));
 		this.trainingBall = nbt.getBoolean("TrainingBall");
 		this.maidOwnedBall = nbt.getBoolean("MaidOwnedBall");
+		this.matchBall = nbt.getBoolean("MatchBall");
+		if (nbt.contains("MatchBoardPos")) {
+			this.matchBoardPos = BlockPos.fromLong(nbt.getLong("MatchBoardPos"));
+		}
+		if (nbt.containsUuid("MatchSession")) {
+			this.matchSessionUuid = nbt.getUuid("MatchSession");
+		}
 		if (nbt.contains("BallScale")) {
 			this.dataTracker.set(BALL_SCALE, MathHelper.clamp(nbt.getFloat("BallScale"), 0.5F, 4.0F));
 			this.calculateDimensions();
@@ -900,6 +969,22 @@ public class PingPongBallEntity extends Entity {
 		this.matchBoardPos = pos;
 	}
 
+	public boolean isMatchBall() {
+		return this.matchBall;
+	}
+
+	public UUID getMatchSessionUuid() {
+		return this.matchSessionUuid;
+	}
+
+	public void setMatchBallInfo(boolean matchBall, BlockPos boardPos, UUID sessionUuid) {
+		this.matchBall = matchBall;
+		if (boardPos != null) {
+			this.matchBoardPos = boardPos.toImmutable();
+		}
+		this.matchSessionUuid = sessionUuid;
+	}
+
 	public boolean isMaidOwnedBall() {
 		return this.maidOwnedBall;
 	}
@@ -936,6 +1021,11 @@ public class PingPongBallEntity extends Entity {
 			this.noSelfCollisionTicks--;
 		}
 		this.lifeTicks++;
+		if (this.matchBall && (this.lifeTicks % 10 == 0)
+				&& ScoreboardMatchRegistry.getLoadedActiveBoard(this.getWorld(), this.matchBoardPos, this.matchSessionUuid) == null) {
+			this.discard();
+			return;
+		}
 
 		// --- 0. 飞回阶段（五期 M7.6 需求 30）---
 		// 独立分支：飞回期间不跑重力/马格努斯/碰撞，否则球会被物理拖住、回不到玩家身上。

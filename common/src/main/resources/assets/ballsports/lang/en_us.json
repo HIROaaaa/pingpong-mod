@@ -412,5 +412,6 @@
 	"gui.ballsports.settings.tip.paddle_speed": "Adjust movement speed bonus holding a ping pong paddle",
 	"gui.ballsports.settings.tip.badminton_speed": "Adjust movement speed bonus holding a badminton racket",
 	"gui.ballsports.settings.tip.auto_menu": "Configure Auto Hand, Tilt, Strafe & Power toggles",
-	"gui.ballsports.settings.tip.stamina_hud": "Toggle the bottom screen Match Stamina HUD bar"
+	"gui.ballsports.settings.tip.stamina_hud": "Toggle the bottom screen Match Stamina HUD bar",
+	"tooltip.ballsports.match_ball": "Match Ball (Auto-reclaimed after match)"
 }

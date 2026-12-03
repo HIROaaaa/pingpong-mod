@@ -1,15 +1,23 @@
 package com.whale.ballsports.sport.pingpong.item;
 
+import com.whale.ballsports.core.match.MatchBallHelper;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
+import net.minecraft.client.item.TooltipContext;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.TypedActionResult;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
+
+import java.util.List;
+import java.util.UUID;
 
 /**
  * 乒乓球物品：右键【按住蓄力】，松手把球垂直上抛 —— 和现实里发球前的抛球一样。
@@ -62,8 +70,27 @@ public class PingPongBallItem extends Item {
 	}
 
 	@Override
+	public void appendTooltip(ItemStack stack, World world, List<Text> tooltip, TooltipContext context) {
+		super.appendTooltip(stack, world, tooltip, context);
+		MatchBallHelper.appendMatchBallTooltip(stack, tooltip);
+	}
+
+	@Override
+	public void inventoryTick(ItemStack stack, World world, Entity entity, int slot, boolean selected) {
+		if (!world.isClient && entity != null && ((entity.age + slot) % 10 == 0) && MatchBallHelper.isMatchBall(stack)) {
+			MatchBallHelper.tickValidateHeldStack(stack, world, entity);
+		}
+	}
+
+	@Override
 	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
 		ItemStack stack = user.getStackInHand(hand);
+		if (!world.isClient && MatchBallHelper.isMatchBall(stack)) {
+			MatchBallHelper.tickValidateHeldStack(stack, world, user);
+			if (stack.isEmpty()) {
+				return TypedActionResult.fail(stack);
+			}
+		}
 		if (!world.isClient
 				&& !com.whale.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(user, user.getPos())) {
 			return TypedActionResult.fail(stack);
@@ -84,10 +111,20 @@ public class PingPongBallItem extends Item {
 		double speed = tossSpeedFor(usedTicks);
 
 		if (!world.isClient) {
+			boolean isMatchBall = MatchBallHelper.isMatchBall(stack);
+			BlockPos matchBoardPos = MatchBallHelper.getBoardPos(stack);
+			UUID matchSession = MatchBallHelper.getSessionUuid(stack);
+			if (isMatchBall && !MatchBallHelper.isValidHeldMatchBall(world, player, stack)) {
+				stack.setCount(0);
+				return;
+			}
 			if (!com.whale.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(player, player.getPos())) {
 				return;
 			}
-			PingPongBallEntity.toss(world, player, speed);
+			PingPongBallEntity ball = PingPongBallEntity.toss(world, player, speed);
+			if (isMatchBall && ball != null) {
+				ball.setMatchBallInfo(true, matchBoardPos, matchSession);
+			}
 			world.playSound(null, player.getX(), player.getY(), player.getZ(),
 					SoundEvents.ENTITY_SNOWBALL_THROW, SoundCategory.PLAYERS,
 					0.45F + 0.25F * (float) chargeRatio(usedTicks),
@@ -98,7 +135,7 @@ public class PingPongBallItem extends Item {
 			// 所以恢复消耗 —— 一颗球用一次，但那颗球**会自己飞回物品栏**
 			// （见 PingPongBallEntity 的飞回逻辑：静止 1 秒后出发，到达即还回球）。
 			// 4 tick 冷却保留：否则狂点右键仍然会每 tick 生成一颗球。
-			if (!player.getAbilities().creativeMode) {
+			if (isMatchBall || !player.getAbilities().creativeMode) {
 				stack.decrement(1);
 			}
 			player.getItemCooldownManager().set(this, 4);

@@ -79,6 +79,17 @@ public class ScoreboardBlock extends BlockWithEntity {
 	}
 
 	@Override
+	public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
+		if (!state.isOf(newState.getBlock()) && world instanceof net.minecraft.server.world.ServerWorld) {
+			BlockEntity be = world.getBlockEntity(pos);
+			if (be instanceof ScoreboardBlockEntity) {
+				((ScoreboardBlockEntity) be).onBoardBroken((net.minecraft.server.world.ServerWorld) world);
+			}
+		}
+		super.onStateReplaced(state, world, pos, newState, moved);
+	}
+
+	@Override
 	public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
 							  Hand hand, BlockHitResult hit) {
 		if (!world.isClient && player instanceof net.minecraft.server.network.ServerPlayerEntity) {

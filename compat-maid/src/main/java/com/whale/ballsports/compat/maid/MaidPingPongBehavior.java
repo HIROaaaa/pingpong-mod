@@ -10,6 +10,7 @@ import com.whale.ballsports.sport.pingpong.block.PingPongTableBlock;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
 import com.whale.ballsports.core.registry.ModItems;
+import com.whale.ballsports.core.match.MatchBallHelper;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
 import com.whale.ballsports.sport.pingpong.physics.PingPongContact;
@@ -121,6 +122,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		this.serveSettleTicks = 0;
 		this.serveApproachTicks = 0;
 		this.lastWindupSentStroke = null;
+		MaidPingPongCompat.reclaimInvalidMatchBallsForMaid(maid);
 		forceBrakeAndStopNav(maid, true);
 		maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
 	}
@@ -212,6 +214,9 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				maid.getStatusEffect(net.minecraft.entity.effect.StatusEffects.SPEED);
 		if (speedInst != null && !speedInst.shouldShowParticles() && speedInst.getDuration() <= 25) {
 			maid.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SPEED);
+		}
+		if ((maid.age % 10) == 0) {
+			MaidPingPongCompat.reclaimInvalidMatchBallsForMaid(maid);
 		}
 		if (ScoreboardMatchRegistry.consumeMaidSmashReset(maid.getUuid())) {
 			this.smashMeter = 0.0F;
@@ -465,7 +470,10 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			}
 
 			if ((settledAtServe && this.serveSettleTicks >= 7) || forceServeFallback) {
-				if (this.serveCooldownTicks <= 0 && MaidPingPongCompat.consumePingPongBall(maid)) {
+				net.minecraft.item.ItemStack consumedBall = this.serveCooldownTicks <= 0
+						? MaidPingPongCompat.consumePingPongBallStack(maid)
+						: net.minecraft.item.ItemStack.EMPTY;
+				if (!consumedBall.isEmpty()) {
 					this.serveSettleTicks = 0;
 					this.serveApproachTicks = 0;
 					Vec3d oppFront = doublesDiagonalServe
@@ -473,7 +481,13 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 							: tableCenter.add(maidAxis.multiply(-table.halfAlong * 0.60));
 					snapFacingToward(maid, oppFront);
 					double tossSpeed = (isGiantTable ? 0.215 : 0.26) + maid.getRandom().nextDouble() * (isGiantTable ? 0.035 : 0.05);
-					PingPongBallEntity.tossFromMaid(world, maid, oppFront.subtract(maid.getPos()).normalize(), tossSpeed);
+					PingPongBallEntity tossed = PingPongBallEntity.tossFromMaid(
+							world, maid, oppFront.subtract(maid.getPos()).normalize(), tossSpeed);
+					if (tossed != null && MatchBallHelper.isMatchBall(consumedBall)) {
+						tossed.setMatchBallInfo(true,
+								MatchBallHelper.getBoardPos(consumedBall),
+								MatchBallHelper.getSessionUuid(consumedBall));
+					}
 					com.whale.ballsports.core.net.ModNetworking.broadcastEntityAnim(
 							world, maid, com.whale.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
 							PlayerHand.FOREHAND, StrokeType.PUSH_FOREHAND, 0.45F, 10, 0);

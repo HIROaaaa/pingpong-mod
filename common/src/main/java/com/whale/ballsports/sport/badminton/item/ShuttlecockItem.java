@@ -1,20 +1,28 @@
 package com.whale.ballsports.sport.badminton.item;
 
+import com.whale.ballsports.core.match.MatchBallHelper;
 import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
 import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
+import net.minecraft.client.item.TooltipContext;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.UseAction;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
+
+import java.util.List;
+import java.util.UUID;
 
 /**
  * 羽毛球物品形态：右键按住蓄力垂直抛球（准备发球/自由练习），非创造模式正常消耗并由回合结束返还。
@@ -40,8 +48,27 @@ public class ShuttlecockItem extends Item {
 	}
 
 	@Override
+	public void appendTooltip(ItemStack stack, World world, List<Text> tooltip, TooltipContext context) {
+		super.appendTooltip(stack, world, tooltip, context);
+		MatchBallHelper.appendMatchBallTooltip(stack, tooltip);
+	}
+
+	@Override
+	public void inventoryTick(ItemStack stack, World world, Entity entity, int slot, boolean selected) {
+		if (!world.isClient && entity != null && ((entity.age + slot) % 10 == 0) && MatchBallHelper.isMatchBall(stack)) {
+			MatchBallHelper.tickValidateHeldStack(stack, world, entity);
+		}
+	}
+
+	@Override
 	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
 		ItemStack stack = user.getStackInHand(hand);
+		if (!world.isClient && MatchBallHelper.isMatchBall(stack)) {
+			MatchBallHelper.tickValidateHeldStack(stack, world, user);
+			if (stack.isEmpty()) {
+				return TypedActionResult.fail(stack);
+			}
+		}
 		// 玩家主手持羽毛球拍 + 副手持羽毛球：发球与捞球均由 BallSportsClient 专属分支接管，绝不进入原版高抛拉弓流程
 		if (hand == Hand.OFF_HAND
 				&& user.getMainHandStack().getItem() instanceof BadmintonRacketItem) {
@@ -91,12 +118,23 @@ public class ShuttlecockItem extends Item {
 		if (board != null && hasActiveMatchShuttle(world, spec, user.getPos())) {
 			return;
 		}
+		boolean isMatchBall = MatchBallHelper.isMatchBall(stack);
+		BlockPos matchBoardPos = MatchBallHelper.getBoardPos(stack);
+		UUID matchSession = MatchBallHelper.getSessionUuid(stack);
+		if (isMatchBall && !MatchBallHelper.isValidHeldMatchBall(world, user, stack)) {
+			stack.setCount(0);
+			return;
+		}
+
 		int usedTicks = this.getMaxUseTime(stack) - remainingUseTicks;
 		double ratio = chargeRatio(usedTicks);
 		double tossSpeed = 0.14 + 0.08 * ratio;
 
-		ShuttlecockEntity.tossShortFront(world, user, tossSpeed, 0.13);
-		if (!(user instanceof PlayerEntity) || !((PlayerEntity) user).getAbilities().creativeMode) {
+		ShuttlecockEntity shuttle = ShuttlecockEntity.tossShortFront(world, user, tossSpeed, 0.13);
+		if (isMatchBall && shuttle != null) {
+			shuttle.setMatchBallInfo(true, matchBoardPos, matchSession);
+		}
+		if (isMatchBall || !(user instanceof PlayerEntity) || !((PlayerEntity) user).getAbilities().creativeMode) {
 			stack.decrement(1);
 		}
 		world.playSound(null, user.getX(), user.getY(), user.getZ(),

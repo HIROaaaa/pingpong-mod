@@ -6,6 +6,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
 import com.whale.ballsports.BallSportsMod;
 import com.whale.ballsports.core.client.EntityAnimCache;
+import com.whale.ballsports.core.match.MatchBallHelper;
 import com.whale.ballsports.core.match.MatchStamina;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
@@ -117,6 +118,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	protected void finishRunning(ServerWorld world, EntityMaid maid, long time) {
 		forceBrakeAndStopNav(maid, true);
 		maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+		MaidPingPongCompat.reclaimInvalidMatchBallsForMaid(maid);
 		this.observedShotRevision = -1;
 		this.lastReactionShotRev = -1;
 		this.rolledErrorRevision = -1;
@@ -216,6 +218,9 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	@Override
 	protected void keepRunning(ServerWorld world, EntityMaid maid, long time) {
 		clearLegacyModSpeedEffect(maid);
+		if ((maid.age % 10) == 0) {
+			MaidPingPongCompat.reclaimInvalidMatchBallsForMaid(maid);
+		}
 		if (ScoreboardMatchRegistry.consumeMaidSmashReset(maid.getUuid())) {
 			this.smashMeter = 0.0F;
 		}
@@ -496,7 +501,10 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 					}
 				} else if (maidPosU >= 1.2) {
 					this.pendingMaidServeTicks--;
-					if (this.pendingMaidServeTicks == 0 && MaidPingPongCompat.consumeShuttlecock(maid)) {
+					net.minecraft.item.ItemStack consumedShuttle = this.pendingMaidServeTicks == 0
+							? MaidPingPongCompat.consumeShuttlecockStack(maid)
+							: net.minecraft.item.ItemStack.EMPTY;
+					if (!consumedShuttle.isEmpty()) {
 						this.serveSettleTicks = 0;
 						this.serveApproachTicks = 0;
 						boolean backhandStyle = !this.pendingMaidServeHigh;
@@ -547,8 +555,14 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 							solvedVelocity = new Vec3d(flat.x * 0.56, 0.48, flat.z * 0.56);
 						}
 						snapFacingToward(maid, targetPoint);
-						ShuttlecockEntity.launchUnderhandServe(world, maid, solvedVelocity, backhandStyle, true,
+						ShuttlecockEntity launched = ShuttlecockEntity.launchUnderhandServe(
+								world, maid, solvedVelocity, backhandStyle, true,
 								activeMatch != null ? activeMatch.getPos() : null, this.maidSideSign);
+						if (launched != null && MatchBallHelper.isMatchBall(consumedShuttle)) {
+							launched.setMatchBallInfo(true,
+									MatchBallHelper.getBoardPos(consumedShuttle),
+									MatchBallHelper.getSessionUuid(consumedShuttle));
+						}
 						this.serveCooldownTicks = (diff == MaidPingPongDifficulty.EASY) ? 50 : 36;
 						this.reactionDelayTicks = 0;
 					}

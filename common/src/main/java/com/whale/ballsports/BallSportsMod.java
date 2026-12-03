@@ -78,7 +78,10 @@ public final class BallSportsMod {
 
 	/** 玩家进出服务器、挖块拦截与持拍移速加成。 */
 	private static void registerServerEvents() {
+		BallSportsServices.PLATFORM.registerMatchBallAntiDupeHooks();
+
 		BallSportsServices.PLATFORM.registerServerPlayerJoin(joined -> {
+			ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls(joined);
 			for (ServerPlayerEntity other : BallSportsServices.PLATFORM.trackingPlayers(joined)) {
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(other);
 				ModNetworking.sendPaddlePose(joined, other, state);
@@ -99,7 +102,11 @@ public final class BallSportsMod {
 		// 手里没拿球拍时把姿态复位；更新持拍移速加成、记分牌间歇倒计时与权威比赛体力条
 		BallSportsServices.PLATFORM.registerEndServerTick(server -> {
 			ScoreboardMatchRegistry.tickServer(server);
+			boolean validateMatchBallsThisTick = (server.getTicks() % 10) == 0;
 			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+				if (validateMatchBallsThisTick) {
+					ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls(player);
+				}
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
 				boolean holdingPingPong = player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
 				boolean holdingBadminton = player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
@@ -265,6 +272,13 @@ public final class BallSportsMod {
 		if (!offhand.isOf(com.whale.ballsports.core.registry.ModItems.SHUTTLECOCK)) {
 			return;
 		}
+		boolean isMatchBall = com.whale.ballsports.core.match.MatchBallHelper.isMatchBall(offhand);
+		net.minecraft.util.math.BlockPos itemBoardPos = com.whale.ballsports.core.match.MatchBallHelper.getBoardPos(offhand);
+		java.util.UUID itemSession = com.whale.ballsports.core.match.MatchBallHelper.getSessionUuid(offhand);
+		if (isMatchBall && !com.whale.ballsports.core.match.MatchBallHelper.isValidHeldMatchBall(player.getWorld(), player, offhand)) {
+			offhand.setCount(0);
+			return;
+		}
 		net.minecraft.world.World world = player.getWorld();
 		if (com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(world, player.getPos())) {
 			return;
@@ -280,7 +294,7 @@ public final class BallSportsMod {
 				world, spec, player.getPos())) {
 			return;
 		}
-		if (!player.getAbilities().creativeMode) {
+		if (isMatchBall || !player.getAbilities().creativeMode) {
 			offhand.decrement(1);
 		}
 		double stamMul = state.staminaActive ? MatchStamina.shotSpeedMultiplier(state.stamina) : 1.0;
@@ -302,8 +316,15 @@ public final class BallSportsMod {
 		if (side == 0 && board != null) {
 			side = board.assignedSideSign(player.getUuid());
 		}
-		com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.launchUnderhandServe(
-				world, player, vel, bh, false, board != null ? board.getPos() : null, side);
+		com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity shuttle =
+				com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.launchUnderhandServe(
+						world, player, vel, bh, false,
+						itemBoardPos != null ? itemBoardPos : (board != null ? board.getPos() : null), side);
+		if (isMatchBall && shuttle != null) {
+			shuttle.setMatchBallInfo(true,
+					itemBoardPos != null ? itemBoardPos : (board != null ? board.getPos() : null),
+					itemSession);
+		}
 		if (state.staminaActive) {
 			double tierPwr = state.pendingBadmintonServeUseCharge
 					? state.pendingBadmintonServePower

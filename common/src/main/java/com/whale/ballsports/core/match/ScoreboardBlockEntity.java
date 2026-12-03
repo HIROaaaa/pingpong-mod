@@ -15,10 +15,14 @@ import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BlockEntityType;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtList;
@@ -148,6 +152,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private float maxShotSpeedBps;
 	private int smashScoresA;
 	private int smashScoresB;
+	private UUID matchSession;
+	private int matchBallSyncCooldown;
 
 	public ScoreboardBlockEntity(BlockPos pos, BlockState state) {
 		super(ModBlocks.SCOREBOARD_BLOCK_ENTITY, pos, state);
@@ -161,8 +167,21 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	@Override
 	public void markRemoved() {
+		if (this.world instanceof ServerWorld) {
+			reclaimAllMatchBalls((ServerWorld) this.world, true);
+		}
 		ScoreboardMatchRegistry.untrack(this);
 		super.markRemoved();
+	}
+
+	public void onBoardBroken(ServerWorld serverWorld) {
+		this.phase = PHASE_WAITING;
+		reclaimAllMatchBalls(serverWorld, false);
+		this.matchSession = null;
+	}
+
+	public UUID getMatchSession() {
+		return this.matchSession;
 	}
 
 	@Override
@@ -273,6 +292,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		nbt.putFloat("MaxShotSpd", this.maxShotSpeedBps);
 		nbt.putInt("SmashScoresA", this.smashScoresA);
 		nbt.putInt("SmashScoresB", this.smashScoresB);
+		if (this.matchSession != null) {
+			nbt.putUuid("MatchSession", this.matchSession);
+		}
 		nbt.putString("LastJudge", this.lastJudgeText);
 
 		int countA = this.world != null && this.world.isClient ? this.noRulesCountA : this.noRulesTeamA.size();
@@ -370,6 +392,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.maxShotSpeedBps = nbt.getFloat("MaxShotSpd");
 		this.smashScoresA = nbt.getInt("SmashScoresA");
 		this.smashScoresB = nbt.getInt("SmashScoresB");
+		this.matchSession = nbt.containsUuid("MatchSession") ? nbt.getUuid("MatchSession") : null;
 		this.lastJudgeText = nbt.getString("LastJudge");
 
 		this.noRulesCountA = Math.max(0, nbt.getInt("NoRulesCountA"));
@@ -585,6 +608,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	public void configureForBadminton() {
 		if (isMatchActiveOrIntermission() || this.phase == PHASE_MATCH_OVER) {
 			resetMatch();
+		} else if (this.world instanceof ServerWorld) {
+			reclaimAllMatchBalls((ServerWorld) this.world, false);
 		}
 		this.sportType = SportType.BADMINTON;
 		this.matchMode = MODE_SINGLES;
@@ -598,6 +623,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	public void configureForPingPong() {
 		if (isMatchActiveOrIntermission() || this.phase == PHASE_MATCH_OVER) {
 			resetMatch();
+		} else if (this.world instanceof ServerWorld) {
+			reclaimAllMatchBalls((ServerWorld) this.world, false);
 		}
 		this.sportType = SportType.PINGPONG;
 		this.targetPoints = 11;
@@ -1348,6 +1375,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.statusNotice = "message.ballsports.scoreboard.intermission_resumed";
 		broadcastNearby(Text.translatable("message.ballsports.scoreboard.intermission_resumed").formatted(Formatting.GREEN));
 		playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 1.25F);
+		syncMatchBallOwnership(serverWorld);
 		sync();
 	}
 
@@ -1359,11 +1387,15 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		Box clearBox = Box.of(center, rx * 2.0, 96.0, rz * 2.0);
 		List<ShuttlecockEntity> shuttles = serverWorld.getEntitiesByClass(ShuttlecockEntity.class, clearBox, s -> true);
 		for (int i = 0; i < shuttles.size(); i++) {
-			shuttles.get(i).discard();
+			shuttles.get(i).discardFromMatchCleanup();
 		}
 		List<PingPongBallEntity> balls = serverWorld.getEntitiesByClass(PingPongBallEntity.class, clearBox, b -> true);
 		for (int i = 0; i < balls.size(); i++) {
-			balls.get(i).discard();
+			balls.get(i).discardFromMatchCleanup();
+		}
+		List<ItemEntity> drops = serverWorld.getEntitiesByClass(ItemEntity.class, clearBox, d -> MatchBallHelper.isMatchBall(d.getStack()));
+		for (int i = 0; i < drops.size(); i++) {
+			MatchBallHelper.discardIfMatchBallItemEntity(drops.get(i));
 		}
 		List<ServerPlayerEntity> players = serverWorld.getEntitiesByClass(ServerPlayerEntity.class, clearBox, p -> !p.isSpectator());
 		for (int i = 0; i < players.size(); i++) {
@@ -1374,6 +1406,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private void clearNoRulesRosters() {
 		if (this.world instanceof ServerWorld) {
 			ScoreboardMatchRegistry.clearVictoryCelebrationForBoard((ServerWorld) this.world, this);
+			reclaimAllMatchBalls((ServerWorld) this.world, false);
 		}
 		this.noRulesTeamA.clear();
 		this.noRulesTeamB.clear();
@@ -1437,6 +1470,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private void clearSlotIfMatch(UUID uid) {
 		if (uid == null) {
 			return;
+		}
+		if (this.world instanceof ServerWorld) {
+			reclaimParticipantUidMatchBalls((ServerWorld) this.world, uid, 0);
 		}
 		if (this.noRulesSetA.contains(uid) || this.noRulesSetB.contains(uid)) {
 			this.noRulesTeamA.remove(uid);
@@ -1836,6 +1872,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (!this.readyA || !this.readyB) {
 			return;
 		}
+		if (this.world instanceof ServerWorld) {
+			reclaimAllMatchBalls((ServerWorld) this.world, false);
+		}
+		this.matchSession = UUID.randomUUID();
+		this.matchBallSyncCooldown = 0;
 		this.phase = PHASE_PLAYING;
 		this.intermissionReason = MatchIntermissionReason.NONE;
 		this.intermissionTicksRemaining = 0;
@@ -1881,6 +1922,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			if (prepSec > 0) {
 				enterIntermission((ServerWorld) this.world, MatchIntermissionReason.MATCH_START_PREP, prepSec);
 			}
+			syncMatchBallOwnership((ServerWorld) this.world);
 		}
 	}
 
@@ -1932,7 +1974,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	public void resetMatch() {
 		if (this.world instanceof ServerWorld) {
 			ScoreboardMatchRegistry.clearVictoryCelebrationForBoard((ServerWorld) this.world, this);
+			reclaimAllMatchBalls((ServerWorld) this.world, false);
 		}
+		this.matchSession = null;
 		this.phase = PHASE_WAITING;
 		this.intermissionReason = MatchIntermissionReason.NONE;
 		this.intermissionTicksRemaining = 0;
@@ -2093,6 +2137,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				spawnCelebrationEffects(serverWorld, true);
 				ScoreboardMatchRegistry.triggerVictoryCelebration(serverWorld, this, aWonGame, 140);
 				grantMatchWinAdvancements(serverWorld, aWonGame);
+				reclaimAllMatchBalls(serverWorld, false);
+				this.matchSession = null;
 			} else {
 				broadcastNearby(Text.translatable("message.ballsports.scoreboard.game_won",
 						gameWinner, this.scoreA, this.scoreB, this.gamesA, this.gamesB).formatted(Formatting.GREEN));
@@ -2194,6 +2240,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			if (midGameSwitched) {
 				enterIntermission(serverWorld, MatchIntermissionReason.MID_GAME_SIDE_SWITCH, getMidGameSwitchSeconds());
 			}
+		}
+		if (this.phase == PHASE_PLAYING || this.phase == PHASE_INTERMISSION) {
+			syncMatchBallOwnership(serverWorld);
 		}
 		sync();
 	}
@@ -2342,6 +2391,190 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.world != null) {
 			this.world.playSound(null, this.pos, sound, SoundCategory.BLOCKS, 0.75F, pitch);
 		}
+	}
+
+	public void tickMatchBallOwnership(ServerWorld serverWorld) {
+		if (serverWorld == null || !isMatchActiveOrIntermission()) {
+			return;
+		}
+		if (this.matchBallSyncCooldown > 0) {
+			this.matchBallSyncCooldown--;
+			return;
+		}
+		this.matchBallSyncCooldown = 10;
+		syncMatchBallOwnership(serverWorld);
+	}
+
+	/**
+	 * 维护整场比赛单球配发上限与发球权切换防堆积：
+	 * 1) 回收所有非当前发球手的多余/过期比赛专用球；
+	 * 2) 当前发球手在无场上活球且未自带普通球时维持最多 1 颗带本场标记的比赛专用球。
+	 */
+	public void syncMatchBallOwnership(ServerWorld serverWorld) {
+		if (serverWorld == null || !isMatchActiveOrIntermission() || this.matchSession == null) {
+			return;
+		}
+		Item expectedItem = this.isBadmintonMode() ? ModItems.SHUTTLECOCK : ModItems.PINGPONG_BALL;
+		Box venueBox = buildVenueMatchCleanupBox(serverWorld);
+		boolean liveMatchBallInVenue = hasLiveMatchProjectile(serverWorld, venueBox);
+		LivingEntity currentServer = resolveCurrentServerEntity(serverWorld);
+		UUID serverUuid = currentServer != null ? currentServer.getUuid() : null;
+		int serverKeepCap = liveMatchBallInVenue ? 0 : 1;
+
+		List<UUID> participants = new ArrayList<UUID>();
+		collectParticipantUuids(participants);
+		for (int i = 0; i < participants.size(); i++) {
+			UUID uid = participants.get(i);
+			Entity ent = resolveLoadedParticipantEntity(serverWorld, uid);
+			if (ent instanceof LivingEntity) {
+				int maxKeep = (serverUuid != null && serverUuid.equals(uid)) ? serverKeepCap : 0;
+				ScoreboardMatchRegistry.reclaimEntityMatchBalls(
+						(LivingEntity) ent, this.pos, this.matchSession, false, maxKeep);
+			}
+		}
+		if (serverWorld.getServer() != null) {
+			for (ServerPlayerEntity p : serverWorld.getServer().getPlayerManager().getPlayerList()) {
+				int maxKeep = (serverUuid != null && serverUuid.equals(p.getUuid())) ? serverKeepCap : 0;
+				MatchBallHelper.reclaimPlayerMatchBalls(p, this.pos, this.matchSession, false, maxKeep);
+			}
+		}
+		ScoreboardMatchRegistry.reclaimNearbyMaidsInBox(
+				serverWorld, venueBox, this.pos, this.matchSession, false,
+				liveMatchBallInVenue ? null : serverUuid);
+
+		boolean shouldSupply = (this.phase == PHASE_PLAYING)
+				|| (this.phase == PHASE_INTERMISSION && this.intermissionReason == MatchIntermissionReason.MATCH_START_PREP);
+		if (shouldSupply && !liveMatchBallInVenue && currentServer != null && currentServer.isAlive()) {
+			int curCount = ScoreboardMatchRegistry.countMatchBallsForSession(currentServer, this.pos, this.matchSession);
+			if (curCount == 0 && !ScoreboardMatchRegistry.hasAnyNormalBallInHandsOrMaid(currentServer, expectedItem)) {
+				ItemStack matchBall = MatchBallHelper.createMatchBall(expectedItem, 1, this.pos, this.matchSession);
+				ScoreboardMatchRegistry.giveMatchBallToParticipant(currentServer, matchBall);
+			}
+		}
+	}
+
+	/**
+	 * 全退出路径主动回收本场发放的所有比赛专用球（玩家含指针、女仆含背包、场上活球、地面掉落物），
+	 * 严格忽略不带比赛专用标记的玩家普通球。
+	 */
+	public void reclaimAllMatchBalls(ServerWorld serverWorld) {
+		reclaimAllMatchBalls(serverWorld, false);
+	}
+
+	private void reclaimAllMatchBalls(ServerWorld serverWorld, boolean unloadingChunk) {
+		if (serverWorld == null) {
+			return;
+		}
+		if (serverWorld.getServer() != null) {
+			for (ServerPlayerEntity p : serverWorld.getServer().getPlayerManager().getPlayerList()) {
+				MatchBallHelper.reclaimPlayerMatchBalls(p, this.pos, this.matchSession, false, 0);
+			}
+		}
+		List<UUID> participants = new ArrayList<UUID>();
+		collectParticipantUuids(participants);
+		for (int i = 0; i < participants.size(); i++) {
+			UUID uid = participants.get(i);
+			Entity ent = resolveLoadedParticipantEntity(serverWorld, uid);
+			if (ent instanceof LivingEntity) {
+				ScoreboardMatchRegistry.reclaimEntityMatchBalls(
+						(LivingEntity) ent, this.pos, this.matchSession, false, 0);
+			}
+		}
+		if (unloadingChunk) {
+			return;
+		}
+		Box venueBox = buildVenueMatchCleanupBox(serverWorld);
+		ScoreboardMatchRegistry.reclaimNearbyMaidsInBox(
+				serverWorld, venueBox, this.pos, this.matchSession, false, null);
+		List<ShuttlecockEntity> shuttles = serverWorld.getEntitiesByClass(
+				ShuttlecockEntity.class, venueBox,
+				s -> s != null && !s.isRemoved() && (s.isMatchBall() || this.pos.equals(s.getMatchBoardPos())));
+		for (int i = 0; i < shuttles.size(); i++) {
+			ShuttlecockEntity s = shuttles.get(i);
+			if (s.isMatchBall()) {
+				s.discard();
+			}
+		}
+		List<PingPongBallEntity> balls = serverWorld.getEntitiesByClass(
+				PingPongBallEntity.class, venueBox,
+				b -> b != null && !b.isRemoved() && (b.isMatchBall() || this.pos.equals(b.getMatchBoardPos())));
+		for (int i = 0; i < balls.size(); i++) {
+			PingPongBallEntity b = balls.get(i);
+			if (b.isMatchBall()) {
+				b.discard();
+			}
+		}
+		List<ItemEntity> drops = serverWorld.getEntitiesByClass(
+				ItemEntity.class, venueBox, d -> MatchBallHelper.isMatchBall(d.getStack()));
+		for (int i = 0; i < drops.size(); i++) {
+			MatchBallHelper.discardIfMatchBallItemEntity(drops.get(i));
+		}
+	}
+
+	private void reclaimParticipantUidMatchBalls(ServerWorld serverWorld, UUID uid, int maxKeep) {
+		Entity ent = resolveLoadedParticipantEntity(serverWorld, uid);
+		if (ent instanceof LivingEntity) {
+			ScoreboardMatchRegistry.reclaimEntityMatchBalls(
+					(LivingEntity) ent, this.pos, this.matchSession, false, maxKeep);
+		}
+	}
+
+	private static Entity resolveLoadedParticipantEntity(ServerWorld serverWorld, UUID uid) {
+		if (serverWorld == null || uid == null) {
+			return null;
+		}
+		if (serverWorld.getServer() != null) {
+			ServerPlayerEntity p = serverWorld.getServer().getPlayerManager().getPlayer(uid);
+			if (p != null) {
+				return p;
+			}
+		}
+		return serverWorld.getEntity(uid);
+	}
+
+	private void collectParticipantUuids(List<UUID> out) {
+		if (this.isNoRulesMode()) {
+			out.addAll(this.noRulesTeamA);
+			out.addAll(this.noRulesTeamB);
+			return;
+		}
+		if (this.participantA != null) {
+			out.add(this.participantA);
+		}
+		if (this.participantB != null) {
+			out.add(this.participantB);
+		}
+		if (this.doublesMode) {
+			if (this.participantA2 != null) {
+				out.add(this.participantA2);
+			}
+			if (this.participantB2 != null) {
+				out.add(this.participantB2);
+			}
+		}
+	}
+
+	private Box buildVenueMatchCleanupBox(ServerWorld serverWorld) {
+		VenueBounds venue = findVenueBounds(serverWorld);
+		Vec3d center = venue != null ? venue.center : Vec3d.ofCenter(this.pos);
+		double rx = venue != null ? venue.halfAlong + 28.0 : 32.0;
+		double rz = venue != null ? venue.halfAcross + 24.0 : 32.0;
+		return Box.of(center, rx * 2.0, 96.0, rz * 2.0);
+	}
+
+	private boolean hasLiveMatchProjectile(ServerWorld serverWorld, Box venueBox) {
+		List<ShuttlecockEntity> shuttles = serverWorld.getEntitiesByClass(
+				ShuttlecockEntity.class, venueBox,
+				s -> s != null && !s.isRemoved()
+						&& (s.isMatchBall() || (!s.isPointEnded() && !s.isReturning())));
+		if (!shuttles.isEmpty()) {
+			return true;
+		}
+		List<PingPongBallEntity> balls = serverWorld.getEntitiesByClass(
+				PingPongBallEntity.class, venueBox,
+				b -> b != null && !b.isRemoved()
+						&& (b.isMatchBall() || (!b.isPointEnded() && !b.isReturning())));
+		return !balls.isEmpty();
 	}
 
 	private void sync() {

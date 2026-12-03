@@ -412,5 +412,6 @@
 	"gui.ballsports.settings.tip.paddle_speed": "调整持乒乓球拍时的移速加成档位（关闭或1~4级）",
 	"gui.ballsports.settings.tip.badminton_speed": "调整持羽毛球拍时的移速加成档位（关闭或1~10级）",
 	"gui.ballsports.settings.tip.auto_menu": "分别开关自动切手、倾角、A/D变线与自动调力度",
-	"gui.ballsports.settings.tip.stamina_hud": "在屏幕底部显示或隐藏比赛体力百分比条"
+	"gui.ballsports.settings.tip.stamina_hud": "在屏幕底部显示或隐藏比赛体力百分比条",
+	"tooltip.ballsports.match_ball": "比赛专用球（对局结束后自动回收）"
 }

@@ -4,11 +4,15 @@ import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import com.whale.ballsports.sport.pingpong.physics.TableGeometry;
+import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
@@ -48,6 +52,22 @@ public final class ScoreboardMatchRegistry {
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> maidBadmintonTaskChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> lunaticMaidChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> godlikeMaidChecker;
+	private static volatile MaidMatchBallBridge maidBallBridge;
+
+	/** 可选女仆联动比赛专用球检查/发球配发/回收桥接，保持 core 层零强依赖。 */
+	public interface MaidMatchBallBridge {
+		int countMatchBalls(LivingEntity maid, BlockPos boardPos, UUID sessionUuid);
+
+		boolean hasAnyBallInHandOrInv(LivingEntity maid, Item expectedItem);
+
+		boolean giveMatchBall(LivingEntity maid, ItemStack matchBall);
+
+		int reclaimMaidMatchBalls(LivingEntity maid, BlockPos filterBoardPos, UUID filterSessionUuid,
+								  boolean removeOnlyInvalid, int maxKeep);
+
+		void reclaimNearbyMaids(ServerWorld world, Box venueBox, BlockPos filterBoardPos,
+								UUID filterSessionUuid, boolean removeOnlyInvalid, UUID exemptUuid);
+	}
 
 	private static final class FreePlayDoublesState {
 		int points;
@@ -67,6 +87,108 @@ public final class ScoreboardMatchRegistry {
 
 	public static void registerBadmintonMaidHook(Predicate<net.minecraft.entity.mob.MobEntity> badmintonTaskChecker) {
 		maidBadmintonTaskChecker = badmintonTaskChecker;
+	}
+
+	public static void registerMaidMatchBallBridge(MaidMatchBallBridge bridge) {
+		maidBallBridge = bridge;
+	}
+
+	public static ScoreboardBlockEntity getLoadedActiveBoard(World world, BlockPos boardPos, UUID sessionUuid) {
+		if (world == null || boardPos == null || !world.isChunkLoaded(boardPos)) {
+			return null;
+		}
+		BlockEntity be = world.getBlockEntity(boardPos);
+		if (!(be instanceof ScoreboardBlockEntity)) {
+			return null;
+		}
+		ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
+		if (board.isRemoved() || !board.isMatchActiveOrIntermission()) {
+			return null;
+		}
+		if (sessionUuid != null && !sessionUuid.equals(board.getMatchSession())) {
+			return null;
+		}
+		return board;
+	}
+
+	public static LivingEntity resolveActiveMatchServerEntity(World world, BlockPos boardPos, UUID sessionUuid) {
+		if (!(world instanceof ServerWorld)) {
+			return null;
+		}
+		ScoreboardBlockEntity board = getLoadedActiveBoard(world, boardPos, sessionUuid);
+		return board != null ? board.resolveCurrentServerEntity((ServerWorld) world) : null;
+	}
+
+	public static int countMatchBallsForSession(LivingEntity entity, BlockPos boardPos, UUID sessionUuid) {
+		if (entity == null) {
+			return 0;
+		}
+		if (entity instanceof PlayerEntity) {
+			return MatchBallHelper.countPlayerMatchBalls((PlayerEntity) entity, boardPos, sessionUuid);
+		}
+		MaidMatchBallBridge bridge = maidBallBridge;
+		return bridge != null ? bridge.countMatchBalls(entity, boardPos, sessionUuid) : 0;
+	}
+
+	public static boolean hasMatchBallForSession(LivingEntity entity, BlockPos boardPos, UUID sessionUuid) {
+		return countMatchBallsForSession(entity, boardPos, sessionUuid) > 0;
+	}
+
+	public static boolean hasAnyNormalBallInHandsOrMaid(LivingEntity entity, Item expectedItem) {
+		if (entity == null || expectedItem == null) {
+			return false;
+		}
+		if (entity instanceof PlayerEntity) {
+			ItemStack off = entity.getOffHandStack();
+			ItemStack main = entity.getMainHandStack();
+			return (!MatchBallHelper.isMatchBall(off) && off.isOf(expectedItem))
+					|| (!MatchBallHelper.isMatchBall(main) && main.isOf(expectedItem));
+		}
+		MaidMatchBallBridge bridge = maidBallBridge;
+		return bridge != null && bridge.hasAnyBallInHandOrInv(entity, expectedItem);
+	}
+
+	public static boolean giveMatchBallToParticipant(LivingEntity entity, ItemStack matchBall) {
+		if (entity == null || matchBall.isEmpty()) {
+			return false;
+		}
+		if (entity instanceof ServerPlayerEntity) {
+			return MatchBallHelper.givePlayerMatchBall((ServerPlayerEntity) entity, matchBall);
+		}
+		MaidMatchBallBridge bridge = maidBallBridge;
+		return bridge != null && bridge.giveMatchBall(entity, matchBall);
+	}
+
+	public static void reclaimEntityMatchBalls(LivingEntity entity, BlockPos filterBoardPos, UUID filterSessionUuid,
+											   boolean removeOnlyInvalid, int maxKeep) {
+		if (entity == null) {
+			return;
+		}
+		if (entity instanceof ServerPlayerEntity) {
+			MatchBallHelper.reclaimPlayerMatchBalls(
+					(ServerPlayerEntity) entity, filterBoardPos, filterSessionUuid, removeOnlyInvalid, maxKeep);
+			return;
+		}
+		MaidMatchBallBridge bridge = maidBallBridge;
+		if (bridge != null) {
+			bridge.reclaimMaidMatchBalls(entity, filterBoardPos, filterSessionUuid, removeOnlyInvalid, maxKeep);
+		}
+	}
+
+	public static void reclaimAllInvalidPlayerMatchBalls(ServerPlayerEntity player) {
+		MatchBallHelper.reclaimPlayerMatchBalls(player, null, null, true, 0);
+	}
+
+	public static void reclaimAllPlayerMatchBallsUnconditionally(ServerPlayerEntity player) {
+		MatchBallHelper.reclaimPlayerMatchBalls(player, null, null, false, 0);
+	}
+
+	public static void reclaimNearbyMaidsInBox(ServerWorld world, Box box, BlockPos filterBoardPos,
+											   UUID filterSessionUuid, boolean removeOnlyInvalid, UUID exemptUuid) {
+		MaidMatchBallBridge bridge = maidBallBridge;
+		if (bridge != null && world != null && box != null) {
+			bridge.reclaimNearbyMaids(world, box, filterBoardPos, filterSessionUuid, removeOnlyInvalid, exemptUuid);
+		}
 	}
 
 	public static boolean isMaidInPingPongTask(net.minecraft.entity.mob.MobEntity mob) {
@@ -94,6 +216,7 @@ public final class ScoreboardMatchRegistry {
 		if (player == null) {
 			return;
 		}
+		reclaimAllPlayerMatchBallsUnconditionally(player);
 		UUID uuid = player.getUuid();
 		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
 			if (board.isRemoved()) {
@@ -130,8 +253,12 @@ public final class ScoreboardMatchRegistry {
 			if (board.isRemoved() || !(board.getWorld() instanceof ServerWorld)) {
 				continue;
 			}
+			ServerWorld serverWorld = (ServerWorld) board.getWorld();
 			if (board.isIntermission()) {
-				board.tickIntermissionServer((ServerWorld) board.getWorld());
+				board.tickIntermissionServer(serverWorld);
+			}
+			if (!board.isRemoved() && board.isMatchActiveOrIntermission()) {
+				board.tickMatchBallOwnership(serverWorld);
 			}
 		}
 	}

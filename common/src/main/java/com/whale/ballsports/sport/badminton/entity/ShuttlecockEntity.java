@@ -1,5 +1,6 @@
 package com.whale.ballsports.sport.badminton.entity;
 
+import com.whale.ballsports.core.match.MatchBallHelper;
 import com.whale.ballsports.core.match.MatchStamina;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
@@ -88,6 +89,8 @@ public class ShuttlecockEntity extends Entity {
 	private boolean itemReturned;
 	private boolean ceilingFaultedThisPoint;
 	private Vec3d serveStartPos;
+	private boolean matchBall;
+	private UUID matchSessionUuid;
 
 	private int motionRevision = 1;
 	private int shotRevision = 1;
@@ -194,7 +197,9 @@ public class ShuttlecockEntity extends Entity {
 			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
 			for (ShuttlecockEntity old : world.getEntitiesByClass(ShuttlecockEntity.class,
 					server.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
-				old.refundItemBeforeDiscard();
+				if (!old.isMatchBall()) {
+					old.refundItemBeforeDiscard();
+				}
 				old.discard();
 			}
 		}
@@ -260,7 +265,9 @@ public class ShuttlecockEntity extends Entity {
 			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
 			for (ShuttlecockEntity old : world.getEntitiesByClass(ShuttlecockEntity.class,
 					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
-				old.refundItemBeforeDiscard();
+				if (!old.isMatchBall()) {
+					old.refundItemBeforeDiscard();
+				}
 				old.discard();
 			}
 		}
@@ -376,6 +383,22 @@ public class ShuttlecockEntity extends Entity {
 		this.matchBoardPos = boardPos != null ? boardPos.toImmutable() : null;
 	}
 
+	public boolean isMatchBall() {
+		return this.matchBall;
+	}
+
+	public UUID getMatchSessionUuid() {
+		return this.matchSessionUuid;
+	}
+
+	public void setMatchBallInfo(boolean matchBall, BlockPos boardPos, UUID sessionUuid) {
+		this.matchBall = matchBall;
+		if (boardPos != null) {
+			this.matchBoardPos = boardPos.toImmutable();
+		}
+		this.matchSessionUuid = sessionUuid;
+	}
+
 	public UUID getLastTeamHitterUuid(int teamSideSign) {
 		return teamSideSign < 0 ? this.lastNegSideHitterUuid : (teamSideSign > 0 ? this.lastPosSideHitterUuid : null);
 	}
@@ -423,6 +446,20 @@ public class ShuttlecockEntity extends Entity {
 			return;
 		}
 		if (this.pointEndTicks < 4 || player == null || player.isSpectator() || !player.isAlive()) {
+			return;
+		}
+		if (this.matchBall) {
+			ScoreboardBlockEntity board = ScoreboardMatchRegistry.getLoadedActiveBoard(
+					this.getWorld(), this.matchBoardPos, this.matchSessionUuid);
+			if (board == null) {
+				this.discard();
+				return;
+			}
+			UUID serverUuid = board.getCurrentServerUuid();
+			if (serverUuid == null || !serverUuid.equals(player.getUuid())) {
+				return;
+			}
+			finishReturnSilent(player);
 			return;
 		}
 		if (ScoreboardMatchRegistry.findMatchBoardForShuttle(this) != null) {
@@ -504,6 +541,11 @@ public class ShuttlecockEntity extends Entity {
 			this.noSelfCollisionTicks--;
 		}
 		this.lifeTicks++;
+		if (this.matchBall && (this.lifeTicks % 10 == 0)
+				&& ScoreboardMatchRegistry.getLoadedActiveBoard(this.getWorld(), this.matchBoardPos, this.matchSessionUuid) == null) {
+			this.discard();
+			return;
+		}
 
 		if (this.isReturning()) {
 			tickReturning();
@@ -974,13 +1016,17 @@ public class ShuttlecockEntity extends Entity {
 	}
 
 	private void startReturn() {
+		if (this.matchBall && !this.getWorld().isClient
+				&& ScoreboardMatchRegistry.getLoadedActiveBoard(this.getWorld(), this.matchBoardPos, this.matchSessionUuid) == null) {
+			this.discard();
+			return;
+		}
 		LivingEntity recipient = resolveReturnRecipient();
 		if (recipient == null || !(recipient instanceof PlayerEntity) || this.maidOwnedShuttle) {
 			finishReturnSilent(recipient);
 			return;
 		}
-		ScoreboardBlockEntity match = ScoreboardMatchRegistry.findMatchBoardForShuttle(this);
-		if (match != null) {
+		if (this.matchBall || ScoreboardMatchRegistry.findMatchBoardForShuttle(this) != null) {
 			finishReturnSilent(recipient);
 			return;
 		}
@@ -994,6 +1040,22 @@ public class ShuttlecockEntity extends Entity {
 	private void finishReturnSilent(LivingEntity recipient) {
 		if (!this.itemReturned && recipient != null) {
 			this.itemReturned = true;
+			if (this.matchBall) {
+				ScoreboardBlockEntity board = ScoreboardMatchRegistry.getLoadedActiveBoard(
+						this.getWorld(), this.matchBoardPos, this.matchSessionUuid);
+				if (board != null && board.isParticipant(recipient.getUuid())
+						&& !ScoreboardMatchRegistry.hasMatchBallForSession(recipient, this.matchBoardPos, this.matchSessionUuid)) {
+					ItemStack stack = MatchBallHelper.createMatchBall(
+							ModItems.SHUTTLECOCK, 1, this.matchBoardPos, this.matchSessionUuid);
+					if (recipient instanceof ServerPlayerEntity) {
+						MatchBallHelper.givePlayerMatchBall((ServerPlayerEntity) recipient, stack);
+					} else if (nonPlayerReturnHandler != null) {
+						nonPlayerReturnHandler.accept(recipient, stack);
+					}
+				}
+				this.discard();
+				return;
+			}
 			ItemStack stack = new ItemStack(ModItems.SHUTTLECOCK);
 			if (recipient instanceof ServerPlayerEntity) {
 				ServerPlayerEntity sp = (ServerPlayerEntity) recipient;
@@ -1008,6 +1070,15 @@ public class ShuttlecockEntity extends Entity {
 		this.discard();
 	}
 
+	public void discardFromMatchCleanup() {
+		if (this.matchBall) {
+			this.discard();
+			return;
+		}
+		this.refundItemBeforeDiscard();
+		this.discard();
+	}
+
 	private void refundItemBeforeDiscard() {
 		if (this.isRemoved() || this.itemReturned) {
 			return;
@@ -1017,6 +1088,21 @@ public class ShuttlecockEntity extends Entity {
 			return;
 		}
 		this.itemReturned = true;
+		if (this.matchBall) {
+			ScoreboardBlockEntity board = ScoreboardMatchRegistry.getLoadedActiveBoard(
+					this.getWorld(), this.matchBoardPos, this.matchSessionUuid);
+			if (board != null && board.isParticipant(target.getUuid())
+					&& !ScoreboardMatchRegistry.hasMatchBallForSession(target, this.matchBoardPos, this.matchSessionUuid)) {
+				ItemStack stack = MatchBallHelper.createMatchBall(
+						ModItems.SHUTTLECOCK, 1, this.matchBoardPos, this.matchSessionUuid);
+				if (target instanceof ServerPlayerEntity) {
+					MatchBallHelper.givePlayerMatchBall((ServerPlayerEntity) target, stack);
+				} else if (nonPlayerReturnHandler != null) {
+					nonPlayerReturnHandler.accept(target, stack);
+				}
+			}
+			return;
+		}
 		ItemStack stack = new ItemStack(ModItems.SHUTTLECOCK);
 		if (target instanceof ServerPlayerEntity) {
 			ServerPlayerEntity sp = (ServerPlayerEntity) target;
@@ -1042,15 +1128,22 @@ public class ShuttlecockEntity extends Entity {
 	}
 
 	private LivingEntity resolveReturnRecipient() {
-		if (!this.getWorld().isClient) {
+		if (this.matchBall) {
+			if (this.getWorld().isClient) {
+				return null;
+			}
+			return ScoreboardMatchRegistry.resolveActiveMatchServerEntity(
+					this.getWorld(), this.matchBoardPos, this.matchSessionUuid);
+		}
+		if (!this.getWorld().isClient && ScoreboardMatchRegistry.findMatchBoardForShuttle(this) == null) {
 			LivingEntity matchServer = ScoreboardMatchRegistry.resolveShuttleMatchServerEntity(this);
 			if (matchServer != null) {
 				return matchServer;
 			}
 		}
-		if (this.maidOwnedShuttle && this.ownerUuid != null && this.getWorld() instanceof ServerWorld) {
+		if (this.ownerUuid != null && this.getWorld() instanceof ServerWorld) {
 			Entity e = ((ServerWorld) this.getWorld()).getEntity(this.ownerUuid);
-			if (e instanceof LivingEntity) {
+			if (e instanceof LivingEntity && e.isAlive()) {
 				return (LivingEntity) e;
 			}
 		}
@@ -1058,12 +1151,6 @@ public class ShuttlecockEntity extends Entity {
 				this.getX(), this.getY(), this.getZ(), 64.0, p -> p.isAlive() && !p.isSpectator());
 		if (closest != null) {
 			return closest;
-		}
-		if (this.ownerUuid != null && this.getWorld() instanceof ServerWorld) {
-			Entity e = ((ServerWorld) this.getWorld()).getEntity(this.ownerUuid);
-			if (e instanceof LivingEntity) {
-				return (LivingEntity) e;
-			}
 		}
 		return null;
 	}
@@ -1117,6 +1204,13 @@ public class ShuttlecockEntity extends Entity {
 		nbt.putInt("LifeTicks", this.lifeTicks);
 		nbt.putBoolean("AwaitingServe", this.isAwaitingServe());
 		nbt.putBoolean("MaidOwned", this.maidOwnedShuttle);
+		nbt.putBoolean("MatchBall", this.matchBall);
+		if (this.matchBoardPos != null) {
+			nbt.putLong("MatchBoardPos", this.matchBoardPos.asLong());
+		}
+		if (this.matchSessionUuid != null) {
+			nbt.putUuid("MatchSession", this.matchSessionUuid);
+		}
 		if (this.ownerUuid != null) {
 			nbt.putUuid("Owner", this.ownerUuid);
 		}
@@ -1127,6 +1221,13 @@ public class ShuttlecockEntity extends Entity {
 		this.lifeTicks = nbt.getInt("LifeTicks");
 		this.setAwaitingServe(nbt.getBoolean("AwaitingServe"));
 		this.maidOwnedShuttle = nbt.getBoolean("MaidOwned");
+		this.matchBall = nbt.getBoolean("MatchBall");
+		if (nbt.contains("MatchBoardPos")) {
+			this.matchBoardPos = BlockPos.fromLong(nbt.getLong("MatchBoardPos"));
+		}
+		if (nbt.containsUuid("MatchSession")) {
+			this.matchSessionUuid = nbt.getUuid("MatchSession");
+		}
 		if (nbt.containsUuid("Owner")) {
 			this.ownerUuid = nbt.getUuid("Owner");
 		}

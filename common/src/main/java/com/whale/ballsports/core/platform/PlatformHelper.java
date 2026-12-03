@@ -134,5 +134,8 @@ public interface PlatformHelper {
 
 	void registerServerCommand(Consumer<com.mojang.brigadier.CommandDispatcher<net.minecraft.server.command.ServerCommandSource>> registrar);
 
+	default void registerMatchBallAntiDupeHooks() {
+	}
+
 	void initOptionalMaidCommon();
 }

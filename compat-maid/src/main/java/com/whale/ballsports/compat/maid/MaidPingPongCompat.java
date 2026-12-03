@@ -13,8 +13,11 @@ import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
 import com.whale.ballsports.core.registry.ModItems;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
+import com.whale.ballsports.core.match.MatchBallHelper;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
+import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
 import com.whale.ballsports.core.platform.BallSportsServices;
+import net.minecraft.item.Item;
 import com.whale.ballsports.core.server.BallSportsCommands;
 import com.whale.ballsports.core.registry.Registrar;
 import com.whale.ballsports.sport.pingpong.physics.TableGeometry;
@@ -92,6 +95,67 @@ public final class MaidPingPongCompat {
 				mob -> !(mob instanceof EntityMaid)
 						|| MaidBallSportsTask.UID.equals(((EntityMaid) mob).getTask().getUid())
 		);
+		ScoreboardMatchRegistry.registerMaidMatchBallBridge(new ScoreboardMatchRegistry.MaidMatchBallBridge() {
+			@Override
+			public int countMatchBalls(LivingEntity entity, BlockPos boardPos, UUID sessionUuid) {
+				return entity instanceof EntityMaid
+						? countMaidMatchBalls((EntityMaid) entity, boardPos, sessionUuid)
+						: 0;
+			}
+
+			@Override
+			public boolean hasAnyBallInHandOrInv(LivingEntity entity, Item expectedItem) {
+				if (!(entity instanceof EntityMaid) || expectedItem == null) {
+					return false;
+				}
+				EntityMaid maid = (EntityMaid) entity;
+				if (expectedItem == ModItems.SHUTTLECOCK) {
+					return hasShuttlecock(maid);
+				}
+				if (expectedItem == ModItems.PINGPONG_BALL) {
+					return hasPingPongBall(maid);
+				}
+				return false;
+			}
+
+			@Override
+			public boolean giveMatchBall(LivingEntity entity, ItemStack matchBall) {
+				if (!(entity instanceof EntityMaid) || matchBall.isEmpty()) {
+					return false;
+				}
+				EntityMaid maid = (EntityMaid) entity;
+				if (maid.getOffHandStack().isEmpty()) {
+					maid.setStackInHand(Hand.OFF_HAND, matchBall);
+					return true;
+				}
+				ItemsUtil.giveItemToMaid(maid, matchBall);
+				return countMaidMatchBalls(maid,
+						MatchBallHelper.getBoardPos(matchBall),
+						MatchBallHelper.getSessionUuid(matchBall)) > 0;
+			}
+
+			@Override
+			public int reclaimMaidMatchBalls(LivingEntity entity, BlockPos filterBoardPos, UUID filterSessionUuid,
+											 boolean removeOnlyInvalid, int maxKeep) {
+				return entity instanceof EntityMaid
+						? reclaimMatchBallsOnMaid((EntityMaid) entity, filterBoardPos, filterSessionUuid, removeOnlyInvalid, maxKeep)
+						: 0;
+			}
+
+			@Override
+			public void reclaimNearbyMaids(ServerWorld world, Box venueBox, BlockPos filterBoardPos,
+										   UUID filterSessionUuid, boolean removeOnlyInvalid, UUID exemptUuid) {
+				if (world == null || venueBox == null) {
+					return;
+				}
+				List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, venueBox, m -> m != null);
+				for (int i = 0; i < maids.size(); i++) {
+					EntityMaid m = maids.get(i);
+					int keep = (exemptUuid != null && exemptUuid.equals(m.getUuid()) && !removeOnlyInvalid) ? 1 : 0;
+					reclaimMatchBallsOnMaid(m, filterBoardPos, filterSessionUuid, removeOnlyInvalid, keep);
+				}
+			}
+		});
 		BallSportsServices.PLATFORM.registerC2S(MAID_DIFFICULTY_CHANNEL, (server, player, buf) -> {
 			int maidId = buf.readInt();
 			int difficultyId = buf.readVarInt();
@@ -236,8 +300,9 @@ public final class MaidPingPongCompat {
 				maid.getSchedulePos().setHomeModeEnable(maid, maidHomePos);
 				maid.setPositionTarget(maidHomePos, 64);
 				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.GIANT_MAID_PINGPONG_PADDLE));
-				maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.PINGPONG_BALL, 16));
-				ItemsUtil.giveItemToMaid(maid, new ItemStack(ModItems.PINGPONG_BALL, 16));
+				if (board == null) {
+					maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.PINGPONG_BALL, 1));
+				}
 				TaskManager.findTask(MaidBallSportsTask.UID).ifPresent(maid::setTask);
 				maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
 						new MaidPingPongData(chosenDiff, MaidPingPongDrillMode.VERSUS));
@@ -472,8 +537,9 @@ public final class MaidPingPongCompat {
 				maid.getSchedulePos().setHomeModeEnable(maid, maidHomePos);
 				maid.setPositionTarget(maidHomePos, 36);
 				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.MAID_BADMINTON_RACKET));
-				maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.SHUTTLECOCK, 16));
-				ItemsUtil.giveItemToMaid(maid, new ItemStack(ModItems.SHUTTLECOCK, 16));
+				if (board == null) {
+					maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.SHUTTLECOCK, 1));
+				}
 				TaskManager.findTask(MaidBallSportsTask.UID).ifPresent(maid::setTask);
 				maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
 						new MaidPingPongData(chosenDiff, MaidPingPongDrillMode.VERSUS));
@@ -590,15 +656,21 @@ public final class MaidPingPongCompat {
 	}
 
 	public static boolean consumeShuttlecock(EntityMaid maid) {
+		return !consumeShuttlecockStack(maid).isEmpty();
+	}
+
+	public static ItemStack consumeShuttlecockStack(EntityMaid maid) {
 		if (maid == null) {
-			return false;
+			return ItemStack.EMPTY;
 		}
 		ItemStack offhand = maid.getOffHandStack();
 		if (offhand.isOf(ModItems.SHUTTLECOCK)) {
+			ItemStack one = offhand.copy();
+			one.setCount(1);
 			offhand.decrement(1);
-			return true;
+			return one;
 		}
-		return bridge != null && bridge.consumeShuttlecockInInv(maid);
+		return bridge != null ? bridge.consumeShuttlecockStackInInv(maid) : ItemStack.EMPTY;
 	}
 
 	/** 检查女仆背包与副手内是否持有至少 1 颗乒乓球（无球则不发球）。 */
@@ -614,14 +686,107 @@ public final class MaidPingPongCompat {
 
 	/** 从女仆背包或副手中取出 1 颗乒乓球用于发球；没有球返回 false。 */
 	public static boolean consumePingPongBall(EntityMaid maid) {
+		return !consumePingPongBallStack(maid).isEmpty();
+	}
+
+	public static ItemStack consumePingPongBallStack(EntityMaid maid) {
 		if (maid == null) {
-			return false;
+			return ItemStack.EMPTY;
 		}
 		ItemStack offhand = maid.getOffHandStack();
 		if (offhand.isOf(ModItems.PINGPONG_BALL)) {
+			ItemStack one = offhand.copy();
+			one.setCount(1);
 			offhand.decrement(1);
-			return true;
+			return one;
 		}
-		return bridge != null && bridge.consumePingPongBallInInv(maid);
+		return bridge != null ? bridge.consumePingPongBallStackInInv(maid) : ItemStack.EMPTY;
+	}
+
+	public static int countMaidMatchBalls(EntityMaid maid, BlockPos boardPos, UUID sessionUuid) {
+		if (maid == null) {
+			return 0;
+		}
+		int total = 0;
+		ItemStack off = maid.getOffHandStack();
+		if (MatchBallHelper.matchesSession(off, boardPos, sessionUuid)) {
+			total += off.getCount();
+		}
+		ItemStack main = maid.getMainHandStack();
+		if (main != off && MatchBallHelper.matchesSession(main, boardPos, sessionUuid)) {
+			total += main.getCount();
+		}
+		if (bridge != null) {
+			total += bridge.countMatchingInInv(maid, stack -> MatchBallHelper.matchesSession(stack, boardPos, sessionUuid));
+		}
+		return total;
+	}
+
+	public static void reclaimInvalidMatchBallsForMaid(EntityMaid maid) {
+		if (maid != null && !maid.getWorld().isClient) {
+			reclaimMatchBallsOnMaid(maid, null, null, true, 0);
+		}
+	}
+
+	public static int reclaimMatchBallsOnMaid(EntityMaid maid, BlockPos filterBoardPos, UUID filterSessionUuid,
+											   boolean removeOnlyInvalid, int maxKeep) {
+		if (maid == null) {
+			return 0;
+		}
+		java.util.function.Predicate<ItemStack> shouldRemove = stack -> {
+			if (!MatchBallHelper.isMatchBall(stack)) {
+				return false;
+			}
+			if (removeOnlyInvalid) {
+				return !MatchBallHelper.isValidHeldMatchBall(maid.getWorld(), maid, stack);
+			}
+			if (filterBoardPos == null && filterSessionUuid == null) {
+				return true;
+			}
+			return MatchBallHelper.matchesSession(stack, filterBoardPos, filterSessionUuid)
+					|| !MatchBallHelper.isValidHeldMatchBall(maid.getWorld(), maid, stack);
+		};
+		ItemStack preserved = ItemStack.EMPTY;
+		if (maxKeep > 0) {
+			ItemStack off = maid.getOffHandStack();
+			ItemStack main = maid.getMainHandStack();
+			int offCnt = shouldRemove.test(off) ? off.getCount() : 0;
+			int mainCnt = (main != off && shouldRemove.test(main)) ? main.getCount() : 0;
+			int invCnt = bridge != null ? bridge.countMatchingInInv(maid, shouldRemove) : 0;
+			if (offCnt + mainCnt + invCnt <= maxKeep) {
+				return 0;
+			}
+			if (offCnt > 0) {
+				preserved = off.copy();
+				preserved.setCount(1);
+			} else if (mainCnt > 0) {
+				preserved = main.copy();
+				preserved.setCount(1);
+			} else if (invCnt > 0 && bridge != null) {
+				return bridge.reclaimMatchingInInv(maid, shouldRemove, maxKeep);
+			}
+		}
+
+		int removed = 0;
+		if (shouldRemove.test(maid.getOffHandStack())) {
+			removed += maid.getOffHandStack().getCount();
+			maid.setStackInHand(Hand.OFF_HAND, ItemStack.EMPTY);
+		}
+		if (shouldRemove.test(maid.getMainHandStack())) {
+			removed += maid.getMainHandStack().getCount();
+			maid.setStackInHand(Hand.MAIN_HAND, ItemStack.EMPTY);
+		}
+		if (bridge != null) {
+			removed += bridge.reclaimMatchingInInv(maid, shouldRemove, 0);
+		}
+		if (!preserved.isEmpty()) {
+			if (maid.getOffHandStack().isEmpty()) {
+				maid.setStackInHand(Hand.OFF_HAND, preserved);
+			} else {
+				ItemsUtil.giveItemToMaid(maid, preserved);
+			}
+			removed = Math.max(0, removed - 1);
+		}
+		return removed;
 	}
 }
