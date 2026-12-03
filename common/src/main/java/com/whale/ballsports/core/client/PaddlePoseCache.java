@@ -24,9 +24,13 @@ public final class PaddlePoseCache {
 		public StrokeType stroke = StrokeType.DRIVE_FOREHAND;
 		/** 挥拍动画剩余时间（客户端 tick 数） */
 		public int swingTicks;
+		public int swingTotalTicks = BallSportsClientState.SWING_TICKS;
 		public float swingPower;
 		public float swingStartWindup;
 		public boolean autoHand = true;
+		public byte badmintonHoldState;
+		public boolean badmintonServeBackhand = true;
+		public float badmintonHoldCharge;
 	}
 
 	private static final Map<UUID, Pose> POSES = new HashMap<>();
@@ -40,15 +44,21 @@ public final class PaddlePoseCache {
 
 	/** 服务端姿态包到达时写入。 */
 	public static void update(UUID uuid, float tilt, float sideTilt, PlayerHand hand, float swingPower,
-							  boolean autoHand, StrokeType stroke) {
+							  boolean autoHand, StrokeType stroke,
+							  byte badmintonHoldState, boolean badmintonServeBackhand,
+							  float badmintonHoldCharge, int swingDurationTicks) {
 		Pose pose = get(uuid);
 		pose.tilt = tilt;
 		pose.sideTilt = sideTilt;
 		pose.hand = hand;
 		pose.autoHand = autoHand;
 		pose.stroke = stroke;
+		pose.badmintonHoldState = badmintonHoldState;
+		pose.badmintonServeBackhand = badmintonServeBackhand;
+		pose.badmintonHoldCharge = badmintonHoldCharge;
 		if (swingPower > 0.0F) {
-			pose.swingTicks = BallSportsClientState.SWING_TICKS;
+			pose.swingTotalTicks = Math.max(4, swingDurationTicks);
+			pose.swingTicks = pose.swingTotalTicks;
 			pose.swingPower = swingPower;
 			pose.swingStartWindup = net.minecraft.util.math.MathHelper.clamp((swingPower - 0.35F) / 0.65F, 0.0F, 1.0F);
 		}
@@ -79,9 +89,10 @@ public final class PaddlePoseCache {
 		if (pose == null || pose.swingTicks <= 0) {
 			return 0.0F;
 		}
-		float elapsed = (BallSportsClientState.SWING_TICKS - pose.swingTicks)
+		int total = Math.max(1, pose.swingTotalTicks);
+		float elapsed = (total - pose.swingTicks)
 				+ net.minecraft.util.math.MathHelper.clamp(tickDelta, 0.0F, 1.0F);
-		return net.minecraft.util.math.MathHelper.clamp(elapsed / BallSportsClientState.SWING_TICKS, 0.0F, 1.0F);
+		return net.minecraft.util.math.MathHelper.clamp(elapsed / (float) total, 0.0F, 1.0F);
 	}
 
 	/** 退出世界时清空。 */

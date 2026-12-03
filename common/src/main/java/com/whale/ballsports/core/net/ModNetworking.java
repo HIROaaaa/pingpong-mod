@@ -64,14 +64,21 @@ public final class ModNetworking {
 	public static final byte ACTION_CHARGE = 2;
 	public static final byte ACTION_HAND_MODE = 3;
 	public static final byte ACTION_SMASH_ACTIVATE = 4;
+	public static final byte ACTION_BADMINTON_STATE = 5;
 
-	/** 核心精准命中半径（格）：针对缩小后的 0.20 乒乓球放宽至 1.45 格，稳定走精确物理 */
-	private static final double CORE_HIT_DISTANCE = 1.45;
-	/** 宽松概率命中最大半径（格）：超出精准范围但在 2.65 格内仍有概率兜底捞回 */
-	private static final double HIT_REACH = 2.65;
-	/** 台内短球时的精准与最大击球半径（格）：球改小后适当伸长手臂覆盖近网短球 */
-	private static final double IN_TABLE_CORE_DISTANCE = 2.45;
-	private static final double IN_TABLE_HIT_REACH = 3.25;
+	private static final int PINGPONG_SWING_TICKS = 6;
+	private static final int BADMINTON_SERVE_ANIM_TICKS = 11;
+	private static final int BADMINTON_CLEAR_ANIM_TICKS = 9;
+	private static final int BADMINTON_SMASH_ANIM_TICKS = 10;
+	private static final int BADMINTON_SCOOP_ANIM_TICKS = 7;
+
+	/** 核心精准命中半径（格） */
+	private static final double CORE_HIT_DISTANCE = 1.20;
+	/** 宽松概率命中最大半径（格） */
+	private static final double HIT_REACH = 2.15;
+	/** 台内短球时的精准与最大击球半径（格） */
+	private static final double IN_TABLE_CORE_DISTANCE = 1.95;
+	private static final double IN_TABLE_HIT_REACH = 2.60;
 	/** 同一个玩家两次挥拍之间的最小间隔（tick），防连点刷包 */
 	private static final int SWING_COOLDOWN_TICKS = 2;
 
@@ -222,9 +229,14 @@ public final class ModNetworking {
 			boolean smashActive = buf.readBoolean();
 			float stamina = buf.isReadable() ? buf.readFloat() : MatchStamina.MAX_STAMINA;
 			boolean staminaActive = buf.isReadable() && buf.readBoolean();
+			byte badmintonHoldState = buf.isReadable() ? buf.readByte() : 0;
+			boolean badmintonServeBackhand = !buf.isReadable() || buf.readBoolean();
+			float badmintonHoldCharge = buf.isReadable() ? buf.readFloat() : 0.0F;
+			int swingDurationTicks = buf.isReadable() ? buf.readVarInt() : PINGPONG_SWING_TICKS;
 			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
 					applyPose(uuid, tilt, sideTilt, PlayerHand.byId(handId), swingPower, autoHand,
-							StrokeType.byId(strokeId), smashMeter, smashActive, stamina, staminaActive));
+							StrokeType.byId(strokeId), smashMeter, smashActive, stamina, staminaActive,
+							badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks));
 		});
 
 		BallSportsServices.client().registerS2C(MOTION_CHANNEL, buf -> {
@@ -400,6 +412,17 @@ public final class ModNetworking {
 		});
 	}
 
+	/** 客户端同步羽毛球持拍待发就绪、正反手发球式与右键/左键蓄力状态给服务端及周围玩家。 */
+	public static void sendBadmintonPose(byte holdState, boolean backhandServe, float chargeRatio) {
+		final float clampedCharge = MathHelper.clamp(chargeRatio, 0.0F, 1.0F);
+		BallSportsServices.PLATFORM.sendToServer(ACTION_CHANNEL, buf -> {
+			buf.writeByte(ACTION_BADMINTON_STATE);
+			buf.writeFloat(clampedCharge);
+			buf.writeFloat(backhandServe ? 1.0F : 0.0F);
+			buf.writeByte(holdState);
+		});
+	}
+
 	/** 客户端发送羽毛球挥拍（短按档位/长按蓄力 + 左右键 + 空中跳杀）。 */
 	public static void sendBadmintonSwing(double power, boolean rightButton, boolean airborne) {
 		BallSportsServices.PLATFORM.sendToServer(BADMINTON_SWING_CHANNEL, buf -> {
@@ -449,6 +472,10 @@ public final class ModNetworking {
 			buf.writeBoolean(state.smashActive);
 			buf.writeFloat(state.stamina);
 			buf.writeBoolean(state.staminaActive);
+			buf.writeByte(state.badmintonHoldState);
+			buf.writeBoolean(state.badmintonServeBackhand);
+			buf.writeFloat(state.badmintonHoldCharge);
+			buf.writeVarInt(state.swingDurationTicks);
 		});
 	}
 
@@ -613,6 +640,15 @@ public final class ModNetworking {
 					PaddlePoseTracker.broadcast(player.getServer(), player, true);
 				}
 				break;
+			case ACTION_BADMINTON_STATE:
+				boolean holdingBadminton = player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
+				byte nextHold = holdingBadminton ? (byte) Math.max(0, Math.min(4, handId)) : 0;
+				state.badmintonHoldState = nextHold;
+				state.badmintonServeBackhand = b > 0.5F;
+				state.badmintonHoldCharge = nextHold == 0 ? 0.0F : Math.max(0.0F, Math.min(1.0F, a));
+				state.swingPower = 0.0F;
+				PaddlePoseTracker.broadcast(player.getServer(), player, false);
+				break;
 			default:
 				break;
 		}
@@ -728,7 +764,7 @@ public final class ModNetworking {
 				continue;
 			}
 			double alongFace = ballCenter.subtract(paddlePos).dotProduct(faceNormal);
-			if (alongFace < -localReach * 0.90) {
+			if (alongFace < -0.45) {
 				continue;
 			}
 			if (reachDist < bestHitDist) {
@@ -740,8 +776,11 @@ public final class ModNetworking {
 		}
 
 		// 动作**无条件播放**（需求 20a：碰不到球也要做动作），只有球是否响应不同。
+		state.badmintonHoldState = 0;
+		state.badmintonHoldCharge = 0.0F;
 		state.lastStroke = stroke;
 		state.swingUntil = now + 8;
+		state.swingDurationTicks = PINGPONG_SWING_TICKS;
 		state.swingPower = 0.35F + 0.65F * power;
 		player.swingHand(Hand.MAIN_HAND);
 
@@ -847,9 +886,16 @@ public final class ModNetworking {
 
 		Vec3d eyePos = player.getEyePos();
 		Vec3d look = player.getRotationVec(1.0F).normalize();
-		Vec3d reachCenter = eyePos.add(look.multiply(1.35));
-		Box searchBox = Box.of(reachCenter, 8.0, 7.5, 8.0);
-		double maxReach = actualAirborne ? 4.35 : 3.55;
+		Vec3d flatLook = new Vec3d(look.x, 0.0, look.z);
+		if (flatLook.lengthSquared() < 1.0e-6) {
+			double yawRad = Math.toRadians(player.getYaw());
+			flatLook = new Vec3d(-Math.sin(yawRad), 0.0, Math.cos(yawRad));
+		} else {
+			flatLook = flatLook.normalize();
+		}
+		Vec3d reachCenter = eyePos.add(look.multiply(1.05));
+		Box searchBox = Box.of(reachCenter, 7.2, 6.8, 7.2);
+		double maxReach = actualAirborne ? 3.25 : 2.65;
 
 		ShuttlecockEntity target = null;
 		double bestDist = Double.MAX_VALUE;
@@ -857,9 +903,17 @@ public final class ModNetworking {
 				ShuttlecockEntity.class, searchBox, ShuttlecockEntity::canBeHitNow)) {
 			Vec3d prev = new Vec3d(shuttle.prevX, shuttle.prevY, shuttle.prevZ).add(0.0, 0.12, 0.0);
 			Vec3d cur = shuttle.getPos().add(0.0, 0.12, 0.0);
-			double d = Math.min(
-					TableGeometry.distToSegment(reachCenter, prev, cur),
-					TableGeometry.distToSegment(eyePos, prev, cur));
+			Vec3d closestReach = TableGeometry.closestPointOnSegment(reachCenter, prev, cur);
+			Vec3d closestEye = TableGeometry.closestPointOnSegment(eyePos, prev, cur);
+			double dReach = reachCenter.distanceTo(closestReach);
+			double dEye = eyePos.distanceTo(closestEye);
+			double d = Math.min(dReach, dEye);
+			Vec3d closest = dReach <= dEye ? closestReach : closestEye;
+			double alongForward = (closest.x - eyePos.x) * flatLook.x + (closest.z - eyePos.z) * flatLook.z;
+			double behindLimit = closest.y > eyePos.y + 0.30 ? -0.85 : -0.55;
+			if (alongForward < behindLimit) {
+				continue;
+			}
 			if (d <= maxReach && hasLineOfSight(player, cur) && d < bestDist) {
 				bestDist = d;
 				target = shuttle;
@@ -867,8 +921,13 @@ public final class ModNetworking {
 		}
 
 		state.hand = PlayerHand.FOREHAND;
+		state.badmintonHoldState = 0;
+		state.badmintonHoldCharge = 0.0F;
 		state.lastStroke = animStroke;
 		state.swingUntil = now + 8;
+		state.swingDurationTicks = animStroke == StrokeType.CHOP_FOREHAND
+				? BADMINTON_SMASH_ANIM_TICKS
+				: (animStroke == StrokeType.PUSH_FOREHAND ? BADMINTON_SCOOP_ANIM_TICKS : BADMINTON_CLEAR_ANIM_TICKS);
 		state.swingPower = 0.40F + 0.60F * (float) power;
 		player.swingHand(Hand.MAIN_HAND);
 
@@ -938,10 +997,14 @@ public final class ModNetworking {
 				? clampedPower
 				: com.whale.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(clampedTier);
 		state.hand = PlayerHand.FOREHAND;
+		state.badmintonServeBackhand = backhandStyle;
+		state.badmintonHoldState = 0;
+		state.badmintonHoldCharge = 0.0F;
 		state.lastStroke = backhandStyle
 				? StrokeType.BADMINTON_SERVE_BACKHAND
 				: StrokeType.BADMINTON_SERVE_FOREHAND;
-		state.swingUntil = now + 10;
+		state.swingUntil = now + BADMINTON_SERVE_ANIM_TICKS;
+		state.swingDurationTicks = BADMINTON_SERVE_ANIM_TICKS;
 		state.swingPower = 0.40F + 0.60F * (float) visualPwr;
 		state.pendingBadmintonServeTicks = 4;
 		state.pendingBadmintonServeBackhand = backhandStyle;
@@ -954,8 +1017,12 @@ public final class ModNetworking {
 	private static void applyPose(UUID uuid, float tilt, float sideTilt, PlayerHand hand,
 								  float swingPower, boolean autoHand, StrokeType stroke,
 								  float smashMeter, boolean smashActive,
-								  float stamina, boolean staminaActive) {
-		com.whale.ballsports.core.client.PaddlePoseCache.update(uuid, tilt, sideTilt, hand, swingPower, autoHand, stroke);
+								  float stamina, boolean staminaActive,
+								  byte badmintonHoldState, boolean badmintonServeBackhand,
+								  float badmintonHoldCharge, int swingDurationTicks) {
+		com.whale.ballsports.core.client.PaddlePoseCache.update(
+				uuid, tilt, sideTilt, hand, swingPower, autoHand, stroke,
+				badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks);
 
 		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
 		if (client.player != null && client.player.getUuid().equals(uuid)) {

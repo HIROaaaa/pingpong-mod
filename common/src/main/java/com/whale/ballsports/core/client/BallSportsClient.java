@@ -50,6 +50,10 @@ public final class BallSportsClient {
 	private static int outOfSyncTicks;
 	/** 多少 tick 没确认就重发一次拍形 */
 	private static final int RESYNC_TICKS = 20;
+	private static byte lastBadmintonHoldState = -1;
+	private static boolean lastBadmintonServeBackhand = true;
+	private static float lastBadmintonHoldCharge = -1.0F;
+	private static int badmintonChargeSyncCooldown = 0;
 
 	private static boolean initialized;
 
@@ -221,11 +225,17 @@ public final class BallSportsClient {
 		handleKeyBindings(client);
 		if (client.player.getMainHandStack().getItem() instanceof BadmintonRacketItem) {
 			handleBadmintonSwing(client);
+			syncBadmintonPose(client);
 		} else {
 			BallSportsClientState.cancelBadmintonPress();
+			if (lastBadmintonHoldState > 0) {
+				lastBadmintonHoldState = 0;
+				lastBadmintonHoldCharge = 0.0F;
+				ModNetworking.sendBadmintonPose((byte) 0, lastBadmintonServeBackhand, 0.0F);
+			}
 			handleSwing(client);
+			syncPose();
 		}
-		syncPose();
 	}
 
 	/** 正反手切换 / 辅助模式切换 / 必杀与设置打开。 */
@@ -516,6 +526,47 @@ public final class BallSportsClient {
 			outOfSyncTicks = 1;
 		} else {
 			outOfSyncTicks++;
+		}
+	}
+
+	private static void syncBadmintonPose(MinecraftClient client) {
+		if (client == null || client.player == null || client.world == null) {
+			return;
+		}
+		boolean backhand = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND;
+		byte holdState = 0;
+		float charge = 0.0F;
+		if (BallSportsClientState.isBadmintonServePressed()) {
+			holdState = 2;
+			charge = BallSportsClientState.badmintonServeVisualChargeRatio();
+		} else if (BallSportsClientState.isBadmintonPressed()) {
+			holdState = (byte) (BallSportsClientState.isBadmintonPressRight() ? 4 : 3);
+			charge = BallSportsClientState.badmintonVisualChargeRatio();
+		} else if (!BallSportsClientState.isBadmintonSwinging()
+				&& client.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK)
+				&& !com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(
+				client.world, client.player.getPos())) {
+			holdState = 1;
+			charge = backhand ? 0.42F : 0.26F;
+		}
+
+		boolean changed = holdState != lastBadmintonHoldState || backhand != lastBadmintonServeBackhand;
+		if (holdState >= 2) {
+			if (badmintonChargeSyncCooldown > 0) {
+				badmintonChargeSyncCooldown--;
+			}
+			if (!changed && badmintonChargeSyncCooldown == 0 && Math.abs(charge - lastBadmintonHoldCharge) >= 0.08F) {
+				changed = true;
+			}
+		} else {
+			badmintonChargeSyncCooldown = 0;
+		}
+		if (changed) {
+			lastBadmintonHoldState = holdState;
+			lastBadmintonServeBackhand = backhand;
+			lastBadmintonHoldCharge = charge;
+			badmintonChargeSyncCooldown = 3;
+			ModNetworking.sendBadmintonPose(holdState, backhand, charge);
 		}
 	}
 }

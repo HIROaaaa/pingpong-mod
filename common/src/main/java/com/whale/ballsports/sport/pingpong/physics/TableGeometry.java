@@ -634,15 +634,20 @@ public final class TableGeometry {
 	/** 台内伸手最大量（格）：球改小后增大前伸覆盖台内近网短球 */
 	public static final double IN_TABLE_REACH = 0.45;
 
-	/** 计算空间点到球上一帧飞行线段的最近距离（防止小球高速挥拍时在帧间穿拍而过）。 */
-	public static double distToSegment(Vec3d point, Vec3d segStart, Vec3d segEnd) {
+	/** 计算空间点到球上一帧飞行线段的最近点。 */
+	public static Vec3d closestPointOnSegment(Vec3d point, Vec3d segStart, Vec3d segEnd) {
 		Vec3d ab = segEnd.subtract(segStart);
 		double lenSq = ab.lengthSquared();
 		if (lenSq < 1.0e-8) {
-			return point.distanceTo(segEnd);
+			return segEnd;
 		}
 		double t = MathHelper.clamp(point.subtract(segStart).dotProduct(ab) / lenSq, 0.0, 1.0);
-		return point.distanceTo(segStart.add(ab.multiply(t)));
+		return segStart.add(ab.multiply(t));
+	}
+
+	/** 计算空间点到球上一帧飞行线段的最近距离（防止小球高速挥拍时在帧间穿拍而过）。 */
+	public static double distToSegment(Vec3d point, Vec3d segStart, Vec3d segEnd) {
+		return point.distanceTo(closestPointOnSegment(point, segStart, segEnd));
 	}
 
 	/**

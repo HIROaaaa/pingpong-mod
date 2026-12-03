@@ -192,6 +192,10 @@ public final class BallSportsMod {
 					PaddlePoseTracker.broadcast(server, player, true);
 				}
 
+				if (state.swingUntil > 0L && state.swingUntil <= player.getWorld().getTime()) {
+					state.swingUntil = 0L;
+					state.swingPower = 0.0F;
+				}
 				if (holdingMain) {
 					continue;
 				}

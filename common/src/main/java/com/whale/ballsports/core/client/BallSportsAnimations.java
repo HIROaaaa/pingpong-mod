@@ -1,8 +1,10 @@
 package com.whale.ballsports.core.client;
 
+import com.whale.ballsports.core.registry.ModItems;
 import com.whale.ballsports.core.util.PlayerHand;
 import com.whale.ballsports.core.util.StrokeType;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
 import org.joml.Quaternionf;
@@ -472,6 +474,126 @@ public final class BallSportsAnimations {
 		}
 	}
 
+	/** 第三人称与手持物共享的羽毛球实时动作解算结果（统一本地与联机远端视角）。 */
+	public static final class ResolvedBadmintonPose {
+		public final BallSportsClientState.BadmintonMotionType motion;
+		public final BadmintonPhases phases;
+		public final boolean airborne;
+
+		public ResolvedBadmintonPose(BallSportsClientState.BadmintonMotionType motion,
+									   BadmintonPhases phases, boolean airborne) {
+			this.motion = motion;
+			this.phases = phases;
+			this.airborne = airborne;
+		}
+	}
+
+	public static ResolvedBadmintonPose resolveBadmintonPose(LivingEntity entity, boolean isSelf, float tickDelta) {
+		if (entity == null) {
+			return new ResolvedBadmintonPose(
+					BallSportsClientState.BadmintonMotionType.NONE,
+					computeBadmintonPhases(false, 0.0F, false, 0.0F, 0.0F,
+							BallSportsClientState.BadmintonMotionType.NONE),
+					false);
+		}
+		boolean airborne = !entity.isOnGround();
+		BallSportsClientState.BadmintonMotionType motion;
+		boolean swinging;
+		float progress;
+		boolean charging;
+		float chargeRatio;
+		float startWindup;
+
+		if (isSelf) {
+			boolean serveCharging = BallSportsClientState.isBadmintonServePressed();
+			charging = serveCharging || BallSportsClientState.isBadmintonPressed();
+			swinging = BallSportsClientState.isBadmintonSwinging();
+			chargeRatio = serveCharging
+					? BallSportsClientState.badmintonServeVisualChargeRatio()
+					: (charging ? BallSportsClientState.badmintonVisualChargeRatio() : 0.0F);
+			progress = BallSportsClientState.badmintonSwingProgress();
+			startWindup = BallSportsClientState.badmintonSwingStartWindup();
+			boolean serveReady = !charging && !swinging
+					&& entity.getMainHandStack().getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem
+					&& entity.getOffHandStack().isOf(ModItems.SHUTTLECOCK)
+					&& entity.getWorld() != null
+					&& !com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(
+					entity.getWorld(), entity.getPos());
+			if (serveCharging) {
+				motion = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
+						? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+						: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
+			} else if (charging) {
+				motion = BallSportsClientState.isBadmintonPressRight()
+						? BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP
+						: (airborne
+						? BallSportsClientState.BadmintonMotionType.JUMP_SMASH
+						: BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE);
+			} else if (swinging) {
+				motion = BallSportsClientState.badmintonMotionType();
+				airborne = airborne || BallSportsClientState.isBadmintonSwingAirborne();
+			} else if (serveReady) {
+				charging = true;
+				motion = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
+						? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+						: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
+				chargeRatio = motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+						? 0.42F : 0.26F;
+			} else {
+				motion = BallSportsClientState.BadmintonMotionType.NONE;
+			}
+		} else {
+			PaddlePoseCache.Pose pose = PaddlePoseCache.get(entity.getUuid());
+			StrokeType stroke = pose.stroke != null ? pose.stroke : StrokeType.DRIVE_FOREHAND;
+			swinging = pose.swingTicks > 0;
+			progress = PaddlePoseCache.swingProgressOf(pose, tickDelta);
+			startWindup = pose.swingStartWindup;
+			charging = false;
+			chargeRatio = 0.0F;
+			if (swinging) {
+				if (stroke == StrokeType.BADMINTON_SERVE_BACKHAND) {
+					motion = BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND;
+				} else if (stroke == StrokeType.BADMINTON_SERVE_FOREHAND) {
+					motion = BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
+				} else if (stroke.isPush()) {
+					motion = BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP;
+				} else if (stroke.isChop()) {
+					motion = BallSportsClientState.BadmintonMotionType.JUMP_SMASH;
+				} else {
+					motion = BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE;
+				}
+			} else if (pose.badmintonHoldState == 2) {
+				charging = true;
+				motion = pose.badmintonServeBackhand
+						? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+						: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
+				chargeRatio = Math.max(0.42F, pose.badmintonHoldCharge);
+			} else if (pose.badmintonHoldState == 1 && entity.getOffHandStack().isOf(ModItems.SHUTTLECOCK)) {
+				charging = true;
+				motion = pose.badmintonServeBackhand
+						? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+						: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
+				chargeRatio = pose.badmintonServeBackhand ? 0.42F : 0.26F;
+			} else if (pose.badmintonHoldState == 4) {
+				charging = true;
+				motion = BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP;
+				chargeRatio = pose.badmintonHoldCharge;
+			} else if (pose.badmintonHoldState == 3) {
+				charging = true;
+				motion = airborne
+						? BallSportsClientState.BadmintonMotionType.JUMP_SMASH
+						: BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE;
+				chargeRatio = pose.badmintonHoldCharge;
+			} else {
+				motion = BallSportsClientState.BadmintonMotionType.NONE;
+			}
+		}
+
+		BadmintonPhases phases = computeBadmintonPhases(
+				swinging, progress, charging, chargeRatio, startWindup, motion);
+		return new ResolvedBadmintonPose(motion, phases, airborne);
+	}
+
 	/**
 	 * 羽毛球三段式非线性曲线（兼容旧签名，默认按高远/扣杀）。
 	 */
@@ -690,12 +812,13 @@ public final class BallSportsAnimations {
 		}
 
 		if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND) {
-			// 第三人称反手发球：拍杆横架胸前、拍面朝网微后仰，松手瞬间干脆向前偏外平推
-			matrices.translate(0.03F * s * handSign, 0.01F * w, -0.09F * s);
+			// 第三人称反手发球：拍杆向身前内侧横架胸前、拍面朝网微后仰，松手瞬间干脆向前偏外平推
+			float invYaw = followElbow ? -54.0F : -62.0F;
+			matrices.translate(-0.03F * w * handSign + 0.03F * s * handSign, 0.02F * w, -0.10F * s);
 			matrices.translate(0.0F, -0.06F, 0.0F);
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((74.0F * w + 42.0F * s) * handSign));
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((16.0F * w + 10.0F * s) * handSign));
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-18.0F * w - 12.0F * s));
+			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((invYaw * w - 24.0F * s) * handSign));
+			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((-14.0F * w + 6.0F * s) * handSign));
+			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-16.0F * w - 10.0F * s));
 			matrices.translate(0.0F, 0.06F, 0.0F);
 			return;
 		}
@@ -731,11 +854,11 @@ public final class BallSportsAnimations {
 				float bw = cached.badmintonWindup;
 				float bs = cached.badmintonStrike;
 				if (stroke == StrokeType.BADMINTON_SERVE_BACKHAND) {
-					matrices.translate(0.03F * bs * handSign, 0.01F * bw, -0.10F * bs);
+					matrices.translate(-0.03F * bw * handSign + 0.03F * bs * handSign, 0.02F * bw, -0.10F * bs);
 					matrices.translate(0.0F, -0.06F, 0.0F);
-					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((76.0F * bw + 44.0F * bs) * handSign));
-					matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((16.0F * bw + 10.0F * bs) * handSign));
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-18.0F * bw - 12.0F * bs));
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((-58.0F * bw - 24.0F * bs) * handSign));
+					matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((-14.0F * bw + 6.0F * bs) * handSign));
+					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-16.0F * bw - 10.0F * bs));
 					matrices.translate(0.0F, 0.06F, 0.0F);
 					return;
 				}

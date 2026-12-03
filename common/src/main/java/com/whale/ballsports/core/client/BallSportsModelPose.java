@@ -237,53 +237,10 @@ public final class BallSportsModelPose {
 			boolean local = player == MinecraftClient.getInstance().player;
 			double sideMirror = leftMain ? -1.0 : 1.0;
 
-			BallSportsClientState.BadmintonMotionType motion;
-			BallSportsAnimations.BadmintonPhases bPhases;
-			if (local) {
-				boolean serveCharging = BallSportsClientState.isBadmintonServePressed();
-				boolean charging = serveCharging || BallSportsClientState.isBadmintonPressed();
-				boolean swinging = BallSportsClientState.isBadmintonSwinging();
-				float chargeRatio = serveCharging
-						? BallSportsClientState.badmintonServeVisualChargeRatio()
-						: (charging ? BallSportsClientState.badmintonVisualChargeRatio() : 0.0F);
-				float progress = BallSportsClientState.badmintonSwingProgress();
-				if (serveCharging) {
-					motion = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
-							? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
-							: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
-				} else if (charging) {
-					motion = BallSportsClientState.isBadmintonPressRight()
-							? BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP
-							: (!player.isOnGround()
-							? BallSportsClientState.BadmintonMotionType.JUMP_SMASH
-							: BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE);
-				} else if (swinging) {
-					motion = BallSportsClientState.badmintonMotionType();
-				} else {
-					motion = BallSportsClientState.BadmintonMotionType.NONE;
-				}
-				bPhases = BallSportsAnimations.computeBadmintonPhases(
-						swinging, progress, charging, chargeRatio,
-						BallSportsClientState.badmintonSwingStartWindup(), motion);
-			} else {
-				PaddlePoseCache.Pose cached = PaddlePoseCache.get(player.getUuid());
-				StrokeType stroke = cached.stroke != null ? cached.stroke : StrokeType.DRIVE_FOREHAND;
-				boolean swinging = cached.swingTicks > 0;
-				float progress = PaddlePoseCache.swingProgressOf(cached, tickDelta);
-				if (stroke == StrokeType.BADMINTON_SERVE_BACKHAND) {
-					motion = BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND;
-				} else if (stroke == StrokeType.BADMINTON_SERVE_FOREHAND) {
-					motion = BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
-				} else if (stroke.isPush()) {
-					motion = BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP;
-				} else if (stroke.isChop()) {
-					motion = BallSportsClientState.BadmintonMotionType.JUMP_SMASH;
-				} else {
-					motion = BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE;
-				}
-				bPhases = BallSportsAnimations.computeBadmintonPhases(
-						swinging, progress, false, 0.0F, cached.swingStartWindup, motion);
-			}
+			BallSportsAnimations.ResolvedBadmintonPose resolved =
+					BallSportsAnimations.resolveBadmintonPose(player, local, tickDelta);
+			BallSportsClientState.BadmintonMotionType motion = resolved.motion;
+			BallSportsAnimations.BadmintonPhases bPhases = resolved.phases;
 
 			float w = bPhases.windup;
 			float s = bPhases.strike;
@@ -299,12 +256,13 @@ public final class BallSportsModelPose {
 
 			if (w > 1.0e-4F || s > 1.0e-4F) {
 				if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND) {
-					// 第三人称反手发球：右臂屈肘横架于胸腹正前方，松球瞬间果断向前偏外短促推击弹出
-					pitch = -40.0F * w - 62.0F * s;
-					yaw = 28.0F * w - 16.0F * s;
-					roll = 16.0F * w - 8.0F * s;
-					targetBend = 68.0 * w + 20.0 * s;
-					bodyPitch = 5.0F * w;
+					// 第三人称反手发球（兼容有/无 bendy-lib 刚体模式）：大臂内旋横收胸前、拍横于胸腹前方，松手干脆向前偏外短促推出
+					boolean hasBends = bendAvailable();
+					pitch = (hasBends ? -44.0F : -52.0F) * w - 58.0F * s;
+					yaw = (hasBends ? -36.0F : -46.0F) * w + 16.0F * s;
+					roll = -14.0F * w + 8.0F * s;
+					targetBend = 64.0 * w + 18.0 * s;
+					bodyPitch = 6.0F * w;
 				} else if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND) {
 					// 第三人称正手发球：右大臂大幅向右后下方后摆引拍，随转体送肩从右后下往前上方高高挥起
 					pitch = 42.0F * w - 108.0F * s;
@@ -344,9 +302,9 @@ public final class BallSportsModelPose {
 			if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND && (w > 1.0e-4F || s > 1.0e-4F)) {
 				float offHold = MathHelper.clamp(w * 1.25F + s * 0.25F, 0.0F, 1.0F);
 				st.offArmPitch = -74.0F * offHold;
-				st.offArmYaw = (float) (-28.0F * offHold * sideMirror);
-				st.offArmRoll = 0.0F;
-				st.offElbowBend = 58.0F * offHold;
+				st.offArmYaw = (float) (28.0F * offHold * sideMirror);
+				st.offArmRoll = (float) (8.0F * offHold * sideMirror);
+				st.offElbowBend = 56.0F * offHold;
 			} else if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND && (w > 1.0e-4F || s > 1.0e-4F)) {
 				float offHold = MathHelper.clamp(w * 1.25F + s * 0.25F, 0.0F, 1.0F);
 				st.offArmPitch = -58.0F * offHold + 12.0F * s;

@@ -32,6 +32,10 @@ public final class PaddlePoseTracker {
 		/** 挥拍动画结束时间（世界 tick），用于第三人称看到别人挥拍 */
 		public long swingUntil;
 		public float swingPower;
+		public int swingDurationTicks = 6;
+		public byte badmintonHoldState = 0;
+		public boolean badmintonServeBackhand = true;
+		public float badmintonHoldCharge = 0.0F;
 		public boolean autoHand = true;
 		/** 玩家个人设置：发球模式、自动模式子开关 */
 		public boolean serveMode = true;

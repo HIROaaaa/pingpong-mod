@@ -100,6 +100,7 @@ public class HeldItemRendererMixin {
 				|| BallSportsClientState.badmintonMotionType() == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND);
 		boolean serveReadyStance = localPlayer == entity && !servePressedOffhand && !serveSwingingOffhand
 				&& entity.getMainHandStack().getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem
+				&& entity.getOffHandStack().isOf(ModItems.SHUTTLECOCK)
 				&& mc.world != null
 				&& !com.whale.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(mc.world, entity.getPos());
 		boolean isOffhandShuttle = item.isOf(ModItems.SHUTTLECOCK)
@@ -166,71 +167,17 @@ public class HeldItemRendererMixin {
 		}
 
 		if (isBadminton) {
-			BallSportsClientState.BadmintonMotionType motion;
-			BallSportsAnimations.BadmintonPhases bPhases;
-			float progress;
-			boolean airborne = !entity.isOnGround();
-			if (isSelf) {
-				boolean serveCharging = BallSportsClientState.isBadmintonServePressed();
-				boolean charging = serveCharging || BallSportsClientState.isBadmintonPressed();
-				boolean swinging = BallSportsClientState.isBadmintonSwinging();
-				float chargeRatio = serveCharging
-						? BallSportsClientState.badmintonServeVisualChargeRatio()
-						: (charging ? BallSportsClientState.badmintonVisualChargeRatio() : 0.0F);
-				progress = BallSportsClientState.badmintonSwingProgress();
-				if (serveCharging) {
-					motion = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
-							? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
-							: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
-				} else if (charging) {
-					motion = BallSportsClientState.isBadmintonPressRight()
-							? BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP
-							: (!entity.isOnGround()
-							? BallSportsClientState.BadmintonMotionType.JUMP_SMASH
-							: BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE);
-				} else if (swinging) {
-					motion = BallSportsClientState.badmintonMotionType();
-					airborne = airborne || BallSportsClientState.isBadmintonSwingAirborne();
-				} else if (serveReadyStance) {
-					// 持拍 + 副手持球待机时直接微显当前选定发球准备姿（反手胸前横架 / 正手右侧沉降）
-					charging = true;
-					motion = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
-							? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
-							: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
-					chargeRatio = motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
-							? 0.42F : 0.26F;
-				} else {
-					motion = BallSportsClientState.BadmintonMotionType.NONE;
-				}
-				bPhases = BallSportsAnimations.computeBadmintonPhases(
-						swinging, progress, charging, chargeRatio,
-						BallSportsClientState.badmintonSwingStartWindup(), motion);
-			} else {
-				PaddlePoseCache.Pose pose = PaddlePoseCache.get(entity.getUuid());
-				StrokeType stroke = pose.stroke != null ? pose.stroke : StrokeType.DRIVE_FOREHAND;
-				boolean swinging = pose.swingTicks > 0;
-				progress = PaddlePoseCache.swingProgressOf(pose, tickDelta);
-				if (stroke == StrokeType.BADMINTON_SERVE_BACKHAND) {
-					motion = BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND;
-				} else if (stroke == StrokeType.BADMINTON_SERVE_FOREHAND) {
-					motion = BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
-				} else if (stroke.isPush()) {
-					motion = BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP;
-				} else if (stroke.isChop()) {
-					motion = BallSportsClientState.BadmintonMotionType.JUMP_SMASH;
-				} else {
-					motion = BallSportsClientState.BadmintonMotionType.HIGH_CLEAR_DRIVE;
-				}
-				bPhases = BallSportsAnimations.computeBadmintonPhases(
-						swinging, progress, false, 0.0F, pose.swingStartWindup, motion);
-			}
+			BallSportsAnimations.ResolvedBadmintonPose resolved =
+					BallSportsAnimations.resolveBadmintonPose(entity, isSelf, tickDelta);
 			if (firstPerson) {
-				BallSportsAnimations.applyBadmintonFirstPerson(matrices, bPhases, motion, airborne, leftHanded);
+				BallSportsAnimations.applyBadmintonFirstPerson(
+						matrices, resolved.phases, resolved.motion, resolved.airborne, leftHanded);
 			} else {
 				BallSportsModelPose.PoseState pose = entity instanceof AbstractClientPlayerEntity
 						? BallSportsModelPose.lookup(entity.getUuid())
 						: null;
-				BallSportsAnimations.applyBadmintonThirdPerson(matrices, bPhases, motion, pose, leftHanded);
+				BallSportsAnimations.applyBadmintonThirdPerson(
+						matrices, resolved.phases, resolved.motion, pose, leftHanded);
 			}
 			return;
 		}
