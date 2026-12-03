@@ -68,6 +68,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	public static final int MODE_DOUBLES = 1;
 	public static final int MODE_NO_RULES = 2;
 
+	/** 记分牌 NBT 规则架构版本号（< 2 的旧存档若残留旧默认 30 秒，仅首次迁移回 10 秒，之后保留玩家手动修改）。 */
+	public static final int CURRENT_RULE_SCHEMA_VERSION = 2;
+
 	private UUID participantA;
 	private String nameA = "";
 	private boolean aIsMaid;
@@ -155,14 +158,21 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private int smashScoresB;
 	private UUID matchSession;
 	private int matchBallSyncCooldown;
+	private boolean pendingMigrationDirty = false;
 
 	public ScoreboardBlockEntity(BlockPos pos, BlockState state) {
 		super(ModBlocks.SCOREBOARD_BLOCK_ENTITY, pos, state);
+		this.bestOf = this.ruleSettings.getDefaultBestOf();
+		this.targetPoints = this.ruleSettings.getDefaultTargetPoints();
 	}
 
 	@Override
 	public void setWorld(World world) {
 		super.setWorld(world);
+		if (this.pendingMigrationDirty && world != null && !world.isClient) {
+			this.pendingMigrationDirty = false;
+			this.markDirty();
+		}
 		ScoreboardMatchRegistry.track(this);
 	}
 
@@ -249,6 +259,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		nbt.putInt("TargetPoints", this.targetPoints);
 		this.ruleSettings.writeToNbt(nbt);
 		nbt.putBoolean("CustomRules", this.customRuleOverrides);
+		nbt.putInt("RuleSchemaVersion", CURRENT_RULE_SCHEMA_VERSION);
 		nbt.putInt("LastPtWinner", this.lastPointWinnerIndex);
 		if (this.doublesServerUuid != null) {
 			nbt.putUuid("DoublesSrv", this.doublesServerUuid);
@@ -361,7 +372,26 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.targetPoints = (tp >= MatchRuleSettings.MIN_TARGET_POINTS && tp <= MatchRuleSettings.MAX_TARGET_POINTS)
 				? tp : this.sportType.defaultTargetPoints;
 		this.bestOf = Math.max(1, nbt.getInt("BestOf"));
+		int ruleSchemaVersion = nbt.contains("RuleSchemaVersion") ? nbt.getInt("RuleSchemaVersion") : 1;
 		this.ruleSettings.readFromNbt(nbt, MatchRuleSettings.fromGlobalDefaults(this.sportType));
+		if (ruleSchemaVersion < CURRENT_RULE_SCHEMA_VERSION) {
+			boolean migratedLegacyTimer = false;
+			if (this.ruleSettings.getGameBreakSwitchSeconds() == 30) {
+				this.ruleSettings.setGameBreakSwitchSeconds(MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS);
+				migratedLegacyTimer = true;
+			}
+			if (this.ruleSettings.getMidGameSwitchSeconds() == 30) {
+				this.ruleSettings.setMidGameSwitchSeconds(MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS);
+				migratedLegacyTimer = true;
+			}
+			if (migratedLegacyTimer) {
+				if (this.world != null && !this.world.isClient) {
+					this.markDirty();
+				} else {
+					this.pendingMigrationDirty = true;
+				}
+			}
+		}
 		if (!nbt.contains(MatchRuleRegistry.DEFAULT_TARGET_POINTS.nbtKey)) {
 			this.ruleSettings.setDefaultTargetPoints(this.targetPoints);
 		}
@@ -385,7 +415,6 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.scoreB = nbt.getInt("ScoreB");
 		this.gamesA = nbt.getInt("GamesA");
 		this.gamesB = nbt.getInt("GamesB");
-		this.bestOf = Math.max(1, nbt.getInt("BestOf"));
 		this.phase = nbt.getInt("Phase");
 		this.intermissionReason = MatchIntermissionReason.byId(nbt.getInt("IntermissionReason"));
 		this.intermissionTicksRemaining = Math.max(0, nbt.getInt("IntermissionTicks"));

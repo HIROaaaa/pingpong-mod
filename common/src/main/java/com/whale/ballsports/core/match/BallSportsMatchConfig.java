@@ -35,7 +35,7 @@ import java.util.Map;
  */
 public final class BallSportsMatchConfig {
 
-	private static final int CURRENT_CONFIG_VERSION = 3;
+	private static final int CURRENT_CONFIG_VERSION = 4;
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static final Path CONFIG_PATH = BallSportsServices.PLATFORM.configDir().resolve("ballsports-match.json");
 
@@ -84,6 +84,9 @@ public final class BallSportsMatchConfig {
 							MatchRuleSettings settings = MatchRuleSettings.createDefaultFor(st);
 							if (sportsObj.has(st.pathName) && sportsObj.get(st.pathName).isJsonObject()) {
 								readSettingsObject(sportsObj.getAsJsonObject(st.pathName), settings);
+								if (version < CURRENT_CONFIG_VERSION) {
+									migrateLegacyThirtySecondDefaults(settings);
+								}
 							} else {
 								shouldSaveUpgrade = true;
 							}
@@ -109,12 +112,26 @@ public final class BallSportsMatchConfig {
 		}
 	}
 
+	/** 仅当来自旧版配置版本（< v4）时，将遗留默认 30 秒分别平滑迁移为 10 秒；升级至 v4 后手动设置的 30 秒将被永久保留。 */
+	private static void migrateLegacyThirtySecondDefaults(MatchRuleSettings settings) {
+		if (settings.getGameBreakSwitchSeconds() == 30) {
+			settings.setGameBreakSwitchSeconds(MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS);
+		}
+		if (settings.getMidGameSwitchSeconds() == 30) {
+			settings.setMidGameSwitchSeconds(MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS);
+		}
+	}
+
 	private static void migrateLegacyFlatJson(JsonObject root, int version) {
 		int gb = readIntOr(root, "defaultGameBreakSwitchSeconds", MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS);
 		int mg = readIntOr(root, "defaultMidGameSwitchSeconds", MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS);
-		if (version < 2 && gb == 30 && mg == 30) {
-			gb = MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS;
-			mg = MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS;
+		if (version < CURRENT_CONFIG_VERSION) {
+			if (gb == 30) {
+				gb = MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS;
+			}
+			if (mg == 30) {
+				mg = MatchRuleSettings.DEFAULT_SIDE_SWITCH_SECONDS;
+			}
 		}
 		int prep = readIntOr(root, "defaultMatchStartPrepSeconds", MatchRuleSettings.DEFAULT_START_PREP_SECONDS);
 		boolean stam = readBoolOr(root, "defaultStaminaEnabled", true);
