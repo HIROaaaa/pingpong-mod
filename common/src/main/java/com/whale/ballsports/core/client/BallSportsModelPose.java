@@ -299,12 +299,12 @@ public final class BallSportsModelPose {
 
 			if (w > 1.0e-4F || s > 1.0e-4F) {
 				if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND) {
-					// 第三人称反手发球：右臂屈肘横置于胸腹前，松球瞬间紧凑向前外侧短促推出
-					pitch = -34.0F * w - 68.0F * s;
-					yaw = 26.0F * w - 12.0F * s;
-					roll = 18.0F * w;
-					targetBend = 68.0 * w + 24.0 * s;
-					bodyPitch = 6.0F * w;
+					// 第三人称反手发球：右臂屈肘横架于胸腹正前方，松球瞬间果断向前偏外短促推击弹出
+					pitch = -40.0F * w - 62.0F * s;
+					yaw = 28.0F * w - 16.0F * s;
+					roll = 16.0F * w - 8.0F * s;
+					targetBend = 68.0 * w + 20.0 * s;
+					bodyPitch = 5.0F * w;
 				} else if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND) {
 					// 第三人称正手发球：右大臂大幅向右后下方后摆引拍，随转体送肩从右后下往前上方高高挥起
 					pitch = 42.0F * w - 108.0F * s;
@@ -344,7 +344,7 @@ public final class BallSportsModelPose {
 			if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND && (w > 1.0e-4F || s > 1.0e-4F)) {
 				float offHold = MathHelper.clamp(w * 1.25F + s * 0.25F, 0.0F, 1.0F);
 				st.offArmPitch = -74.0F * offHold;
-				st.offArmYaw = (float) (-26.0F * offHold * sideMirror);
+				st.offArmYaw = (float) (-28.0F * offHold * sideMirror);
 				st.offArmRoll = 0.0F;
 				st.offElbowBend = 58.0F * offHold;
 			} else if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND && (w > 1.0e-4F || s > 1.0e-4F)) {

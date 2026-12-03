@@ -336,17 +336,17 @@ public final class EntityAnimCache {
 			out.badmintonWindup = bw;
 			out.badmintonStrike = bs;
 			if (e.stroke == StrokeType.BADMINTON_SERVE_BACKHAND) {
-				// 反手发球：左手胸前中央稳稳持球放落，右臂屈肘横收胸前随后向前右侧弹出
+				// 反手发球（Bedrock & GeckoLib 通用）：左手胸前稳持球托，右臂屈肘横架胸前，击球瞬间平推弹出
 				float offHold = MathHelper.clamp(bw * 1.25F + bs * 0.25F, 0.0F, 1.0F);
-				out.rightArmRotX = (-34.0F * bw - 72.0F * bs) * deg2Rad;
-				out.rightArmRotY = (-22.0F * bw + 14.0F * bs) * deg2Rad;
-				out.rightArmRotZ = (-18.0F * bw + 12.0F * bs) * deg2Rad;
-				out.rightForeArmRotX = (-62.0F * bw - 18.0F * bs) * deg2Rad;
-				out.leftArmRotX = (-68.0F * offHold) * deg2Rad;
-				out.leftArmRotY = (26.0F * offHold) * deg2Rad;
+				out.rightArmRotX = (-40.0F * bw - 62.0F * bs) * deg2Rad;
+				out.rightArmRotY = (-30.0F * bw + 16.0F * bs) * deg2Rad;
+				out.rightArmRotZ = (-16.0F * bw + 10.0F * bs) * deg2Rad;
+				out.rightForeArmRotX = (-58.0F * bw - 18.0F * bs) * deg2Rad;
+				out.leftArmRotX = (-72.0F * offHold) * deg2Rad;
+				out.leftArmRotY = (28.0F * offHold) * deg2Rad;
 				out.leftArmRotZ = (-10.0F * offHold) * deg2Rad;
-				out.leftForeArmRotX = (-54.0F * offHold) * deg2Rad;
-				out.bodyRotX = (6.0F * bw) * deg2Rad;
+				out.leftForeArmRotX = (-56.0F * offHold) * deg2Rad;
+				out.bodyRotX = (5.0F * bw) * deg2Rad;
 				out.bodyRotY = 0.0F;
 			} else if (e.stroke == StrokeType.BADMINTON_SERVE_FOREHAND) {
 				// 正手发球：左手向中前侧伸展水平放球，右大臂向右后下方后摆，随即转体送肩从下往前左上方挥起

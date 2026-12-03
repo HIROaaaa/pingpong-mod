@@ -487,7 +487,21 @@ public final class BadmintonCourtGeometry {
 		double maxSafeU = court != null ? court.halfAlong - 0.85 : 11.65;
 		double maxSafeW = court != null ? court.halfAcross(doubles) - 0.72 : 4.78;
 		return solveShotCore(shuttlePos, targetPoint, court, oppDir, degMin, degMax, preferDeg,
-				smashPhase, 1.55, maxSafeU, maxSafeW, true, false, false);
+				smashPhase, smashPhase ? 0.12 : 0.28, 1.55, maxSafeU, maxSafeW, true, false, false);
+	}
+
+	/**
+	 * 逆天难度 / 高阶贴线专用求解器：允许指定低过网净空与紧贴边线余量（仍严守有效界内）。
+	 */
+	public static Vec3d solveMaidAttackShot(Vec3d shuttlePos, Vec3d targetPoint, CourtSpec court, Vec3d oppDir,
+											double degMin, double degMax, double preferDeg,
+											boolean smashPhase, boolean doubles,
+											double minNetClear, double edgeMargin) {
+		double margin = MathHelper.clamp(edgeMargin, 0.35, 1.20);
+		double maxSafeU = (court != null ? court.halfAlong : COURT_HALF_ALONG) - margin;
+		double maxSafeW = (court != null ? court.halfAcross(doubles) : COURT_HALF_ACROSS_SINGLES) - margin;
+		return solveShotCore(shuttlePos, targetPoint, court, oppDir, degMin, degMax, preferDeg,
+				smashPhase, Math.max(0.06, minNetClear), 0.95, maxSafeU, maxSafeW, true, false, false);
 	}
 
 	/**
@@ -500,12 +514,41 @@ public final class BadmintonCourtGeometry {
 		double maxSafeU = (doubles ? DOUBLES_LONG_SERVICE_LINE_U : (court != null ? court.halfAlong : COURT_HALF_ALONG)) - 0.75;
 		double maxSafeW = (court != null ? court.halfAcross(doubles) : COURT_HALF_ACROSS_SINGLES) - 0.65;
 		return solveShotCore(launchOrigin, targetPoint, court, oppDir, degMin, degMax, preferDeg,
-				false, minSafeU, maxSafeU, maxSafeW, false, true, expectRightBox);
+				false, 0.24, minSafeU, maxSafeU, maxSafeW, false, true, expectRightBox);
+	}
+
+	/**
+	 * 失误专用出界球求解器：让回球真实飞出对方底线或边线外（0.6 ~ 1.8 格）。
+	 */
+	public static Vec3d solveMaidOutShot(Vec3d shuttlePos, Vec3d targetOutPoint, CourtSpec court, Vec3d oppDir, boolean doubles) {
+		double maxOutU = (court != null ? court.halfAlong : COURT_HALF_ALONG) + 2.4;
+		double maxOutW = (court != null ? court.halfAcross(doubles) : COURT_HALF_ACROSS_SINGLES) + 2.0;
+		return solveShotCore(shuttlePos, targetOutPoint, court, oppDir, 22.0, 44.0, 32.0,
+				false, 0.22, 1.5, maxOutU, maxOutW, true, false, false);
+	}
+
+	/**
+	 * 失误专用下网/挂网求解器：瞄准球网中下部真实撞网落于己方半场。
+	 */
+	public static Vec3d solveMaidNetFaultShot(Vec3d shuttlePos, CourtSpec court, Vec3d oppDir, double aimLateralW) {
+		if (court == null) {
+			return oppDir.multiply(0.85).add(0.0, 0.08, 0.0);
+		}
+		Vec3d netTarget = court.center
+				.add(court.wAxis().multiply(MathHelper.clamp(aimLateralW, -court.halfAcrossSingles + 0.8, court.halfAcrossSingles - 0.8)))
+				.add(0.0, court.netHeight * 0.58, 0.0);
+		Vec3d delta = netTarget.subtract(shuttlePos);
+		double horiz = Math.hypot(delta.x, delta.z);
+		Vec3d dir = delta.lengthSquared() > 1.0e-6 ? delta.normalize() : oppDir;
+		double spd = MathHelper.clamp(0.75 + horiz * 0.07, 0.78, 1.35);
+		double liftBoost = Math.max(0.04, Math.min(0.24, (netTarget.y - shuttlePos.y) * 0.14 + 0.08));
+		return new Vec3d(dir.x * spd, dir.y * spd + liftBoost, dir.z * spd);
 	}
 
 	private static Vec3d solveShotCore(Vec3d shuttlePos, Vec3d targetPoint, CourtSpec court, Vec3d oppDir,
 									   double degMin, double degMax, double preferDeg,
-									   boolean smashPhase, double minSafeU, double maxSafeU, double maxSafeW,
+									   boolean smashPhase, double minNetClear,
+									   double minSafeU, double maxSafeU, double maxSafeW,
 									   boolean applyHitOffset, boolean checkServeDiagonal, boolean expectRightBox) {
 		if (court == null || targetPoint == null) {
 			return new Vec3d(0.0, 0.45, 0.85);
@@ -514,7 +557,6 @@ public final class BadmintonCourtGeometry {
 		double horizLen = flatDelta.length();
 		Vec3d horizUnit = horizLen > 1.0e-5 ? flatDelta.normalize() : oppDir;
 		double netTopY = court.floorY + court.netHeight;
-		double minNetClear = smashPhase ? 0.12 : 0.28;
 		Vec3d oppRightAxis = oppDir.multiply(-1.0).crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
 
 		double nudge = applyHitOffset ? com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_NUDGE : 0.0;

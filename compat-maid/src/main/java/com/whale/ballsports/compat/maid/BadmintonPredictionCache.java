@@ -427,7 +427,7 @@ public final class BadmintonPredictionCache {
 				&& (diff == MaidPingPongDifficulty.HARD || diff == MaidPingPongDifficulty.LUNATIC || diff == MaidPingPongDifficulty.GODLIKE);
 		Vec3d target = canJump ? plan.jumpTakeoffSpot : plan.standPos;
 		double dist = Math.hypot(m.getX() - target.x, m.getZ() - target.z);
-		double speed = Math.max(0.28, diff.moveSpeed * 1.18 * (canJump ? 1.05 : 1.0));
+		double speed = Math.max(0.28, diff.badmintonMoveSpeed() * (canJump ? 1.05 : 1.0));
 		double eta = dist / speed;
 
 		Vec3d mRel = m.getPos().subtract(court.center);

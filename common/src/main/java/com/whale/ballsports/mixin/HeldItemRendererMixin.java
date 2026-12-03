@@ -124,10 +124,10 @@ public class HeldItemRendererMixin {
 					sm);
 			float sign = leftHanded ? 1.0F : -1.0F;
 			if (sm == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND) {
-				// 反手发球副手：抬至胸前正中央稳稳持球，蓄力悬停，松手瞬间微微下沉撤回
-				float readyW = serveReadyStance ? 0.45F : Math.max(0.45F * (1.0F - bp.strike), bp.windup);
-				matrices.translate(0.28F * sign * readyW, -0.02F * readyW - 0.10F * bp.strike,
-						-0.22F * Math.max(readyW, 0.20F * bp.strike));
+				// 反手发球副手：在胸前横向拍面正前方轻捏羽毛球羽尖，蓄力稳住，松手瞬间微微前松下让
+				float readyW = serveReadyStance ? 0.62F : Math.max(0.62F * (1.0F - bp.strike), bp.windup);
+				matrices.translate(0.26F * sign * readyW, -0.01F * readyW - 0.08F * bp.strike,
+						-0.25F * Math.max(readyW, 0.22F * bp.strike));
 			} else {
 				// 正手发球副手：伸向持拍手一侧（屏幕偏右）水平持球，松手瞬间向右下明显放球下落
 				float readyW = serveReadyStance ? 0.50F : Math.max(0.50F * (1.0F - bp.strike), bp.windup);
@@ -194,10 +194,11 @@ public class HeldItemRendererMixin {
 				} else if (serveReadyStance) {
 					// 持拍 + 副手持球待机时直接微显当前选定发球准备姿（反手胸前横架 / 正手右侧沉降）
 					charging = true;
-					chargeRatio = 0.26F;
 					motion = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
 							? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
 							: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
+					chargeRatio = motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
+							? 0.42F : 0.26F;
 				} else {
 					motion = BallSportsClientState.BadmintonMotionType.NONE;
 				}

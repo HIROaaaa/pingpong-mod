@@ -1,9 +1,10 @@
 package com.whale.ballsports.compat.maid;
 
 import net.minecraft.text.Text;
+import net.minecraft.util.math.random.Random;
 
 /**
- * 女仆乒乓球对战难度等级（难度越高：移动越快、球速越快、回球落点与旋转变化越多）。
+ * 女仆球类运动通用 5 档难度枚举（乒乓球参数保底不变；另提供羽毛球独立的反应延迟、移速与分层失误梯度）。
  */
 public enum MaidPingPongDifficulty {
 	EASY(0, "easy", 0.28F, 18, 0.65, 0.00, 0.14, 0.28, 1.18, 0.42, 0.50),
@@ -55,5 +56,93 @@ public enum MaidPingPongDifficulty {
 
 	public Text description() {
 		return Text.translatable("gui.ballsports.maid.difficulty." + this.key + ".desc");
+	}
+
+	/** 羽毛球远距追球基准移速上限（近点仍按分段距离限速收刹，杜绝绕圈）。 */
+	public float badmintonMoveSpeed() {
+		switch (this) {
+			case EASY:
+				return 0.36F;
+			case NORMAL:
+				return 0.56F;
+			case HARD:
+				return 0.84F;
+			case LUNATIC:
+				return 1.20F;
+			case GODLIKE:
+			default:
+				return 1.95F;
+		}
+	}
+
+	/** 羽毛球对方击球瞬间掷出的起跑反应延迟（tick）：EASY 9~12，NORMAL 6~8，HARD 3~5，LUNATIC 1~2，GODLIKE 严格 0。 */
+	public int rollBadmintonReactionTicks(Random rng) {
+		switch (this) {
+			case EASY:
+				return 9 + (rng != null ? rng.nextInt(4) : 1);
+			case NORMAL:
+				return 6 + (rng != null ? rng.nextInt(3) : 1);
+			case HARD:
+				return 3 + (rng != null ? rng.nextInt(3) : 1);
+			case LUNATIC:
+				return 1 + (rng != null ? rng.nextInt(2) : 0);
+			case GODLIKE:
+			default:
+				return 0;
+		}
+	}
+
+	/** 羽毛球基础失误率（GODLIKE 严格 0%，LUNATIC 常规 0%）。 */
+	public double badmintonBaseErrorRate() {
+		switch (this) {
+			case EASY:
+				return 0.20;
+			case NORMAL:
+				return 0.11;
+			case HARD:
+				return 0.05;
+			case LUNATIC:
+			case GODLIKE:
+			default:
+				return 0.00;
+		}
+	}
+
+	/** 羽毛球受压极限救球失误率上限（GODLIKE 严格 0%，LUNATIC 极限救杀仅 2%）。 */
+	public double badmintonPressuredErrorCap() {
+		switch (this) {
+			case EASY:
+				return 0.34;
+			case NORMAL:
+				return 0.22;
+			case HARD:
+				return 0.12;
+			case LUNATIC:
+				return 0.02;
+			case GODLIKE:
+			default:
+				return 0.00;
+		}
+	}
+
+	/** 羽毛球发球失误概率：EASY 8%，NORMAL 3%，HARD 及以上 0%。 */
+	public double badmintonServeErrorRate() {
+		if (this == EASY) {
+			return 0.08;
+		}
+		if (this == NORMAL) {
+			return 0.03;
+		}
+		return 0.00;
+	}
+
+	/** 女仆自身移动/击球体力消耗缩放（仅 GODLIKE 拥有 0.35 倍高体能抗性，其余难度保持 1.0）。 */
+	public float maidStaminaDrainScale() {
+		return this == GODLIKE ? 0.35F : 1.00F;
+	}
+
+	/** 女仆自身停步恢复体力倍率（GODLIKE 1.45 倍恢复，其余保持 1.0）。 */
+	public float maidStaminaRecoverScale() {
+		return this == GODLIKE ? 1.45F : 1.00F;
 	}
 }
