@@ -4,6 +4,7 @@ package com.whale.ballsports.core.registry;
 import com.whale.ballsports.sport.badminton.block.BadmintonCoreBlock;
 import com.whale.ballsports.sport.badminton.block.BadmintonCourtBlock;
 import com.whale.ballsports.sport.badminton.block.BadmintonNetBlock;
+import com.whale.ballsports.sport.badminton.item.BadmintonCourtItem;
 import com.whale.ballsports.sport.pingpong.block.GiantPingPongCoreBlock;
 import com.whale.ballsports.sport.pingpong.block.GiantPingPongNetBlock;
 import com.whale.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
@@ -109,7 +110,7 @@ public final class ModBlocks {
 						.strength(1.0F)
 						.sounds(BlockSoundGroup.WOOL)
 						.luminance(state -> 15)), v -> BADMINTON_COURT = v);
-		Registrar.item("badminton_court", () -> new BlockItem(BADMINTON_COURT, new Item.Settings()),
+		Registrar.item("badminton_court", () -> new BadmintonCourtItem(BADMINTON_COURT, new Item.Settings()),
 				v -> BADMINTON_COURT_ITEM = v);
 		Registrar.block("badminton_core", () -> new BadmintonCoreBlock(
 				AbstractBlock.Settings.create()

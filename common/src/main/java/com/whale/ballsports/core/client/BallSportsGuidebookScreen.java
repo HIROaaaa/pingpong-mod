@@ -477,8 +477,8 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(ModBlocks.BADMINTON_COURT_ITEM));
 		ly += 3;
 		drawRecipeBox(context, lx, ly, w, "guide.ballsports.recipe.badminton_hall", mx, my,
-				new ItemStack(Items.GLOWSTONE), new ItemStack(ModBlocks.BADMINTON_COURT_ITEM), new ItemStack(Items.GLOWSTONE),
-				new ItemStack(ModBlocks.SCOREBOARD_ITEM), new ItemStack(Items.CHEST), new ItemStack(ModBlocks.SCOREBOARD_ITEM),
+				new ItemStack(Items.GLOWSTONE), new ItemStack(Items.DIAMOND_BLOCK), new ItemStack(Items.GLOWSTONE),
+				new ItemStack(ModBlocks.SCOREBOARD_ITEM), new ItemStack(ModBlocks.BADMINTON_COURT_ITEM), new ItemStack(ModBlocks.SCOREBOARD_ITEM),
 				new ItemStack(Items.GLOWSTONE), new ItemStack(Items.GLOWSTONE), new ItemStack(Items.GLOWSTONE),
 				new ItemStack(ModItems.BADMINTON_HALL_BUILDER));
 

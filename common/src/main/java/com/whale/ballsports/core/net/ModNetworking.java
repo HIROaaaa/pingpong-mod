@@ -139,16 +139,25 @@ public final class ModNetworking {
 		});
 
 		BallSportsServices.PLATFORM.registerC2S(MATCH_CONFIG_SYNC_CHANNEL, (server, player, buf) -> {
+			int sportId = buf.readVarInt();
 			String ruleId = buf.readString(64);
 			boolean isStep = buf.readBoolean();
 			int valueOrDir = buf.readVarInt();
 			server.execute(() -> {
+				com.whale.ballsports.core.match.SportType sport =
+						com.whale.ballsports.core.match.SportType.byId(sportId);
 				if (server.isSingleplayer() || player.hasPermissionLevel(2)) {
 					if (isStep) {
-						com.whale.ballsports.core.match.BallSportsMatchConfig.stepDefaultRule(ruleId, valueOrDir);
+						com.whale.ballsports.core.match.BallSportsMatchConfig.stepDefaultRule(sport, ruleId, valueOrDir);
 					} else {
-						com.whale.ballsports.core.match.BallSportsMatchConfig.setDefaultRuleInt(ruleId, valueOrDir);
+						com.whale.ballsports.core.match.BallSportsMatchConfig.setDefaultRuleInt(sport, ruleId, valueOrDir);
 					}
+					ScoreboardMatchRegistry.propagateGlobalConfigToWaitingBoards(sport);
+					broadcastMatchConfigSync(server);
+				} else {
+					sendMatchConfigToPlayer(player);
+					player.sendMessage(net.minecraft.text.Text.translatable("message.ballsports.config.no_permission")
+							.formatted(net.minecraft.util.Formatting.RED), true);
 				}
 			});
 		});
@@ -208,11 +217,35 @@ public final class ModNetworking {
 	}
 
 	public static void sendGlobalMatchRule(String ruleId, boolean isStep, int valueOrDir) {
+		sendGlobalMatchRule(com.whale.ballsports.core.match.SportType.PINGPONG, ruleId, isStep, valueOrDir);
+	}
+
+	public static void sendGlobalMatchRule(com.whale.ballsports.core.match.SportType sport,
+											 String ruleId, boolean isStep, int valueOrDir) {
+		int sportId = sport != null ? sport.id : com.whale.ballsports.core.match.SportType.PINGPONG.id;
 		BallSportsServices.PLATFORM.sendToServer(MATCH_CONFIG_SYNC_CHANNEL, buf -> {
+			buf.writeVarInt(sportId);
 			buf.writeString(ruleId, 64);
 			buf.writeBoolean(isStep);
 			buf.writeVarInt(valueOrDir);
 		});
+	}
+
+	public static void sendMatchConfigToPlayer(ServerPlayerEntity player) {
+		if (!BallSportsServices.PLATFORM.canSendToPlayer(player, MATCH_CONFIG_SYNC_CHANNEL)) {
+			return;
+		}
+		BallSportsServices.PLATFORM.sendToPlayer(player, MATCH_CONFIG_SYNC_CHANNEL,
+				com.whale.ballsports.core.match.BallSportsMatchConfig::writeAllToBuf);
+	}
+
+	public static void broadcastMatchConfigSync(net.minecraft.server.MinecraftServer server) {
+		if (server == null) {
+			return;
+		}
+		for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+			sendMatchConfigToPlayer(p);
+		}
 	}
 
 	/** 客户端：注册 S2C 接收器。 */
@@ -281,6 +314,23 @@ public final class ModNetworking {
 			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
 					com.whale.ballsports.core.client.EntityAnimCache.applyPacket(
 							entityId, sportType, handId, strokeId, power, swingDurationTicks, celebrationTicks));
+		});
+
+		BallSportsServices.client().registerS2C(MATCH_CONFIG_SYNC_CHANNEL, buf -> {
+			byte[] payload = new byte[buf.readableBytes()];
+			buf.readBytes(payload);
+			net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
+			mc.execute(() -> {
+				PacketByteBuf copy = new PacketByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(payload));
+				try {
+					com.whale.ballsports.core.match.BallSportsMatchConfig.readAllFromBuf(copy);
+				} finally {
+					copy.release();
+				}
+				if (mc.currentScreen instanceof com.whale.ballsports.core.client.SportSettingsScreen) {
+					((com.whale.ballsports.core.client.SportSettingsScreen) mc.currentScreen).refreshFromSync();
+				}
+			});
 		});
 	}
 

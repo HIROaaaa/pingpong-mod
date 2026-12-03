@@ -1,22 +1,22 @@
 {
 	"type": "minecraft:crafting_shaped",
 	"pattern": [
-		"GTG",
-		"BCB",
+		"GDG",
+		"BTB",
 		"GGG"
 	],
 	"key": {
 		"G": {
 			"item": "minecraft:glowstone"
 		},
+		"D": {
+			"item": "minecraft:diamond_block"
+		},
 		"T": {
 			"item": "ballsports:badminton_court"
 		},
 		"B": {
 			"item": "ballsports:scoreboard"
-		},
-		"C": {
-			"item": "minecraft:chest"
 		}
 	},
 	"result": {

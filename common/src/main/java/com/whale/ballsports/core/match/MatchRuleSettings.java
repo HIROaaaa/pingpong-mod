@@ -6,11 +6,16 @@ import net.minecraft.network.PacketByteBuf;
 import java.util.List;
 
 /**
- * 单场比赛 / 全局默认的规则与机制参数集合。
+ * 单场比赛 / 各运动全局默认的规则与机制参数集合。
  *
- * <p>配合 {@link MatchRuleRegistry} 与 {@link MatchRuleOption} 使用：所有注册项统一读写 NBT、同步网络包与步进调节。</p>
+ * <p>配合 {@link MatchRuleRegistry} 与 {@link MatchRuleOption} 使用：所有注册项统一读写 NBT、
+ * 同步网络包与步进调节，并按 {@link SportType} 相互隔离。</p>
  */
 public final class MatchRuleSettings {
+
+	public static final int DEFAULT_BEST_OF = 3;
+	public static final int MIN_TARGET_POINTS = 5;
+	public static final int MAX_TARGET_POINTS = 50;
 
 	public static final int DEFAULT_SIDE_SWITCH_SECONDS = 10;
 	public static final int DEFAULT_START_PREP_SECONDS = 10;
@@ -23,11 +28,14 @@ public final class MatchRuleSettings {
 	public static final int MAX_STAMINA_DRAIN_PERCENT = 200;
 	public static final int STAMINA_DRAIN_STEP_PERCENT = 25;
 
+	private int defaultBestOf = DEFAULT_BEST_OF;
+	private int defaultTargetPoints = 11;
 	private int gameBreakSwitchSeconds = DEFAULT_SIDE_SWITCH_SECONDS;
 	private int midGameSwitchSeconds = DEFAULT_SIDE_SWITCH_SECONDS;
 	private int matchStartPrepSeconds = DEFAULT_START_PREP_SECONDS;
 	private boolean staminaEnabled = true;
 	private int staminaDrainPercent = DEFAULT_STAMINA_DRAIN_PERCENT;
+	private boolean refillStaminaBetweenGames = false;
 	private boolean allowAutoHand = true;
 	private boolean allowAutoTilt = true;
 	private boolean allowAutoSide = true;
@@ -36,8 +44,19 @@ public final class MatchRuleSettings {
 	public MatchRuleSettings() {
 	}
 
+	public static MatchRuleSettings createDefaultFor(SportType sport) {
+		MatchRuleSettings out = new MatchRuleSettings();
+		out.setDefaultTargetPoints(sport != null ? sport.defaultTargetPoints : 11);
+		out.setRefillStaminaBetweenGames(false);
+		return out;
+	}
+
 	public static MatchRuleSettings fromGlobalDefaults() {
-		return BallSportsMatchConfig.defaultsCopy();
+		return fromGlobalDefaults(SportType.PINGPONG);
+	}
+
+	public static MatchRuleSettings fromGlobalDefaults(SportType sport) {
+		return BallSportsMatchConfig.defaultsCopy(sport);
 	}
 
 	public MatchRuleSettings copy() {
@@ -50,15 +69,38 @@ public final class MatchRuleSettings {
 		if (other == null) {
 			return;
 		}
+		this.defaultBestOf = other.defaultBestOf;
+		this.defaultTargetPoints = other.defaultTargetPoints;
 		this.gameBreakSwitchSeconds = other.gameBreakSwitchSeconds;
 		this.midGameSwitchSeconds = other.midGameSwitchSeconds;
 		this.matchStartPrepSeconds = other.matchStartPrepSeconds;
 		this.staminaEnabled = other.staminaEnabled;
 		this.staminaDrainPercent = other.staminaDrainPercent;
+		this.refillStaminaBetweenGames = other.refillStaminaBetweenGames;
 		this.allowAutoHand = other.allowAutoHand;
 		this.allowAutoTilt = other.allowAutoTilt;
 		this.allowAutoSide = other.allowAutoSide;
 		this.allowAutoPower = other.allowAutoPower;
+	}
+
+	public int getDefaultBestOf() {
+		return this.defaultBestOf;
+	}
+
+	public void setDefaultBestOf(int bestOf) {
+		if (bestOf <= 1) {
+			this.defaultBestOf = 1;
+		} else {
+			this.defaultBestOf = bestOf <= 3 ? 3 : 5;
+		}
+	}
+
+	public int getDefaultTargetPoints() {
+		return this.defaultTargetPoints;
+	}
+
+	public void setDefaultTargetPoints(int targetPoints) {
+		this.defaultTargetPoints = Math.max(MIN_TARGET_POINTS, Math.min(MAX_TARGET_POINTS, targetPoints));
 	}
 
 	public int getGameBreakSwitchSeconds() {
@@ -99,6 +141,14 @@ public final class MatchRuleSettings {
 
 	public void setStaminaDrainPercent(int percent) {
 		this.staminaDrainPercent = Math.max(MIN_STAMINA_DRAIN_PERCENT, Math.min(MAX_STAMINA_DRAIN_PERCENT, percent));
+	}
+
+	public boolean isRefillStaminaBetweenGames() {
+		return this.refillStaminaBetweenGames;
+	}
+
+	public void setRefillStaminaBetweenGames(boolean refillStaminaBetweenGames) {
+		this.refillStaminaBetweenGames = refillStaminaBetweenGames;
 	}
 
 	public boolean isAllowAutoHand() {
@@ -151,7 +201,7 @@ public final class MatchRuleSettings {
 			opt.setBoolean(this, !opt.getBoolean(this));
 		} else {
 			int cur = opt.getInt(this);
-			int delta = direction >= 0 ? opt.stepInt : -opt.stepInt;
+			int delta = direction * opt.stepInt;
 			opt.setInt(this, cur + delta);
 		}
 		return true;

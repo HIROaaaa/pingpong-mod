@@ -82,6 +82,7 @@ public final class BallSportsMod {
 
 		BallSportsServices.PLATFORM.registerServerPlayerJoin(joined -> {
 			ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls(joined);
+			ModNetworking.sendMatchConfigToPlayer(joined);
 			for (ServerPlayerEntity other : BallSportsServices.PLATFORM.trackingPlayers(joined)) {
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(other);
 				ModNetworking.sendPaddlePose(joined, other, state);

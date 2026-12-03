@@ -163,19 +163,22 @@ public class BadmintonCourtBlock extends Block {
 		Direction facing = ctx.getHorizontalPlayerFacing();
 		boolean alongX = facing.getAxis() == Direction.Axis.X;
 		BlockPos clicked = ctx.getBlockPos();
-		BlockPos origin = originFromCenter(clicked, alongX);
+		BlockPos corePos = clicked.offset(facing, CENTER_U);
+		BlockPos origin = originFromCenter(corePos, alongX);
 		World world = ctx.getWorld();
 
 		for (int u = 0; u < LENGTH; u++) {
 			for (int v = 0; v < WIDTH; v++) {
 				BlockPos p = posFor(origin, alongX, u, v);
-				if (!world.isInBuildLimit(p) || !world.getBlockState(p).isReplaceable()) {
+				BlockState st = world.getBlockState(p);
+				if (!world.isInBuildLimit(p) || !st.isReplaceable() || !st.getFluidState().isEmpty()) {
 					return null;
 				}
 				if (u == CENTER_U) {
 					for (int dy = 1; dy <= 2; dy++) {
 						BlockPos np = p.up(dy);
-						if (!world.isInBuildLimit(np) || !world.getBlockState(np).isReplaceable()) {
+						BlockState nst = world.getBlockState(np);
+						if (!world.isInBuildLimit(np) || !nst.isReplaceable() || !nst.getFluidState().isEmpty()) {
 							return null;
 						}
 					}

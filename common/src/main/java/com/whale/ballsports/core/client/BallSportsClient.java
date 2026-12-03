@@ -114,6 +114,7 @@ public final class BallSportsClient {
 			EntityAnimCache.clear();
 			BallSportsModelPose.clear();
 			com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearClient();
+			com.whale.ballsports.core.match.BallSportsMatchConfig.reloadFromDisk();
 			com.whale.ballsports.sport.pingpong.physics.TableGeometry.clearClientGiantTables();
 			attackKeyWasDown = false;
 			useKeyWasDown = false;

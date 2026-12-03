@@ -1,12 +1,16 @@
 package com.whale.ballsports.core.server;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.whale.ballsports.compat.maid.MaidPingPongDifficulty;
 import com.whale.ballsports.core.match.BallSportsMatchConfig;
+import com.whale.ballsports.core.match.MatchRuleOption;
 import com.whale.ballsports.core.match.MatchRuleRegistry;
 import com.whale.ballsports.core.match.MatchRuleSettings;
+import com.whale.ballsports.core.match.SportType;
+import com.whale.ballsports.core.net.ModNetworking;
 import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
@@ -139,90 +143,143 @@ public final class BallSportsCommands {
 								.executes(ctx -> executeDiag(ctx.getSource())))
 						.then(CommandManager.literal("clear")
 								.executes(ctx -> executeClear(ctx.getSource()))))
-				.then(CommandManager.literal("config")
-						.then(CommandManager.literal("switchtime")
+				.then(buildConfigLiteral("config", null)
+						.then(buildConfigLiteral("pingpong", SportType.PINGPONG))
+						.then(buildConfigLiteral("badminton", SportType.BADMINTON))));
+	}
+
+	private static com.mojang.brigadier.builder.LiteralArgumentBuilder<ServerCommandSource> buildConfigLiteral(
+			String rootLiteral, SportType explicitSport) {
+		return CommandManager.literal(rootLiteral)
+				.then(CommandManager.literal("switchtime")
+						.then(CommandManager.argument("seconds", IntegerArgumentType.integer(
+										MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
+										MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS))
+								.executes(ctx -> executeSwitchTime(
+										ctx.getSource(), explicitSport, "both", IntegerArgumentType.getInteger(ctx, "seconds"))))
+						.then(CommandManager.literal("game")
 								.then(CommandManager.argument("seconds", IntegerArgumentType.integer(
 												MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
 												MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS))
 										.executes(ctx -> executeSwitchTime(
-												ctx.getSource(), "both", IntegerArgumentType.getInteger(ctx, "seconds"))))
-								.then(CommandManager.literal("game")
-										.then(CommandManager.argument("seconds", IntegerArgumentType.integer(
-														MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
-														MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS))
-												.executes(ctx -> executeSwitchTime(
-														ctx.getSource(), "game", IntegerArgumentType.getInteger(ctx, "seconds")))))
-								.then(CommandManager.literal("midgame")
-										.then(CommandManager.argument("seconds", IntegerArgumentType.integer(
-														MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
-														MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS))
-												.executes(ctx -> executeSwitchTime(
-														ctx.getSource(), "midgame", IntegerArgumentType.getInteger(ctx, "seconds"))))))
-						.then(CommandManager.literal("startprep")
+												ctx.getSource(), explicitSport, "game", IntegerArgumentType.getInteger(ctx, "seconds")))))
+						.then(CommandManager.literal("midgame")
 								.then(CommandManager.argument("seconds", IntegerArgumentType.integer(
 												MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
 												MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS))
-										.executes(ctx -> executeSingleRuleConfig(
-												ctx.getSource(),
-												MatchRuleRegistry.MATCH_START_PREP_SECONDS.id,
-												IntegerArgumentType.getInteger(ctx, "seconds"),
-												"message.ballsports.config.startprep"))))
-						.then(CommandManager.literal("staminarate")
-								.then(CommandManager.argument("percent", IntegerArgumentType.integer(
-												MatchRuleSettings.MIN_STAMINA_DRAIN_PERCENT,
-												MatchRuleSettings.MAX_STAMINA_DRAIN_PERCENT))
-										.executes(ctx -> executeSingleRuleConfig(
-												ctx.getSource(),
-												MatchRuleRegistry.STAMINA_DRAIN_PERCENT.id,
-												IntegerArgumentType.getInteger(ctx, "percent"),
-												"message.ballsports.config.staminarate"))))));
+										.executes(ctx -> executeSwitchTime(
+												ctx.getSource(), explicitSport, "midgame", IntegerArgumentType.getInteger(ctx, "seconds"))))))
+				.then(buildSingleRuleSubcommand(explicitSport, "startprep",
+						MatchRuleRegistry.MATCH_START_PREP_SECONDS, "message.ballsports.config.startprep"))
+				.then(buildSingleRuleSubcommand(explicitSport, "staminarate",
+						MatchRuleRegistry.STAMINA_DRAIN_PERCENT, "message.ballsports.config.staminarate"))
+				.then(buildBoolRuleSubcommand(explicitSport, "stamina",
+						MatchRuleRegistry.STAMINA_ENABLED, "message.ballsports.config.stamina"))
+				.then(buildBoolRuleSubcommand(explicitSport, "refillbetween",
+						MatchRuleRegistry.REFILL_STAMINA_BETWEEN_GAMES, "message.ballsports.config.refill_between"))
+				.then(buildSingleRuleSubcommand(explicitSport, "bestof",
+						MatchRuleRegistry.DEFAULT_BEST_OF, "message.ballsports.config.best_of"))
+				.then(buildSingleRuleSubcommand(explicitSport, "targetpoints",
+						MatchRuleRegistry.DEFAULT_TARGET_POINTS, "message.ballsports.config.target_points"));
 	}
 
-	private static int executeSingleRuleConfig(ServerCommandSource source, String ruleId, int rawValue, String msgKey) {
-		com.whale.ballsports.core.match.MatchRuleOption opt = MatchRuleRegistry.byId(ruleId);
+	private static com.mojang.brigadier.builder.LiteralArgumentBuilder<ServerCommandSource> buildSingleRuleSubcommand(
+			SportType sport, String literal, MatchRuleOption opt, String msgKey) {
+		return CommandManager.literal(literal)
+				.then(CommandManager.argument("value", IntegerArgumentType.integer(opt.minInt, opt.maxInt))
+						.executes(ctx -> executeSingleRuleConfig(
+								ctx.getSource(), sport, opt.id,
+								IntegerArgumentType.getInteger(ctx, "value"), msgKey)));
+	}
+
+	private static com.mojang.brigadier.builder.LiteralArgumentBuilder<ServerCommandSource> buildBoolRuleSubcommand(
+			SportType sport, String literal, MatchRuleOption opt, String msgKey) {
+		return CommandManager.literal(literal)
+				.then(CommandManager.argument("enabled", BoolArgumentType.bool())
+						.executes(ctx -> executeSingleRuleConfig(
+								ctx.getSource(), sport, opt.id,
+								BoolArgumentType.getBool(ctx, "enabled") ? 1 : 0, msgKey)));
+	}
+
+	private static int executeSingleRuleConfig(ServerCommandSource source, SportType explicitSport,
+											   String ruleId, int rawValue, String msgKey) {
+		MatchRuleOption opt = MatchRuleRegistry.byId(ruleId);
 		if (opt == null) {
 			return 0;
 		}
 		int clamped = opt.clampInt(rawValue);
-		BallSportsMatchConfig.setDefaultRuleInt(ruleId, clamped);
 		ServerWorld world = source.getWorld();
 		ScoreboardBlockEntity nearby = ScoreboardMatchRegistry.findBoardNear(world, source.getPosition());
-		if (nearby != null) {
-			nearby.applyRuleOptionInt(ruleId, clamped);
+		SportType targetSport = explicitSport != null ? explicitSport : (nearby != null ? nearby.getSportType() : null);
+		if (targetSport != null) {
+			BallSportsMatchConfig.setDefaultRuleInt(targetSport, ruleId, clamped);
+			ScoreboardMatchRegistry.propagateGlobalConfigToWaitingBoards(targetSport);
+		} else {
+			BallSportsMatchConfig.setDefaultRuleInt(ruleId, clamped);
+			for (SportType st : SportType.values()) {
+				ScoreboardMatchRegistry.propagateGlobalConfigToWaitingBoards(st);
+			}
 		}
-		source.sendFeedback(() -> Text.translatable(msgKey, clamped,
-				nearby != null ? 1 : 0).formatted(Formatting.AQUA), true);
+		boolean appliedNearby = false;
+		if (nearby != null && (explicitSport == null || nearby.getSportType() == explicitSport)) {
+			appliedNearby = nearby.applyRuleOptionInt(ruleId, clamped);
+		}
+		ModNetworking.broadcastMatchConfigSync(source.getServer());
+		final boolean updatedBoard = appliedNearby;
+		if (opt.kind == MatchRuleOption.ValueKind.BOOLEAN) {
+			Text stateTxt = Text.translatable(clamped != 0 ? "hud.ballsports.short.on" : "hud.ballsports.short.off");
+			source.sendFeedback(() -> Text.translatable(msgKey, stateTxt, updatedBoard ? 1 : 0).formatted(Formatting.AQUA), true);
+		} else {
+			source.sendFeedback(() -> Text.translatable(msgKey, clamped, updatedBoard ? 1 : 0).formatted(Formatting.AQUA), true);
+		}
 		return 1;
 	}
 
-	private static int executeSwitchTime(ServerCommandSource source, String target, int rawSeconds) {
+	private static int executeSwitchTime(ServerCommandSource source, SportType explicitSport, String target, int rawSeconds) {
 		int clamped = Math.max(MatchRuleSettings.MIN_SIDE_SWITCH_SECONDS,
 				Math.min(MatchRuleSettings.MAX_SIDE_SWITCH_SECONDS, rawSeconds));
 		boolean setGame = "both".equals(target) || "game".equals(target);
 		boolean setMid = "both".equals(target) || "midgame".equals(target);
-		if (setGame) {
-			BallSportsMatchConfig.setDefaultRuleInt(MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS.id, clamped);
-		}
-		if (setMid) {
-			BallSportsMatchConfig.setDefaultRuleInt(MatchRuleRegistry.MID_GAME_SWITCH_SECONDS.id, clamped);
-		}
 		ServerWorld world = source.getWorld();
 		ScoreboardBlockEntity nearby = ScoreboardMatchRegistry.findBoardNear(world, source.getPosition());
-		if (nearby != null) {
+		SportType targetSport = explicitSport != null ? explicitSport : (nearby != null ? nearby.getSportType() : null);
+		if (targetSport != null) {
 			if (setGame) {
-				nearby.applyRuleOptionInt(MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS.id, clamped);
+				BallSportsMatchConfig.setDefaultRuleInt(targetSport, MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS.id, clamped);
 			}
 			if (setMid) {
-				nearby.applyRuleOptionInt(MatchRuleRegistry.MID_GAME_SWITCH_SECONDS.id, clamped);
+				BallSportsMatchConfig.setDefaultRuleInt(targetSport, MatchRuleRegistry.MID_GAME_SWITCH_SECONDS.id, clamped);
+			}
+			ScoreboardMatchRegistry.propagateGlobalConfigToWaitingBoards(targetSport);
+		} else {
+			if (setGame) {
+				BallSportsMatchConfig.setDefaultRuleInt(MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS.id, clamped);
+			}
+			if (setMid) {
+				BallSportsMatchConfig.setDefaultRuleInt(MatchRuleRegistry.MID_GAME_SWITCH_SECONDS.id, clamped);
+			}
+			for (SportType st : SportType.values()) {
+				ScoreboardMatchRegistry.propagateGlobalConfigToWaitingBoards(st);
 			}
 		}
+		boolean appliedNearby = false;
+		if (nearby != null && (explicitSport == null || nearby.getSportType() == explicitSport)) {
+			if (setGame) {
+				appliedNearby |= nearby.applyRuleOptionInt(MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS.id, clamped);
+			}
+			if (setMid) {
+				appliedNearby |= nearby.applyRuleOptionInt(MatchRuleRegistry.MID_GAME_SWITCH_SECONDS.id, clamped);
+			}
+		}
+		ModNetworking.broadcastMatchConfigSync(source.getServer());
+		final boolean updatedBoard = appliedNearby;
 		String key = "both".equals(target)
 				? "message.ballsports.config.switchtime_both"
 				: ("game".equals(target)
 				? "message.ballsports.config.switchtime_game"
 				: "message.ballsports.config.switchtime_midgame");
 		source.sendFeedback(() -> Text.translatable(key, clamped,
-				nearby != null ? 1 : 0).formatted(Formatting.AQUA), true);
+				updatedBoard ? 1 : 0).formatted(Formatting.AQUA), true);
 		return 1;
 	}
 

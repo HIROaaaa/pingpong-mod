@@ -308,6 +308,18 @@ public final class ScoreboardMatchRegistry {
 		return Collections.unmodifiableSet(CLIENT_BOARDS);
 	}
 
+	/** 当全局默认配置变更时，刷新当前处于等待阶段且未手动覆写规则的同项目记分牌。 */
+	public static void propagateGlobalConfigToWaitingBoards(SportType sport) {
+		if (sport == null) {
+			return;
+		}
+		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
+			if (!board.isRemoved()) {
+				board.applyGlobalDefaultsIfNotCustomized(sport);
+			}
+		}
+	}
+
 	/** 在记分赛进行中判断球拍击球/回合结束时的裁判逻辑。 */
 	public static void notifyPointWon(PingPongBallEntity ball, int winnerTableSideSign, String reasonKey) {
 		if (ball == null || ball.getWorld().isClient) {

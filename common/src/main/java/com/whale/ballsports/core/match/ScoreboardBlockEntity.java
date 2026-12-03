@@ -88,7 +88,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private int matchMode = MODE_SINGLES;
 	private SportType sportType = SportType.PINGPONG;
 	private int targetPoints = 11;
-	private final MatchRuleSettings ruleSettings = MatchRuleSettings.fromGlobalDefaults();
+	private final MatchRuleSettings ruleSettings = MatchRuleSettings.fromGlobalDefaults(SportType.PINGPONG);
+	private boolean customRuleOverrides = false;
 	private int lastPointWinnerIndex = -1;
 	private UUID doublesServerUuid;
 	private UUID doublesReceiverUuid;
@@ -247,6 +248,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		nbt.putInt("SportType", this.sportType.id);
 		nbt.putInt("TargetPoints", this.targetPoints);
 		this.ruleSettings.writeToNbt(nbt);
+		nbt.putBoolean("CustomRules", this.customRuleOverrides);
 		nbt.putInt("LastPtWinner", this.lastPointWinnerIndex);
 		if (this.doublesServerUuid != null) {
 			nbt.putUuid("DoublesSrv", this.doublesServerUuid);
@@ -356,8 +358,21 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.doublesMode = (this.matchMode == MODE_DOUBLES);
 		this.sportType = nbt.contains("SportType") ? SportType.byId(nbt.getInt("SportType")) : SportType.PINGPONG;
 		int tp = nbt.getInt("TargetPoints");
-		this.targetPoints = (tp == 21 || tp == 50) ? tp : (this.sportType.isBadminton() ? 21 : 11);
-		this.ruleSettings.readFromNbt(nbt, MatchRuleSettings.fromGlobalDefaults());
+		this.targetPoints = (tp >= MatchRuleSettings.MIN_TARGET_POINTS && tp <= MatchRuleSettings.MAX_TARGET_POINTS)
+				? tp : this.sportType.defaultTargetPoints;
+		this.bestOf = Math.max(1, nbt.getInt("BestOf"));
+		this.ruleSettings.readFromNbt(nbt, MatchRuleSettings.fromGlobalDefaults(this.sportType));
+		if (!nbt.contains(MatchRuleRegistry.DEFAULT_TARGET_POINTS.nbtKey)) {
+			this.ruleSettings.setDefaultTargetPoints(this.targetPoints);
+		}
+		if (!nbt.contains(MatchRuleRegistry.DEFAULT_BEST_OF.nbtKey) && nbt.contains("BestOf")) {
+			this.ruleSettings.setDefaultBestOf(this.bestOf);
+		}
+		if (this.matchMode != MODE_NO_RULES) {
+			this.targetPoints = this.ruleSettings.getDefaultTargetPoints();
+		}
+		this.bestOf = this.ruleSettings.getDefaultBestOf();
+		this.customRuleOverrides = nbt.getBoolean("CustomRules");
 		this.lastPointWinnerIndex = nbt.contains("LastPtWinner") ? nbt.getInt("LastPtWinner") : -1;
 		this.doublesServerUuid = nbt.containsUuid("DoublesSrv") ? nbt.getUuid("DoublesSrv") : null;
 		this.doublesReceiverUuid = nbt.containsUuid("DoublesRcv") ? nbt.getUuid("DoublesRcv") : null;
@@ -562,6 +577,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		return this.ruleSettings.isStaminaEnabled();
 	}
 
+	public boolean isRefillStaminaBetweenGames() {
+		return this.ruleSettings.isRefillStaminaBetweenGames();
+	}
+
 	public MatchRuleSettings getRuleSettings() {
 		return this.ruleSettings;
 	}
@@ -614,9 +633,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.sportType = SportType.BADMINTON;
 		this.matchMode = MODE_SINGLES;
 		this.doublesMode = false;
-		this.targetPoints = 21;
-		this.bestOf = 3;
-		this.ruleSettings.setStaminaEnabled(true);
+		this.ruleSettings.copyFrom(BallSportsMatchConfig.defaultsCopy(SportType.BADMINTON));
+		this.targetPoints = this.ruleSettings.getDefaultTargetPoints();
+		this.bestOf = this.ruleSettings.getDefaultBestOf();
+		this.customRuleOverrides = false;
 		sync();
 	}
 
@@ -627,10 +647,24 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			reclaimAllMatchBalls((ServerWorld) this.world, false);
 		}
 		this.sportType = SportType.PINGPONG;
-		this.targetPoints = 11;
-		if (this.bestOf != 1 && this.bestOf != 3 && this.bestOf != 5) {
-			this.bestOf = 3;
+		this.ruleSettings.copyFrom(BallSportsMatchConfig.defaultsCopy(SportType.PINGPONG));
+		this.targetPoints = this.ruleSettings.getDefaultTargetPoints();
+		this.bestOf = this.ruleSettings.getDefaultBestOf();
+		this.customRuleOverrides = false;
+		sync();
+	}
+
+	/** 当全局默认配置更新且当前记分牌尚未手动覆盖规则时，在等待状态下同步最新默认规则。 */
+	public void applyGlobalDefaultsIfNotCustomized(SportType updatedSport) {
+		if (updatedSport == null || this.sportType != updatedSport
+				|| this.phase != PHASE_WAITING || this.customRuleOverrides) {
+			return;
 		}
+		this.ruleSettings.copyFrom(BallSportsMatchConfig.defaultsCopy(updatedSport));
+		if (this.matchMode != MODE_NO_RULES) {
+			this.targetPoints = this.ruleSettings.getDefaultTargetPoints();
+		}
+		this.bestOf = this.ruleSettings.getDefaultBestOf();
 		sync();
 	}
 
@@ -638,7 +672,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.matchMode == MODE_NO_RULES) {
 			return this.targetPoints;
 		}
-		return this.isBadmintonMode() ? 21 : 11;
+		return this.ruleSettings.getDefaultTargetPoints();
 	}
 
 	public int getTeamACount() {
@@ -1138,16 +1172,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			case 5: // 绑定附近女仆到 蓝1
 				bindNearbyMaid(serverWorld, actor, false, true);
 				break;
-			case 6: // 切换赛制（羽毛球 1/3 局，乒乓球 1/3/5 局）
+			case 6: // 切换赛制（1/3/5 局）
 				if (this.phase == PHASE_MATCH_OVER) {
 					resetMatch();
 				}
 				if (this.phase == PHASE_WAITING) {
-					if (this.isBadmintonMode()) {
-						this.bestOf = this.bestOf == 1 ? 3 : 1;
-					} else {
-						this.bestOf = this.bestOf == 1 ? 3 : (this.bestOf == 3 ? 5 : 1);
-					}
+					this.bestOf = this.bestOf == 1 ? 3 : (this.bestOf == 3 ? 5 : 1);
+					this.ruleSettings.setDefaultBestOf(this.bestOf);
+					this.customRuleOverrides = true;
 					sync();
 				}
 				break;
@@ -1157,24 +1189,28 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			case 8: // 允许/禁用自动切手
 				if (!isMatchActiveOrIntermission()) {
 					this.ruleSettings.stepOption(MatchRuleRegistry.ALLOW_AUTO_HAND.id, 1);
+					this.customRuleOverrides = true;
 					sync();
 				}
 				break;
 			case 9: // 允许/禁用自动倾角
 				if (!isMatchActiveOrIntermission()) {
 					this.ruleSettings.stepOption(MatchRuleRegistry.ALLOW_AUTO_TILT.id, 1);
+					this.customRuleOverrides = true;
 					sync();
 				}
 				break;
 			case 10: // 允许/禁用自动 A/D 变线
 				if (!isMatchActiveOrIntermission()) {
 					this.ruleSettings.stepOption(MatchRuleRegistry.ALLOW_AUTO_SIDE.id, 1);
+					this.customRuleOverrides = true;
 					sync();
 				}
 				break;
 			case 11: // 允许/禁用自动调力度
 				if (!isMatchActiveOrIntermission()) {
 					this.ruleSettings.stepOption(MatchRuleRegistry.ALLOW_AUTO_POWER.id, 1);
+					this.customRuleOverrides = true;
 					sync();
 				}
 				break;
@@ -1223,6 +1259,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 				if (this.phase == PHASE_WAITING && this.matchMode == MODE_NO_RULES) {
 					this.targetPoints = this.targetPoints == 11 ? 21 : (this.targetPoints == 21 ? 50 : 11);
+					this.customRuleOverrides = true;
 					sync();
 				}
 				break;
@@ -1241,6 +1278,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			case 21: // 规则开关：启用/关闭比赛体力机制
 				if (!isMatchActiveOrIntermission()) {
 					this.ruleSettings.stepOption(MatchRuleRegistry.STAMINA_ENABLED.id, 1);
+					this.customRuleOverrides = true;
 					sync();
 				}
 				break;
@@ -1275,10 +1313,13 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (opt.kind == MatchRuleOption.ValueKind.BOOLEAN && isMatchActiveOrIntermission()) {
 			return false;
 		}
+		int prevInt = opt.getInt(this.ruleSettings);
 		if (!this.ruleSettings.applyOptionInt(ruleId, rawValue)) {
 			return false;
 		}
-		onRuleOptionChangedLive(opt);
+		this.customRuleOverrides = true;
+		syncDerivedRuleFields(opt);
+		onRuleOptionChangedLive(opt, prevInt);
 		sync();
 		return true;
 	}
@@ -1291,13 +1332,24 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (opt.kind == MatchRuleOption.ValueKind.BOOLEAN && isMatchActiveOrIntermission()) {
 			return false;
 		}
+		int prevInt = opt.getInt(this.ruleSettings);
 		this.ruleSettings.stepOption(ruleId, direction);
-		onRuleOptionChangedLive(opt);
+		this.customRuleOverrides = true;
+		syncDerivedRuleFields(opt);
+		onRuleOptionChangedLive(opt, prevInt);
 		sync();
 		return true;
 	}
 
-	private void onRuleOptionChangedLive(MatchRuleOption opt) {
+	private void syncDerivedRuleFields(MatchRuleOption opt) {
+		if (opt == MatchRuleRegistry.DEFAULT_BEST_OF) {
+			this.bestOf = this.ruleSettings.getDefaultBestOf();
+		} else if (opt == MatchRuleRegistry.DEFAULT_TARGET_POINTS && this.matchMode != MODE_NO_RULES) {
+			this.targetPoints = this.ruleSettings.getDefaultTargetPoints();
+		}
+	}
+
+	private void onRuleOptionChangedLive(MatchRuleOption opt, int prevSec) {
 		if (this.phase != PHASE_INTERMISSION || !(this.world instanceof ServerWorld)) {
 			return;
 		}
@@ -1313,9 +1365,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		int newSec = opt.getInt(this.ruleSettings);
 		if (newSec <= 0) {
 			finishIntermission((ServerWorld) this.world);
-		} else if (this.intermissionTicksRemaining > newSec * 20) {
-			this.intermissionTicksRemaining = newSec * 20;
-			this.lastBroadcastWholeSecond = newSec;
+		} else {
+			int deltaTicks = (newSec - prevSec) * 20;
+			int updated = Math.max(1, Math.min(newSec * 20, this.intermissionTicksRemaining + deltaTicks));
+			this.intermissionTicksRemaining = updated;
+			this.lastBroadcastWholeSecond = (updated + 19) / 20;
 		}
 	}
 
@@ -1974,6 +2028,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	public void resetMatch() {
 		if (this.world instanceof ServerWorld) {
 			ScoreboardMatchRegistry.clearVictoryCelebrationForBoard((ServerWorld) this.world, this);
+			ScoreboardMatchRegistry.restoreParticipantsStaminaFull((ServerWorld) this.world, this);
 			reclaimAllMatchBalls((ServerWorld) this.world, false);
 		}
 		this.matchSession = null;
@@ -2101,13 +2156,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				+ " → " + scorerName + "（A 侧=" + this.sideSignA + "）"
 				+ " 比分 " + this.scoreA + ":" + this.scoreB);
 		playTableSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, pointToA ? 1.15F : 1.0F);
-		ScoreboardMatchRegistry.restoreParticipantsStaminaOnPoint(serverWorld, this);
 
 		int winPts = this.getTargetPoints();
 		int targetGames = (this.bestOf + 1) / 2;
 		boolean decidingGame = (this.gamesA == targetGames - 1 && this.gamesB == targetGames - 1);
 		boolean wonByLead = (this.scoreA >= winPts || this.scoreB >= winPts) && Math.abs(this.scoreA - this.scoreB) >= 2;
-		boolean wonByBadmintonCap = this.isBadmintonMode() && winPts <= SportType.BADMINTON.winPointsCap
+		boolean wonByBadmintonCap = this.isBadmintonMode() && winPts <= 21
 				&& (this.scoreA >= SportType.BADMINTON.winPointsCap || this.scoreB >= SportType.BADMINTON.winPointsCap)
 				&& this.scoreA != this.scoreB;
 		if (wonByLead || wonByBadmintonCap) {
@@ -2150,7 +2204,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				this.gameInitialServer = this.isBadmintonMode()
 						? (aWonGame ? 0 : 1)
 						: ((this.matchInitialServer + this.gamesA + this.gamesB) & 1);
-				ScoreboardMatchRegistry.restoreParticipantsStaminaFull(serverWorld, this);
+				if (isRefillStaminaBetweenGames()) {
+					ScoreboardMatchRegistry.restoreParticipantsStaminaFull(serverWorld, this);
+				}
 				if (this.isBadmintonMode()) {
 					broadcastNearby(Text.translatable("message.ballsports.scoreboard.badminton_switch_sides").formatted(Formatting.AQUA));
 				}

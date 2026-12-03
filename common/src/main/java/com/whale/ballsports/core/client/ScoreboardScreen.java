@@ -72,6 +72,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 	private ButtonWidget staminaToggleBtn;
 	private ButtonWidget staminaRateMinusBtn;
 	private ButtonWidget staminaRatePlusBtn;
+	private ButtonWidget refillBetweenToggleBtn;
 
 	private ButtonWidget backToMainBtn;
 
@@ -200,6 +201,9 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.staminaRatePlusBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("+25%"),
 						b -> stepBoardRule(MatchRuleRegistry.STAMINA_DRAIN_PERCENT, 1))
 				.dimensions(stepRightX - 2, top + 84, 30, 20).build());
+		this.refillBetweenToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(),
+						b -> toggleBoardRule(MatchRuleRegistry.REFILL_STAMINA_BETWEEN_GAMES))
+				.dimensions(ctrlX, top + 112, ctrlW, 20).build());
 
 		// 底部固定返回按钮
 		this.backToMainBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.scoreboard.back"), b -> {
@@ -221,6 +225,20 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		}
 		int cur = option.getInt(board.getRuleSettings());
 		int nextVal = option.stepValue(cur, direction);
+		option.setInt(board.getRuleSettings(), nextVal);
+		refreshButtons();
+		ModNetworking.sendScoreboardRule(this.handler.getBoardPos(), option.id, false, nextVal);
+	}
+
+	private void toggleBoardRule(MatchRuleOption option) {
+		ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
+		if (board == null || board.isMatchActiveOrIntermission()) {
+			return;
+		}
+		int cur = option.getInt(board.getRuleSettings());
+		int nextVal = cur == 0 ? 1 : 0;
+		option.setInt(board.getRuleSettings(), nextVal);
+		refreshButtons();
 		ModNetworking.sendScoreboardRule(this.handler.getBoardPos(), option.id, false, nextVal);
 	}
 
@@ -296,6 +314,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.staminaToggleBtn.visible = showStaminaTab;
 		this.staminaRateMinusBtn.visible = showStaminaTab;
 		this.staminaRatePlusBtn.visible = showStaminaTab;
+		this.refillBetweenToggleBtn.visible = showStaminaTab;
 
 		this.sportTypeBtn.active = waiting;
 		this.sportTypeBtn.setMessage(Text.translatable(badminton
@@ -331,12 +350,14 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.ruleSideToggleBtn.active = waiting;
 		this.rulePowerToggleBtn.active = waiting;
 		this.staminaToggleBtn.active = waiting;
+		this.refillBetweenToggleBtn.active = waiting;
 
 		this.ruleHandToggleBtn.setMessage(onOffBadge(board.isAllowAutoHand()));
 		this.ruleTiltToggleBtn.setMessage(onOffBadge(board.isAllowAutoTilt()));
 		this.ruleSideToggleBtn.setMessage(onOffBadge(board.isAllowAutoSide()));
 		this.rulePowerToggleBtn.setMessage(onOffBadge(board.isAllowAutoPower()));
 		this.staminaToggleBtn.setMessage(onOffBadge(board.isStaminaEnabled()));
+		this.refillBetweenToggleBtn.setMessage(onOffBadge(board.isRefillStaminaBetweenGames()));
 
 		int prepSec = board.getMatchStartPrepSeconds();
 		int gbSec = board.getGameBreakSwitchSeconds();
@@ -386,7 +407,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 			context.fill(left + 12, top + 46, left + this.backgroundWidth - 12, top + 176, 0xCC11151E);
 			context.drawBorder(left + 12, top + 46, this.backgroundWidth - 24, 130, 0xFF394254);
 
-			int rowCount = this.rulesTab == TAB_TIMERS ? 3 : (this.rulesTab == TAB_STAMINA ? 2 : 0);
+			int rowCount = this.rulesTab == TAB_TIMERS ? 3 : (this.rulesTab == TAB_STAMINA ? 3 : 0);
 			if (this.rulesTab == TAB_MATCH) {
 				ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
 				boolean badminton = board != null && board.isBadmintonMode();
@@ -461,9 +482,10 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 				drawRowTitle(context, "gui.ballsports.rules.label.stamina_enabled", 56);
 				drawRowTitle(context, "gui.ballsports.rules.label.stamina_drain_percent", 84);
 				drawStepperValue(context, MatchRuleRegistry.STAMINA_DRAIN_PERCENT.formatValueText(rules), 226, 84);
+				drawRowTitle(context, "gui.ballsports.rules.label.refill_stamina_games", 112);
 				context.drawCenteredTextWithShadow(this.textRenderer,
 						Text.translatable("gui.ballsports.rules.note.stamina").formatted(Formatting.GRAY),
-						this.backgroundWidth / 2, 126, 0xFFFFFF);
+						this.backgroundWidth / 2, 150, 0xFFFFFF);
 			}
 
 			Text footerHint = waiting
@@ -595,6 +617,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		} else if (this.rulesTab == TAB_STAMINA) {
 			if (isInRow(mouseY, top + 56)) tipKey = "gui.ballsports.rules.tip.stamina_enabled";
 			else if (isInRow(mouseY, top + 84)) tipKey = "gui.ballsports.rules.tip.stamina_drain_percent";
+			else if (isInRow(mouseY, top + 112)) tipKey = "gui.ballsports.rules.tip.refill_stamina_games";
 		}
 		if (tipKey != null) {
 			List<net.minecraft.text.OrderedText> lines = this.textRenderer.wrapLines(Text.translatable(tipKey), 190);
