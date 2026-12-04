@@ -360,9 +360,9 @@ public final class MaidGodlikeTactics {
 			memory.record(cu, cw, kind, rng);
 		}
 		if (kind == 0 || kind == 1) {
-			double degMin = netKillWindow ? -22.0 : (jumpSmash ? -18.0 : -10.0);
-			double degMax = netKillWindow ? 4.0 : 14.0;
-			double preferDeg = netKillWindow ? -10.0 : (jumpSmash ? -5.0 : 2.0);
+			double degMin = netKillWindow ? -34.0 : (jumpSmash ? -24.0 : -16.0);
+			double degMax = netKillWindow ? 8.0 : (jumpSmash ? 12.0 : 14.0);
+			double preferDeg = netKillWindow ? -14.0 : (jumpSmash ? -8.0 : -2.0);
 			return new BadmintonAttackPlan(cu, cw, degMin, degMax, preferDeg, 1.00, 0.18, GODLIKE_LINE_MARGIN, true, false);
 		}
 		if (kind == 2) {

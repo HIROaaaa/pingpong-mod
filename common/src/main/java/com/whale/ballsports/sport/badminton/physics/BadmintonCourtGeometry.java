@@ -507,6 +507,109 @@ public final class BadmintonCourtGeometry {
 				smashPhase, Math.max(RALLY_MIN_NET_CLEARANCE, minNetClear), 0.95, maxSafeU, maxSafeW, true, false, false, 2.0, true);
 	}
 
+	/**
+	 * 逆天难度（GODLIKE）专属暴扣/跳杀/网前扑杀求解器：
+	 * 开放更高初速档位（起跳/网前扑杀最高 3.65 格/tick，站立扣杀最高 3.15 格/tick），
+	 * 在严格满足 {@link #verifyRallyTrajectory}（过网 >= 0.18 且 100% 界内）前提下，
+	 * 优先选择初速最快、飞行耗时最短、弧线最尖锐的合法解。
+	 */
+	public static Vec3d solveMaidGodlikeSmashShot(Vec3d shuttlePos, Vec3d targetPoint, CourtSpec court, Vec3d oppDir,
+												  double degMin, double degMax, double preferDeg,
+												  boolean doubles, double minNetClear, double edgeMargin,
+												  boolean highExplosiveSmash) {
+		if (court == null || targetPoint == null) {
+			return solveMaidAttackShot(shuttlePos, targetPoint, court, oppDir, degMin, degMax, preferDeg,
+					true, doubles, minNetClear, edgeMargin);
+		}
+		double margin = MathHelper.clamp(edgeMargin, 0.42, 1.20);
+		double maxSafeU = court.halfAlong - margin;
+		double maxSafeW = court.halfAcross(doubles) - margin;
+		double safeClear = Math.max(RALLY_MIN_NET_CLEARANCE, minNetClear);
+		double maxSearchSpd = highExplosiveSmash ? 3.65 : 3.15;
+		double netTopY = court.floorY + court.netHeight;
+		double nudge = com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_NUDGE;
+		double lift = com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_LIFT;
+
+		double baseTargetU = targetPoint.subtract(court.center).dotProduct(oppDir);
+		double baseTargetW = targetPoint.subtract(court.center).dotProduct(court.wAxis());
+		double[] extraDepths = {0.0, 1.2, 2.4, 3.6};
+
+		Vec3d bestVel = null;
+		double bestScore = -1.0e9;
+
+		for (int ti = 0; ti < extraDepths.length; ti++) {
+			double candU = baseTargetU + extraDepths[ti];
+			if (ti > 0 && candU > maxSafeU - 0.10) {
+				continue;
+			}
+			candU = MathHelper.clamp(candU, 1.8, maxSafeU);
+			Vec3d tPt = court.center.add(oppDir.multiply(candU)).add(court.wAxis().multiply(baseTargetW));
+			Vec3d flatDelta = new Vec3d(tPt.x - shuttlePos.x, 0.0, tPt.z - shuttlePos.z);
+			double horizLen = flatDelta.length();
+			Vec3d horizUnit = horizLen > 1.0e-5 ? flatDelta.normalize() : oppDir;
+
+			for (double deg = degMin; deg <= degMax + 1.0e-4; deg += 1.0) {
+				double rad = Math.toRadians(deg);
+				double cosD = Math.cos(rad);
+				double sinD = Math.sin(rad);
+				Vec3d launchUnit = new Vec3d(horizUnit.x * cosD, sinD, horizUnit.z * cosD);
+				Vec3d simStart = shuttlePos.add(launchUnit.multiply(nudge)).add(0.0, lift, 0.0);
+				double simTargetDist = Math.hypot(tPt.x - simStart.x, tPt.z - simStart.z);
+
+				double lo = 0.55;
+				double hi = maxSearchSpd;
+				for (int iter = 0; iter < 15; iter++) {
+					double mid = 0.5 * (lo + hi);
+					Vec3d cand = launchUnit.multiply(mid);
+					Vec3d land = simulateLanding(simStart, cand, court, oppDir, netTopY, safeClear, true);
+					if (land == null) {
+						lo = mid;
+						continue;
+					}
+					Vec3d landWorld = court.center.add(oppDir.multiply(land.x)).add(court.wAxis().multiply(land.y));
+					double flownDist = Math.hypot(landWorld.x - simStart.x, landWorld.z - simStart.z);
+					if (flownDist < simTargetDist) {
+						lo = mid;
+					} else {
+						hi = mid;
+					}
+				}
+
+				double bisect = 0.5 * (lo + hi);
+				double[] speedChecks = {
+						bisect,
+						Math.min(maxSearchSpd, bisect * 1.15),
+						Math.min(maxSearchSpd, bisect * 1.32),
+						hi
+				};
+				for (double spd : speedChecks) {
+					Vec3d cand = launchUnit.multiply(spd);
+					Vec3d land = simulateLanding(simStart, cand, court, oppDir, netTopY, safeClear, true);
+					if (land == null || land.x < 0.95 || land.x > maxSafeU || Math.abs(land.y) > maxSafeW) {
+						continue;
+					}
+					if (!verifyRallyTrajectory(shuttlePos, cand, court, oppDir, true, maxSafeU, maxSafeW, RALLY_MIN_NET_CLEARANCE)) {
+						continue;
+					}
+					Vec3d landWorld = court.center.add(oppDir.multiply(land.x)).add(court.wAxis().multiply(land.y));
+					double err = Math.hypot(landWorld.x - targetPoint.x, landWorld.z - targetPoint.z);
+					double flightTicks = land.z;
+					double score = spd * 1.50 - flightTicks * 0.45 - err * 0.16;
+					if (score > bestScore) {
+						bestScore = score;
+						bestVel = cand;
+					}
+				}
+			}
+		}
+
+		if (bestVel != null) {
+			return bestVel;
+		}
+		return solveMaidAttackShot(shuttlePos, targetPoint, court, oppDir, degMin, degMax, preferDeg,
+				true, doubles, minNetClear, edgeMargin);
+	}
+
 	public static final double SERVE_MIN_NET_CLEARANCE = 0.25;
 
 	/**

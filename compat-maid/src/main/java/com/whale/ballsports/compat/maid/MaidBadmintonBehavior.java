@@ -1069,9 +1069,13 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 					court.center.x + oppDir.x * targetU + rightAxis.x * targetW,
 					court.floorY,
 					court.center.z + oppDir.z * targetU + rightAxis.z * targetW);
-			solvedVelocity = BadmintonCourtGeometry.solveMaidAttackShot(
-					sPos, targetPoint, court, oppDir, atk.degMin, atk.degMax, atk.preferDeg,
-					useSmash, doubles, atk.minNetClear, atk.edgeMargin);
+			solvedVelocity = useSmash
+					? BadmintonCourtGeometry.solveMaidGodlikeSmashShot(
+							sPos, targetPoint, court, oppDir, atk.degMin, atk.degMax, atk.preferDeg,
+							doubles, atk.minNetClear, atk.edgeMargin, jumpSmash || myU < 4.8)
+					: BadmintonCourtGeometry.solveMaidAttackShot(
+							sPos, targetPoint, court, oppDir, atk.degMin, atk.degMax, atk.preferDeg,
+							false, doubles, atk.minNetClear, atk.edgeMargin);
 		} else {
 			double dropProb = diff == MaidPingPongDifficulty.EASY ? 0.08
 					: (diff == MaidPingPongDifficulty.NORMAL ? 0.22

@@ -991,18 +991,22 @@ public class ShuttlecockEntity extends Entity {
 
 		ModNetworking.broadcastShuttleMotion(this);
 
-		float vol = actualJumpSmash ? 1.25F : (actualSmash ? 1.05F : (float) MathHelper.clamp(0.60 + 0.35 * hitPower, 0.55, 0.95));
-		float pitch = actualJumpSmash ? 1.85F : (actualSmash ? 1.65F : (float) MathHelper.clamp(1.25 + 0.30 * hitPower, 1.15, 1.60));
+		double hitSpd = finalVel.length();
+		boolean fastSmash = actualSmash && hitSpd >= 2.45;
+		float vol = actualJumpSmash ? 1.32F : (actualSmash ? (fastSmash ? 1.18F : 1.05F) : (float) MathHelper.clamp(0.60 + 0.35 * hitPower, 0.55, 0.95));
+		float pitch = actualJumpSmash ? (fastSmash ? 1.95F : 1.85F) : (actualSmash ? (fastSmash ? 1.78F : 1.65F) : (float) MathHelper.clamp(1.25 + 0.30 * hitPower, 1.15, 1.60));
 		this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
 				SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, vol * 0.75F, pitch);
 		if (actualSmash || actualJumpSmash) {
 			this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
-					SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.PLAYERS, actualJumpSmash ? 1.15F : 0.85F, 1.55F);
+					SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.PLAYERS,
+					actualJumpSmash ? 1.22F : (fastSmash ? 1.02F : 0.85F),
+					fastSmash ? 1.70F : 1.55F);
 			if (this.getWorld() instanceof ServerWorld) {
 				ServerWorld sw = (ServerWorld) this.getWorld();
 				sw.spawnParticles(actualJumpSmash ? ParticleTypes.FLAME : ParticleTypes.CRIT,
 						this.getX(), this.getY() + 0.14, this.getZ(),
-						actualJumpSmash ? 14 : 8, 0.12, 0.12, 0.12, 0.05);
+						actualJumpSmash ? (fastSmash ? 18 : 14) : (fastSmash ? 12 : 8), 0.12, 0.12, 0.12, 0.05);
 			}
 		}
 		return true;
