@@ -877,6 +877,11 @@ public final class ModNetworking {
 			}
 		}
 
+		if (hitConnected) {
+			state.lastPingPongWhiffTick = -1000L;
+		} else {
+			state.lastPingPongWhiffTick = now;
+		}
 		PaddlePoseTracker.broadcast(player.getServer(), player, true);
 		if (!hitConnected) {
 			// 空挥：只有声音
@@ -1001,6 +1006,11 @@ public final class ModNetworking {
 					state.smashMeter = Math.min(1.0F, state.smashMeter + gain);
 				}
 			}
+		}
+		if (hitOk) {
+			state.lastBadmintonWhiffTick = -1000L;
+		} else {
+			state.lastBadmintonWhiffTick = now;
 		}
 		PaddlePoseTracker.broadcast(player.getServer(), player, true);
 		if (!hitOk) {

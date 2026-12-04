@@ -3,10 +3,12 @@ package com.whale.ballsports.compat.maid;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
+import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.badminton.physics.BadmintonPhysics;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
@@ -592,6 +594,23 @@ public final class BadmintonPredictionCache {
 			} else if (distSq < minSepSq) {
 				double dist = Math.sqrt(distSq);
 				double factor = (minSep - dist) * 0.90;
+				pushX += (dx / dist) * factor;
+				pushZ += (dz / dist) * factor;
+			}
+		}
+		List<PlayerEntity> nearbyPlayers = world.getEntitiesByClass(PlayerEntity.class,
+				self.getBoundingBox().expand(3.2, 2.0, 3.2),
+				p -> !p.isSpectator() && p.isAlive() && BadmintonRacketItem.isHoldingPlayerRacket(p));
+		for (int i = 0; i < nearbyPlayers.size(); i++) {
+			PlayerEntity mate = nearbyPlayers.get(i);
+			double dx = (desired.x + pushX) - mate.getX();
+			double dz = (desired.z + pushZ) - mate.getZ();
+			double distSq = dx * dx + dz * dz;
+			if (distSq < 0.001) {
+				pushX += (self.getUuid().hashCode() & 1) == 0 ? 1.6 : -1.6;
+			} else if (distSq < minSepSq) {
+				double dist = Math.sqrt(distSq);
+				double factor = (minSep - dist);
 				pushX += (dx / dist) * factor;
 				pushZ += (dz / dist) * factor;
 			}

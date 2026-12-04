@@ -13,6 +13,7 @@ import com.whale.ballsports.core.registry.ModItems;
 import com.whale.ballsports.core.match.MatchBallHelper;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
+import com.whale.ballsports.core.server.PaddlePoseTracker;
 import com.whale.ballsports.sport.pingpong.physics.PingPongContact;
 import com.whale.ballsports.sport.pingpong.physics.PingPongPhysics;
 import com.whale.ballsports.core.util.PlayerHand;
@@ -24,6 +25,7 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.ai.brain.EntityLookTarget;
 import net.minecraft.entity.ai.brain.MemoryModuleType;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
@@ -92,6 +94,10 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	private int serveApproachTicks;
 	private StrokeType lastWindupSentStroke;
 	private long lastWindupSentTick = -100L;
+	private UUID claimBallUuid;
+	private int claimMotionRevision = -1;
+	private DoublesCoordination.TeamBallClaim activePingPongClaim = DoublesCoordination.TeamBallClaim.MAID_CLAIM;
+	private int partnerAwayTicks = 0;
 
 	public MaidPingPongBehavior() {
 		super(ImmutableMap.of(), 2400, 2400);
@@ -134,6 +140,10 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		this.serveSettleTicks = 0;
 		this.serveApproachTicks = 0;
 		this.lastWindupSentStroke = null;
+		this.claimBallUuid = null;
+		this.claimMotionRevision = -1;
+		this.activePingPongClaim = DoublesCoordination.TeamBallClaim.MAID_CLAIM;
+		this.partnerAwayTicks = 0;
 		MaidPingPongCompat.reclaimInvalidMatchBallsForMaid(maid);
 		forceBrakeAndStopNav(maid, true);
 		maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
@@ -428,6 +438,10 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			this.activeRallyBallUuid = null;
 			this.missedThisBall = false;
 			this.smoothedIntercept = null;
+			this.claimBallUuid = null;
+			this.claimMotionRevision = -1;
+			this.activePingPongClaim = DoublesCoordination.TeamBallClaim.MAID_CLAIM;
+			this.partnerAwayTicks = 0;
 			this.godlikeMemory.reset();
 			boolean isAssignedNoRulesServer = activeMatch != null && activeMatch.isNoRulesMode()
 					&& maid.getUuid().equals(activeMatch.getCurrentServerUuid());
@@ -537,6 +551,10 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			this.smoothedIntercept = null;
 			this.activeRallyBallUuid = null;
 			this.lastObservedBallHitter = null;
+			this.claimBallUuid = null;
+			this.claimMotionRevision = -1;
+			this.activePingPongClaim = DoublesCoordination.TeamBallClaim.MAID_CLAIM;
+			this.partnerAwayTicks = 0;
 			this.godlikeMemory.reset();
 			keepHomeRangeUnlocked(maid, table, readySpot, false);
 			moveMaidSafely(maid, table, readySpot, maidAxis, wAxis, groundY, effectiveMoveSpeed * 0.95F, detourPrefSide, true, false);
@@ -551,6 +569,10 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			this.yieldSpot = null;
 			this.activeRallyBallUuid = ball.getUuid();
 			this.missedThisBall = false;
+			this.claimBallUuid = ball.getUuid();
+			this.claimMotionRevision = -1;
+			this.activePingPongClaim = DoublesCoordination.TeamBallClaim.MAID_CLAIM;
+			this.partnerAwayTicks = 0;
 		}
 
 		UUID currentHitter = ball.getLastHitterUuid();
@@ -652,12 +674,66 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 						world, ball, table, this.maidSideSign, activeMatch, maid);
 				boolean expectedLocked = isDoublesMatch && activeMatch != null && activeMatch.getDoublesExpectedHitterUuid() != null;
 				boolean isStriker = expectedLocked ? myTurnToHit : (pred == null || maid.getUuid().equals(pred.primaryAssignee));
+				Vec3d interceptPos = ((pred != null && pred.interceptPos != null)
+						? pred.interceptPos
+						: ArenaBallPredictionCache.predictInterceptForSpec(
+								ball.getPos(), ballVel, ball.getSpin(), table, maidAxis, wAxis, groundY));
+				if (teammate instanceof PlayerEntity) {
+					PlayerEntity matePlayer = (PlayerEntity) teammate;
+					int motionRev = ball.getMotionRevision();
+					if (!ball.getUuid().equals(this.claimBallUuid) || motionRev != this.claimMotionRevision) {
+						this.claimBallUuid = ball.getUuid();
+						this.claimMotionRevision = motionRev;
+						this.activePingPongClaim = null;
+						this.partnerAwayTicks = 0;
+					}
+					long nowTick = world.getTime();
+					double hitU = interceptPos.subtract(tableCenter).dotProduct(maidAxis);
+					double hitRight = interceptPos.subtract(tableCenter).dotProduct(serverRight);
+					double mateU = matePlayer.getPos().subtract(tableCenter).dotProduct(maidAxis);
+					double mateRight = matePlayer.getPos().subtract(tableCenter).dotProduct(serverRight);
+					double pvx = matePlayer.getX() - matePlayer.prevX;
+					double pvz = matePlayer.getZ() - matePlayer.prevZ;
+					Vec3d pVelVec = matePlayer.getVelocity();
+					if (pVelVec.x * pVelVec.x + pVelVec.z * pVelVec.z > pvx * pvx + pvz * pvz) {
+						pvx = pVelVec.x;
+						pvz = pVelVec.z;
+					}
+					double playerHorizSpeed = Math.hypot(pvx, pvz);
+					double playerDist = Math.hypot(matePlayer.getX() - interceptPos.x, matePlayer.getZ() - interceptPos.z);
+					double maidDist = Math.hypot(maid.getX() - interceptPos.x, maid.getZ() - interceptPos.z);
+					double speedToward = DoublesCoordination.speedTowardTarget(
+							matePlayer.getX(), matePlayer.getZ(), pvx, pvz, interceptPos.x, interceptPos.z);
+					Vec3d mateLook = matePlayer.getRotationVec(1.0F);
+					double facingDot = DoublesCoordination.facingDotTarget(
+							matePlayer.getX(), matePlayer.getZ(), mateLook.x, mateLook.z, interceptPos.x, interceptPos.z);
+					boolean playerMovingToward = DoublesCoordination.isPlayerMovingTowardBall(playerDist, speedToward, facingDot);
+					PaddlePoseTracker.State mateState = matePlayer instanceof ServerPlayerEntity
+							? PaddlePoseTracker.get((ServerPlayerEntity) matePlayer)
+							: null;
+					boolean playerWhiffed = mateState != null
+							&& (nowTick - mateState.lastPingPongWhiffTick) >= 0L
+							&& (nowTick - mateState.lastPingPongWhiffTick) <= 10L
+							&& !matePlayer.getUuid().equals(ball.getLastHitterUuid());
+					boolean ballPastBehind = hitU > mateU + 0.65 && uBall > mateU + 0.35 && playerDist > 1.50;
+					int estTicksLeft = Math.min(25, Math.max(0, (int) Math.round(interceptPos.distanceTo(ballPos) / Math.max(0.22, ballVel.length()))));
+					double maidLaneSign = isRightLane ? 1.0 : -1.0;
+
+					DoublesCoordination.ClaimDecision decision = DoublesCoordination.decidePingPongDoublesClaim(
+							isDoublesMatch, expectedLocked, myTurnToHit,
+							playerDist, playerHorizSpeed, speedToward, playerMovingToward,
+							this.partnerAwayTicks, playerWhiffed, ballPastBehind,
+							maidDist, hitRight, maidLaneSign, estTicksLeft, this.activePingPongClaim);
+					this.activePingPongClaim = decision.claim;
+					this.partnerAwayTicks = decision.updatedAwayTicks;
+					if (decision.claim == DoublesCoordination.TeamBallClaim.RESCUE_OVERRIDE) {
+						this.reactionDelayTicks = 0;
+					}
+					isStriker = decision.canMaidChaseAndHit();
+				}
 				if (isStriker) {
-					Vec3d rawIntercept = ((pred != null && pred.interceptPos != null)
-							? pred.interceptPos
-							: ArenaBallPredictionCache.predictInterceptForSpec(
-									ball.getPos(), ballVel, ball.getSpin(), table, maidAxis, wAxis, groundY))
-							.subtract(serverRight.multiply(PADDLE_HAND_BODY_OFFSET));
+					myTurnToHit = true;
+					Vec3d rawIntercept = interceptPos.subtract(serverRight.multiply(PADDLE_HAND_BODY_OFFSET));
 					if (this.smoothedIntercept == null || rawIntercept.squaredDistanceTo(this.smoothedIntercept) > 0.03) {
 						this.smoothedIntercept = rawIntercept;
 					}
@@ -667,11 +743,9 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 					myTurnToHit = false;
 					this.smoothedIntercept = null;
 					double ballRight = ballPos.subtract(tableCenter).dotProduct(serverRight);
-					double mateRight = teammate != null ? teammate.getPos().subtract(tableCenter).dotProduct(serverRight) : laneOffset;
-					double clearDir = Math.abs(ballRight) > 0.20 ? (ballRight >= 0.0 ? -1.0 : 1.0) : (mateRight >= 0.0 ? -1.0 : 1.0);
-					Vec3d waitSpot = groundPoint(tableCenter
-							.add(maidAxis.multiply((table.halfAlong + 0.85) + 1.15))
-							.add(serverRight.multiply(clearDir * (table.halfAcross + 0.25))), groundY);
+					Vec3d waitSpot = computePingPongYieldWorldSpot(
+							table, teammate, ballRight, isRightLane ? 1.0 : -1.0,
+							maidAxis, serverRight, groundY, laneOffset);
 					moveMaidSafely(maid, table, waitSpot, maidAxis, wAxis, groundY, Math.max(effectiveMoveSpeed, 0.56F), detourPrefSide, true, false);
 				}
 			} else {
@@ -696,23 +770,30 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			}
 			keepHomeRangeUnlocked(maid, table, waitSpot, isNoRulesChaos);
 			if (!myTurnToHit && hasPartner) {
-				// 双打让位机制：刚击球后或当前轮到队友击球时，主动退后并向边线外侧让开中心击球通道
-				if (this.yieldCooldownTicks > 0 && this.yieldSpot != null) {
+				// 双打让位机制：刚击球后或当前轮到队友击球时，主动退后并向非击球侧让开 >= 1.6 格通道
+				double ballRight = ballPos.subtract(tableCenter).dotProduct(serverRight);
+				Vec3d humanYield = teammate != null
+						? computePingPongYieldWorldSpot(
+								table, teammate, ballRight, isRightLane ? 1.0 : -1.0,
+								maidAxis, serverRight, groundY, laneOffset)
+						: null;
+				if (humanYield != null) {
+					waitSpot = humanYield;
+				} else if (this.yieldCooldownTicks > 0 && this.yieldSpot != null) {
 					waitSpot = this.yieldSpot;
 				} else {
-					double ballRight = ballPos.subtract(tableCenter).dotProduct(serverRight);
-					double mateRight = teammate != null ? teammate.getPos().subtract(tableCenter).dotProduct(serverRight) : laneOffset;
+					double mateRight = laneOffset;
 					double clearDir = Math.abs(ballRight) > 0.20 ? (ballRight >= 0.0 ? -1.0 : 1.0) : (mateRight >= 0.0 ? -1.0 : 1.0);
 					waitSpot = groundPoint(tableCenter
 							.add(maidAxis.multiply((table.halfAlong + 0.85) + 1.05))
 							.add(serverRight.multiply(clearDir * (table.halfAcross + 0.10))), groundY);
 				}
 				waitSpeed = Math.max(effectiveMoveSpeed, 0.56F);
-				if (teammate != null && maid.squaredDistanceTo(teammate) < 2.25) {
+				if (teammate != null && maid.squaredDistanceTo(teammate) < (DoublesCoordination.PINGPONG_MIN_YIELD_SPACING * DoublesCoordination.PINGPONG_MIN_YIELD_SPACING)) {
 					Vec3d away = maid.getPos().subtract(teammate.getPos());
 					double awayHoriz = Math.hypot(away.x, away.z);
 					if (awayHoriz > 1.0e-4 && maid.isOnGround()) {
-						maid.addVelocity((away.x / awayHoriz) * 0.08, 0.0, (away.z / awayHoriz) * 0.08);
+						maid.addVelocity((away.x / awayHoriz) * 0.10, 0.0, (away.z / awayHoriz) * 0.10);
 						maid.velocityModified = true;
 					}
 				}
@@ -2100,6 +2181,19 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		}
 		double t = MathHelper.clamp(point.subtract(segStart).dotProduct(ab) / lenSq, 0.0, 1.0);
 		return point.distanceTo(segStart.add(ab.multiply(t)));
+	}
+
+	private static Vec3d computePingPongYieldWorldSpot(TableGeometry.TableSpec table, LivingEntity teammate,
+													   double ballRight, double maidLaneSign,
+													   Vec3d maidAxis, Vec3d serverRight, double groundY, double fallbackLane) {
+		Vec3d rel = teammate.getPos().subtract(table.center);
+		double mateU = rel.dotProduct(maidAxis);
+		double mateW = rel.dotProduct(serverRight);
+		double[] local = DoublesCoordination.computePingPongYieldSpot(
+				mateU, mateW, ballRight, maidLaneSign, table.halfAlong, table.halfAcross);
+		return groundPoint(table.center
+				.add(maidAxis.multiply(local[0]))
+				.add(serverRight.multiply(local[1])), groundY);
 	}
 
 	private static LivingEntity findSameSideTeammate(ServerWorld world, EntityMaid maid, Vec3d tableCenter,

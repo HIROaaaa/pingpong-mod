@@ -69,6 +69,9 @@ public final class PaddlePoseTracker {
 		public boolean pendingBadmintonServeUseCharge = false;
 		public float pendingBadmintonServePower = 0.5F;
 		public int pendingBadmintonServeTier = 5;
+		/** 玩家最近一次挥空时间（世界 tick），用于人机双打队友紧急兜底救球判定（击中后重置）。 */
+		public long lastBadmintonWhiffTick = -1000L;
+		public long lastPingPongWhiffTick = -1000L;
 
 		public boolean isSwinging(long now) {
 			return this.swingUntil > now;
