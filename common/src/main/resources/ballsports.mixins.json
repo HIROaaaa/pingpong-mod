@@ -1,0 +1,19 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "com.whale.ballsports.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [],
+	"client": [
+		"MinecraftClientMixin",
+		"MouseMixin",
+		"HeldItemRendererMixin",
+		"HeldItemRendererInvoker",
+		"PlayerEntityModelMixin",
+		"ModelPartAccessor",
+		"ModelPartBendCompatMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

@@ -1,7 +1,0 @@
-{
-	"multipart": [
-		{
-			"apply": { "model": "pingpong:block/giant_table_interior" }
-		}
-	]
-}

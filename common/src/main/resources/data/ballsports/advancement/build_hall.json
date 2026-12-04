@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:place_table",
+	"display": {
+		"icon": {
+			"id": "ballsports:pingpong_hall_builder"
+		},
+		"title": {
+			"translate": "advancement.pingpong.build_hall.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.build_hall.desc"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"built": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

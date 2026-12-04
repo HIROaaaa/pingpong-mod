@@ -52,10 +52,10 @@ subprojects {
 tasks.register('collectReleaseJars', Copy) {
 	dependsOn ':fabric:remapJar', ':neoforge:remapJar'
 	from(project(':fabric').layout.buildDirectory.dir('libs')) {
-		include "pingpong-${rootProject.mod_version}-mc${rootProject.minecraft_version}-fabric.jar"
+		include "ballsports-${rootProject.mod_version}-mc${rootProject.minecraft_version}-fabric.jar"
 	}
 	from(project(':neoforge').layout.buildDirectory.dir('libs')) {
-		include "pingpong-${rootProject.mod_version}-mc${rootProject.minecraft_version}-neoforge.jar"
+		include "ballsports-${rootProject.mod_version}-mc${rootProject.minecraft_version}-neoforge.jar"
 	}
 	into layout.buildDirectory.dir('libs')
 }

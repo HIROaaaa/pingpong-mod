@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "pingpong:pingpong_paddle"
+    "ballsports:pingpong_paddle",
+    "ballsports:badminton_racket"
   ]
 }

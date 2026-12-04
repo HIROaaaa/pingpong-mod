@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:win_match",
+	"display": {
+		"icon": {
+			"id": "ballsports:maid_pingpong_paddle"
+		},
+		"title": {
+			"translate": "advancement.pingpong.defeat_lunatic_maid.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.defeat_lunatic_maid.desc"
+		},
+		"frame": "challenge",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"defeated": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

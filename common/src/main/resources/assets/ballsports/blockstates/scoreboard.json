@@ -1,0 +1,8 @@
+{
+	"variants": {
+		"facing=north": { "model": "ballsports:block/scoreboard" },
+		"facing=east":  { "model": "ballsports:block/scoreboard", "y": 90 },
+		"facing=south": { "model": "ballsports:block/scoreboard", "y": 180 },
+		"facing=west":  { "model": "ballsports:block/scoreboard", "y": 270 }
+	}
+}

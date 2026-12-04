@@ -1,0 +1,33 @@
+{
+	"parent": "minecraft:block/block",
+	"textures": {
+		"particle": "ballsports:block/table_top",
+		"top": "ballsports:block/table_top",
+		"line": "ballsports:block/table_line",
+		"leg": "ballsports:block/table_leg"
+	},
+	"elements": [
+		{
+			"from": [0, 12, 0],
+			"to": [16, 15.2, 16],
+			"faces": {
+				"down": { "uv": [0, 0, 16, 16], "texture": "#leg" },
+				"north": { "uv": [0, 0, 16, 3.2], "texture": "#top", "cullface": "north" },
+				"south": { "uv": [0, 0, 16, 3.2], "texture": "#top", "cullface": "south" },
+				"west": { "uv": [0, 0, 16, 3.2], "texture": "#top", "cullface": "west" },
+				"east": { "uv": [0, 0, 16, 3.2], "texture": "#top", "cullface": "east" }
+			}
+		},
+		{
+			"from": [0, 15.2, 0],
+			"to": [16, 16, 16],
+			"faces": {
+				"up": { "uv": [0, 0, 16, 16], "texture": "#line", "cullface": "up" },
+				"north": { "uv": [0, 0, 16, 0.8], "texture": "#line", "cullface": "north" },
+				"south": { "uv": [0, 0, 16, 0.8], "texture": "#line", "cullface": "south" },
+				"west": { "uv": [0, 0, 16, 0.8], "texture": "#line", "cullface": "west" },
+				"east": { "uv": [0, 0, 16, 0.8], "texture": "#line", "cullface": "east" }
+			}
+		}
+	]
+}

@@ -1,0 +1,53 @@
+{
+	"parent": "block/block",
+	"textures": {
+		"board": "ballsports:block/scoreboard",
+		"particle": "ballsports:block/scoreboard"
+	},
+	"elements": [
+		{
+			"name": "base",
+			"from": [1.5, 0, 5],
+			"to": [14.5, 2, 11],
+			"faces": {
+				"north": { "uv": [0, 12, 16, 16], "texture": "#board" },
+				"south": { "uv": [0, 12, 16, 16], "texture": "#board" },
+				"west":  { "uv": [0, 12, 6, 16], "texture": "#board" },
+				"east":  { "uv": [0, 12, 6, 16], "texture": "#board" },
+				"up":    { "uv": [0, 12, 16, 16], "texture": "#board" },
+				"down":  { "uv": [0, 12, 16, 16], "texture": "#board" }
+			}
+		},
+		{
+			"name": "display_frame",
+			"from": [1.5, 2, 5.2],
+			"to": [14.5, 13, 10.8],
+			"faces": {
+				"north": { "uv": [0, 0, 16, 12], "texture": "#board" },
+				"south": { "uv": [0, 0, 16, 12], "texture": "#board" },
+				"west":  { "uv": [0, 0, 2, 12], "texture": "#board" },
+				"east":  { "uv": [14, 0, 16, 12], "texture": "#board" },
+				"up":    { "uv": [0, 0, 16, 2], "texture": "#board" },
+				"down":  { "uv": [0, 10, 16, 12], "texture": "#board" }
+			}
+		}
+	],
+	"display": {
+		"gui": {
+			"rotation": [24, 38, 0],
+			"translation": [0, 1.5, 0],
+			"scale": [0.75, 0.75, 0.75]
+		},
+		"ground": {
+			"scale": [0.45, 0.45, 0.45]
+		},
+		"thirdperson_righthand": {
+			"rotation": [65, 35, 0],
+			"scale": [0.55, 0.55, 0.55]
+		},
+		"firstperson_righthand": {
+			"rotation": [0, 135, 0],
+			"scale": [0.5, 0.5, 0.5]
+		}
+	}
+}

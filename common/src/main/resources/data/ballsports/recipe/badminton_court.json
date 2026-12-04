@@ -1,0 +1,23 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern": [
+		"GWG",
+		"SSS",
+		"GWG"
+	],
+	"key": {
+		"G": {
+			"item": "ballsports:green_court_floor"
+		},
+		"W": {
+			"item": "ballsports:white_court_floor"
+		},
+		"S": {
+			"item": "minecraft:string"
+		}
+	},
+	"result": {
+		"id": "ballsports:badminton_court",
+		"count": 1
+	}
+}

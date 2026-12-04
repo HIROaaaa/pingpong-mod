@@ -1,0 +1,155 @@
+{
+	"multipart": [
+		{
+			"apply": {
+				"model": "ballsports:block/badminton_court_base"
+			}
+		},
+		{
+			"when": {
+				"along_x": true,
+				"u_band": 0
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_z_neg_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": true,
+				"u_band": "1|8"
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_z_center"
+			}
+		},
+		{
+			"when": {
+				"along_x": true,
+				"u_band": 3
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_z_neg_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": true,
+				"u_band": 6
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_z_pos_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": true,
+				"u_band": 9
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_z_pos_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": true,
+				"v_band": "0|1"
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_x_neg_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": true,
+				"u_band": "0|1|2|7|8|9",
+				"v_band": 2
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_x_center"
+			}
+		},
+		{
+			"when": {
+				"along_x": true,
+				"v_band": "3|4"
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_x_pos_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": false,
+				"u_band": 0
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_x_neg_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": false,
+				"u_band": "1|8"
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_x_center"
+			}
+		},
+		{
+			"when": {
+				"along_x": false,
+				"u_band": 3
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_x_neg_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": false,
+				"u_band": 6
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_x_pos_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": false,
+				"u_band": 9
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_x_pos_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": false,
+				"v_band": "0|1"
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_z_neg_edge"
+			}
+		},
+		{
+			"when": {
+				"along_x": false,
+				"u_band": "0|1|2|7|8|9",
+				"v_band": 2
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_z_center"
+			}
+		},
+		{
+			"when": {
+				"along_x": false,
+				"v_band": "3|4"
+			},
+			"apply": {
+				"model": "ballsports:block/badminton_line_z_pos_edge"
+			}
+		}
+	]
+}

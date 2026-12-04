@@ -1,0 +1,6 @@
+{
+	"parent": "block/cube_all",
+	"textures": {
+		"all": "ballsports:block/badminton_court_green"
+	}
+}

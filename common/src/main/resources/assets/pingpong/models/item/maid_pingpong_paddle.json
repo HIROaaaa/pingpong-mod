@@ -1,7 +1,0 @@
-{
-	"parent": "pingpong:item/pingpong_paddle_v7",
-	"textures": {
-		"particle": "pingpong:item/maid_pingpong_paddle",
-		"layer0": "pingpong:item/maid_pingpong_paddle"
-	}
-}

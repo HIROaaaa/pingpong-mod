@@ -57,7 +57,7 @@ jar {
 	}
 	manifest {
 		attributes(
-				'Specification-Title': 'pingpong',
+				'Specification-Title': 'ballsports',
 				'Specification-Vendor': 'whale',
 				'Specification-Version': '1',
 				'Implementation-Title': rootProject.archives_base_name,

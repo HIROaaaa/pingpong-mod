@@ -1,0 +1,28 @@
+{
+	"multipart": [
+		{
+			"when": {
+				"OR": [
+					{ "u_band": "0" },
+					{ "u_band": "4" },
+					{ "v_band": "0" },
+					{ "v_band": "2" }
+				]
+			},
+			"apply": { "model": "ballsports:block/giant_table_edge" }
+		},
+		{
+			"when": {
+				"AND": [
+					{ "u_band": "1|2|3" },
+					{ "v_band": "1" }
+				]
+			},
+			"apply": { "model": "ballsports:block/giant_table_interior" }
+		},
+		{
+			"when": { "has_leg": "true" },
+			"apply": { "model": "ballsports:block/giant_table_leg" }
+		}
+	]
+}
