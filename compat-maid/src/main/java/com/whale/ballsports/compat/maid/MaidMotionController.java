@@ -18,13 +18,15 @@ import net.minecraft.util.math.Vec3d;
 public final class MaidMotionController {
 
 	public static final double STOP_DIST = 0.95;
+	public static final double STOP_DIST_CHASE = 0.50;
 	public static final double RESUME_DIST = 1.65;
+	public static final double RESUME_DIST_CHASE = 1.15;
 	public static final double DECAY_MID_DIST = 2.00;
 	public static final double FULL_SPEED_DIST = 4.00;
 	public static final float MID_SPEED_CAP = 1.05F;
 	public static final float NEAR_SPEED_CAP = 0.68F;
 	public static final double JITTER_DEADZONE_IDLE = 0.45;
-	public static final double JITTER_DEADZONE_CHASE = 0.22;
+	public static final double JITTER_DEADZONE_CHASE = 0.18;
 	public static final double LOOK_LOCK_DIST = 2.50;
 
 	public static final class MotionState {
@@ -44,6 +46,10 @@ public final class MaidMotionController {
 
 	/** 距离分段平滑限速：保证近点绝不以 >1.0F 满速冲过目标点导致高速绕圈。 */
 	public static float computeStagedSpeed(double dist, float desiredSpeed) {
+		return computeStagedSpeed(dist, desiredSpeed, STOP_DIST);
+	}
+
+	public static float computeStagedSpeed(double dist, float desiredSpeed, double stopDist) {
 		if (dist >= FULL_SPEED_DIST) {
 			return desiredSpeed;
 		}
@@ -52,10 +58,10 @@ public final class MaidMotionController {
 			float midCap = Math.min(desiredSpeed, MID_SPEED_CAP);
 			return MathHelper.lerp(frac, midCap, desiredSpeed);
 		}
-		if (dist >= STOP_DIST) {
-			float frac = (float) ((dist - STOP_DIST) / (DECAY_MID_DIST - STOP_DIST));
+		if (dist >= stopDist) {
+			float frac = (float) ((dist - stopDist) / Math.max(0.15, DECAY_MID_DIST - stopDist));
 			float lowCap = Math.min(desiredSpeed, NEAR_SPEED_CAP);
-			float nearFloor = Math.min(lowCap, 0.36F);
+			float nearFloor = Math.min(lowCap, stopDist < 0.70 ? 0.28F : 0.36F);
 			return MathHelper.lerp(frac, nearFloor, lowCap);
 		}
 		return 0.0F;
@@ -64,7 +70,12 @@ public final class MaidMotionController {
 	/** 速度前瞻：当女仆紧邻目标且下一步速度向量即将跨过目标点时提前触发急停。 */
 	public static boolean willOvershootTarget(double curX, double curZ, double velX, double velZ,
 											  double targetX, double targetZ, double dist) {
-		if (dist >= 1.12) {
+		return willOvershootTarget(curX, curZ, velX, velZ, targetX, targetZ, dist, STOP_DIST);
+	}
+
+	public static boolean willOvershootTarget(double curX, double curZ, double velX, double velZ,
+											  double targetX, double targetZ, double dist, double stopDist) {
+		if (dist >= stopDist + 0.20) {
 			return false;
 		}
 		double speedSq = velX * velX + velZ * velZ;
@@ -108,7 +119,8 @@ public final class MaidMotionController {
 							   boolean chasing, boolean usePathfinder, MotionState state) {
 		maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
 
-		double resumeLim = chasing ? RESUME_DIST : (RESUME_DIST + 0.15);
+		double stopDist = chasing ? STOP_DIST_CHASE : STOP_DIST;
+		double resumeLim = chasing ? RESUME_DIST_CHASE : (RESUME_DIST + 0.15);
 		Vec3d dest = rawDest;
 		if (!usePathfinder && state.frozenTarget != null) {
 			if (state.settled) {
@@ -131,14 +143,14 @@ public final class MaidMotionController {
 
 		double dist = horizDist(maid.getPos(), dest);
 		Vec3d vel = maid.getVelocity();
-		boolean overshoot = willOvershootTarget(maid.getX(), maid.getZ(), vel.x, vel.z, dest.x, dest.z, dist);
-		if (!usePathfinder && (dist < STOP_DIST || (state.settled && dist <= resumeLim) || overshoot)) {
+		boolean overshoot = willOvershootTarget(maid.getX(), maid.getZ(), vel.x, vel.z, dest.x, dest.z, dist, stopDist);
+		if (!usePathfinder && (dist < stopDist || (state.settled && dist <= resumeLim) || overshoot)) {
 			state.settled = true;
 			state.lastNavTarget = null;
 			forceBrakeAndStopNav(maid, true);
 			return;
 		}
-		if (usePathfinder && dist < STOP_DIST) {
+		if (usePathfinder && dist < stopDist) {
 			state.settled = true;
 			state.lastNavTarget = null;
 			forceBrakeAndStopNav(maid, true);
@@ -146,7 +158,7 @@ public final class MaidMotionController {
 		}
 
 		state.settled = false;
-		float stagedSpeed = computeStagedSpeed(dist, desiredSpeed);
+		float stagedSpeed = computeStagedSpeed(dist, desiredSpeed, stopDist);
 		if (usePathfinder) {
 			if (maid.getNavigation().isIdle()
 					|| state.lastNavTarget == null

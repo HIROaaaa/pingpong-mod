@@ -476,6 +476,9 @@ public final class BadmintonCourtGeometry {
 		return velocity;
 	}
 
+	public static final double RALLY_MIN_NET_CLEARANCE = 0.18;
+	public static final double NET_POST_EXTRA_HEIGHT = 0.044;
+
 	/**
 	 * 女仆专用精确二分弹道求解器：
 	 * 严格使用与 {@link BadmintonPhysics#stepVelocity} 完全一致的气动阻力积分 + HIT_NUDGE 偏移，
@@ -487,22 +490,24 @@ public final class BadmintonCourtGeometry {
 		double maxSafeU = court != null ? court.halfAlong - 0.85 : 11.65;
 		double maxSafeW = court != null ? court.halfAcross(doubles) - 0.72 : 4.78;
 		return solveShotCore(shuttlePos, targetPoint, court, oppDir, degMin, degMax, preferDeg,
-				smashPhase, smashPhase ? 0.12 : 0.28, 1.55, maxSafeU, maxSafeW, true, false, false);
+				smashPhase, smashPhase ? 0.18 : 0.28, 1.55, maxSafeU, maxSafeW, true, false, false, 2.0, true);
 	}
 
 	/**
-	 * 逆天难度 / 高阶贴线专用求解器：允许指定低过网净空与紧贴边线余量（仍严守有效界内）。
+	 * 逆天难度 / 高阶贴线专用求解器：强制安全过网净空（>= 0.18 格）与边线余量，并通过前向校验消除网侧擦网。
 	 */
 	public static Vec3d solveMaidAttackShot(Vec3d shuttlePos, Vec3d targetPoint, CourtSpec court, Vec3d oppDir,
 											double degMin, double degMax, double preferDeg,
 											boolean smashPhase, boolean doubles,
 											double minNetClear, double edgeMargin) {
-		double margin = MathHelper.clamp(edgeMargin, 0.35, 1.20);
+		double margin = MathHelper.clamp(edgeMargin, 0.42, 1.20);
 		double maxSafeU = (court != null ? court.halfAlong : COURT_HALF_ALONG) - margin;
 		double maxSafeW = (court != null ? court.halfAcross(doubles) : COURT_HALF_ACROSS_SINGLES) - margin;
 		return solveShotCore(shuttlePos, targetPoint, court, oppDir, degMin, degMax, preferDeg,
-				smashPhase, Math.max(0.06, minNetClear), 0.95, maxSafeU, maxSafeW, true, false, false);
+				smashPhase, Math.max(RALLY_MIN_NET_CLEARANCE, minNetClear), 0.95, maxSafeU, maxSafeW, true, false, false, 2.0, true);
 	}
+
+	public static final double SERVE_MIN_NET_CLEARANCE = 0.25;
 
 	/**
 	 * 女仆发球专用弹道求解器（零 HIT_NUDGE 二次偏移，严格命中斜对角且不踩前/后发球线）。
@@ -510,11 +515,161 @@ public final class BadmintonCourtGeometry {
 	public static Vec3d solveMaidServe(Vec3d launchOrigin, Vec3d targetPoint, CourtSpec court, Vec3d oppDir,
 									   double degMin, double degMax, double preferDeg,
 									   boolean doubles, boolean expectRightBox) {
-		double minSafeU = FRONT_SERVICE_LINE_U + 0.50;
-		double maxSafeU = (doubles ? DOUBLES_LONG_SERVICE_LINE_U : (court != null ? court.halfAlong : COURT_HALF_ALONG)) - 0.75;
-		double maxSafeW = (court != null ? court.halfAcross(doubles) : COURT_HALF_ACROSS_SINGLES) - 0.65;
-		return solveShotCore(launchOrigin, targetPoint, court, oppDir, degMin, degMax, preferDeg,
-				false, 0.24, minSafeU, maxSafeU, maxSafeW, false, true, expectRightBox);
+		return solveMaidServe(null, launchOrigin, targetPoint, court, oppDir,
+				degMin, degMax, preferDeg, true, doubles, expectRightBox);
+	}
+
+	/**
+	 * 女仆发球专用弹道求解器（含真实物理前向模拟校验 + 不足 {@code netHeight + 0.25} 自动抬角重算）：
+	 * 当传入 {@code serverPos} 时，按 {@code ShuttlecockEntity.launchUnderhandServe} 的实际出球坐标进行校验。
+	 */
+	public static Vec3d solveMaidServe(Vec3d serverPos, Vec3d launchOrigin, Vec3d targetPoint,
+									   CourtSpec court, Vec3d oppDir,
+									   double degMin, double degMax, double preferDeg,
+									   boolean backhandStyle, boolean doubles, boolean expectRightBox) {
+		if (court == null || targetPoint == null) {
+			return new Vec3d(0.0, 0.52, 0.85);
+		}
+		int oppSide = court.sideSignOf(court.center.add(oppDir));
+		int serverSide = -oppSide;
+		double minSafeU = FRONT_SERVICE_LINE_U + 0.45;
+		double maxSafeU = (doubles ? DOUBLES_LONG_SERVICE_LINE_U : court.halfAlong) - 0.65;
+		double maxSafeW = court.halfAcross(doubles) - 0.55;
+
+		double[][] brackets = {
+				{degMin, degMax, preferDeg},
+				{Math.max(degMin, 24.0), Math.max(degMax, 38.0), Math.max(preferDeg, 29.0)},
+				{30.0, 48.0, 38.0},
+				{36.0, 58.0, 46.0}
+		};
+		for (int b = 0; b < brackets.length; b++) {
+			double bMin = brackets[b][0];
+			double bMax = brackets[b][1];
+			double bPref = brackets[b][2];
+			if (bMin > bMax) {
+				continue;
+			}
+			Vec3d cand = solveShotCore(launchOrigin, targetPoint, court, oppDir, bMin, bMax, bPref,
+					false, 0.30, minSafeU, maxSafeU, maxSafeW, false, true, expectRightBox, 1.0);
+			Vec3d actualOrigin = serverPos != null
+					? computeMaidServeSpawnPos(serverPos, cand, backhandStyle)
+					: launchOrigin;
+			if (verifyServeTrajectory(actualOrigin, cand, court, oppDir, serverSide, doubles, expectRightBox)) {
+				return cand;
+			}
+		}
+
+		// 保底重算：若目标贴近极端死角或站位偏前导致上述角域未过检，用安全对角中区目标重新抬角求解并前向验证
+		Vec3d oppRightAxis = court.serviceRightAxis(-serverSide);
+		double safeMidU = doubles ? 6.20 : 6.80;
+		double safeMidW = (expectRightBox ? 1.0 : -1.0) * Math.min(2.40, court.halfAcross(doubles) - 1.15);
+		Vec3d safeTarget = court.center.add(oppDir.multiply(safeMidU)).add(oppRightAxis.multiply(safeMidW));
+		Vec3d flatDelta = new Vec3d(safeTarget.x - launchOrigin.x, 0.0, safeTarget.z - launchOrigin.z);
+		Vec3d safeHoriz = flatDelta.lengthSquared() > 1.0e-6 ? flatDelta.normalize() : oppDir;
+		for (double deg = 26.0; deg <= 58.0; deg += 2.0) {
+			double rad = Math.toRadians(deg);
+			Vec3d unit = new Vec3d(safeHoriz.x * Math.cos(rad), Math.sin(rad), safeHoriz.z * Math.cos(rad));
+			for (double spd = 0.62; spd <= 1.85; spd += 0.05) {
+				Vec3d cand = unit.multiply(spd);
+				Vec3d actualOrigin = serverPos != null
+						? computeMaidServeSpawnPos(serverPos, cand, backhandStyle)
+						: launchOrigin;
+				if (verifyServeTrajectory(actualOrigin, cand, court, oppDir, serverSide, doubles, expectRightBox)) {
+					return cand;
+				}
+			}
+		}
+		return new Vec3d(safeHoriz.x * 0.80, 0.72, safeHoriz.z * 0.80);
+	}
+
+	/** 与 {@code ShuttlecockEntity.launchUnderhandServe} 100% 一致的实际出生坐标计算。 */
+	public static Vec3d computeMaidServeSpawnPos(Vec3d serverPos, Vec3d velocity, boolean backhandStyle) {
+		Vec3d flat = new Vec3d(velocity.x, 0.0, velocity.z);
+		flat = flat.lengthSquared() < 1.0e-6 ? new Vec3d(0.0, 0.0, 1.0) : flat.normalize();
+		Vec3d rightFlat = new Vec3d(-flat.z, 0.0, flat.x);
+		double spawnY = serverPos.y + (backhandStyle ? 0.96 : 0.88);
+		double sideOffset = backhandStyle ? 0.0 : 0.25;
+		double fwdOffset = backhandStyle ? 0.50 : 0.45;
+		return new Vec3d(
+				serverPos.x + flat.x * fwdOffset + rightFlat.x * sideOffset,
+				spawnY,
+				serverPos.z + flat.z * fwdOffset + rightFlat.z * sideOffset);
+	}
+
+	/**
+	 * 发球真实物理前向模拟校验（与 {@code ShuttlecockEntity} 阻力/重力/子步完全一致）：
+	 * 1) 经过球网平面（|u| <= 0.20）时严格高于 {@code netHeight + 0.25}；
+	 * 2) 落点严格进入对方斜对角有效发球区（单打 3.5~12.5、双打 3.5~11.0，含安全边距）。
+	 */
+	public static boolean verifyServeTrajectory(Vec3d startPos, Vec3d startVel, CourtSpec court,
+												 Vec3d oppDir, int serverSide,
+												 boolean doubles, boolean expectRightBox) {
+		if (startPos == null || startVel == null || court == null) {
+			return false;
+		}
+		if (startVel.dotProduct(oppDir) <= 0.12) {
+			return false;
+		}
+		double minRequiredYAtNet = court.floorY + court.netHeight + SERVE_MIN_NET_CLEARANCE;
+		Vec3d p = startPos;
+		Vec3d v = startVel;
+		boolean crossedNet = false;
+		for (int t = 0; t < BadmintonPhysics.MAX_PREDICTION_TICKS; t++) {
+			Vec3d prev = p;
+			v = BadmintonPhysics.stepVelocity(v, false);
+			int steps = BadmintonPhysics.computeSubstepCount(v);
+			if (steps <= 0) {
+				return false;
+			}
+			Vec3d step = v.multiply(1.0 / steps);
+			for (int i = 0; i < steps; i++) {
+				Vec3d prevSub = p;
+				p = p.add(step);
+				double subU = p.subtract(court.center).dotProduct(oppDir);
+				if (Math.abs(subU) <= 0.20 && p.y <= minRequiredYAtNet) {
+					return false;
+				}
+				if (p.y <= court.floorY) {
+					if (!crossedNet) {
+						return false;
+					}
+					double denom = prevSub.y - p.y;
+					double alpha = denom > 1.0e-6 ? MathHelper.clamp((prevSub.y - court.floorY) / denom, 0.0, 1.0) : 1.0;
+					Vec3d landPos = prevSub.lerp(p, alpha);
+					Vec3d rel = landPos.subtract(court.center);
+					double oppU = rel.dotProduct(oppDir);
+					double absW = Math.abs(rel.dotProduct(court.wAxis()));
+					double maxU = (doubles ? DOUBLES_LONG_SERVICE_LINE_U : court.halfAlong) - 0.15;
+					double maxW = court.halfAcross(doubles) - 0.15;
+					if (oppU < FRONT_SERVICE_LINE_U + 0.15 || oppU > maxU || absW > maxW) {
+						return false;
+					}
+					ServeJudgment sj = judgeServeLanding(court, landPos, serverSide, expectRightBox, doubles, 0.0);
+					if (!sj.inBounds) {
+						return false;
+					}
+					double oppRight = rel.dotProduct(court.serviceRightAxis(-serverSide));
+					return expectRightBox ? (oppRight >= 0.15) : (oppRight <= -0.15);
+				}
+			}
+			double prevU = prev.subtract(court.center).dotProduct(oppDir);
+			double curU = p.subtract(court.center).dotProduct(oppDir);
+			if (!crossedNet && curU >= -0.10) {
+				double denom = curU - prevU;
+				double frac = Math.abs(denom) > 1.0e-6 ? MathHelper.clamp(-prevU / denom, 0.0, 1.0) : 1.0;
+				double yAtNet = MathHelper.lerp(frac, prev.y, p.y);
+				if (yAtNet <= minRequiredYAtNet) {
+					return false;
+				}
+				if (curU >= 0.20) {
+					crossedNet = true;
+				}
+			}
+			if (p.y < court.floorY - 2.0) {
+				return false;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -524,25 +679,67 @@ public final class BadmintonCourtGeometry {
 		double maxOutU = (court != null ? court.halfAlong : COURT_HALF_ALONG) + 2.4;
 		double maxOutW = (court != null ? court.halfAcross(doubles) : COURT_HALF_ACROSS_SINGLES) + 2.0;
 		return solveShotCore(shuttlePos, targetOutPoint, court, oppDir, 22.0, 44.0, 32.0,
-				false, 0.22, 1.5, maxOutU, maxOutW, true, false, false);
+				false, 0.24, 1.5, maxOutU, maxOutW, true, false, false, 2.0);
 	}
 
 	/**
-	 * 失误专用下网/挂网求解器：瞄准球网中下部真实撞网落于己方半场。
+	 * 失误专用下网/挂网求解器：严格模拟弹道，确保球真实撞上球网中上部网格（不会从网底空隙钻过或半途坠地）。
 	 */
 	public static Vec3d solveMaidNetFaultShot(Vec3d shuttlePos, CourtSpec court, Vec3d oppDir, double aimLateralW) {
 		if (court == null) {
 			return oppDir.multiply(0.85).add(0.0, 0.08, 0.0);
 		}
-		Vec3d netTarget = court.center
-				.add(court.wAxis().multiply(MathHelper.clamp(aimLateralW, -court.halfAcrossSingles + 0.8, court.halfAcrossSingles - 0.8)))
-				.add(0.0, court.netHeight * 0.58, 0.0);
-		Vec3d delta = netTarget.subtract(shuttlePos);
-		double horiz = Math.hypot(delta.x, delta.z);
+		double clampedW = MathHelper.clamp(aimLateralW, -court.halfAcrossSingles + 0.8, court.halfAcrossSingles - 0.8);
+		Vec3d netTarget = court.center.add(court.wAxis().multiply(clampedW));
+		Vec3d flatDelta = new Vec3d(netTarget.x - shuttlePos.x, 0.0, netTarget.z - shuttlePos.z);
+		Vec3d horizUnit = flatDelta.lengthSquared() > 1.0e-5 ? flatDelta.normalize() : oppDir;
+		double idealNetY = court.floorY + court.netHeight * 0.72; // 约 1.30 格，稳稳命中 UPPER_NET (1.00~1.80)
+		double minNetY = court.floorY + 0.92;
+		double maxNetY = court.floorY + court.netHeight - 0.14;
+
+		Vec3d bestVel = null;
+		double bestErr = Double.MAX_VALUE;
+		for (double deg = -14.0; deg <= 38.0; deg += 2.0) {
+			double rad = Math.toRadians(deg);
+			Vec3d unit = new Vec3d(horizUnit.x * Math.cos(rad), Math.sin(rad), horizUnit.z * Math.cos(rad));
+			Vec3d simStart = shuttlePos.add(unit.multiply(com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_NUDGE))
+					.add(0.0, com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_LIFT, 0.0);
+			for (double spd = 0.65; spd <= 2.25; spd += 0.10) {
+				Vec3d cand = unit.multiply(spd);
+				Vec3d p = simStart;
+				Vec3d v = cand;
+				for (int t = 0; t < 80; t++) {
+					Vec3d prev = p;
+					BadmintonPhysics.StepResult step = BadmintonPhysics.advanceSingleTick(p, v, false, 0, court.floorY);
+					p = step.pos;
+					v = step.vel;
+					if (step.landed) {
+						break;
+					}
+					double prevU = prev.subtract(court.center).dotProduct(oppDir);
+					double curU = p.subtract(court.center).dotProduct(oppDir);
+					if (curU >= 0.0 && prevU < 0.0) {
+						double denom = curU - prevU;
+						double frac = Math.abs(denom) > 1.0e-6 ? MathHelper.clamp(-prevU / denom, 0.0, 1.0) : 1.0;
+						double yAtNet = MathHelper.lerp(frac, prev.y, p.y);
+						if (yAtNet >= minNetY && yAtNet <= maxNetY) {
+							double err = Math.abs(yAtNet - idealNetY) + Math.abs(spd - 1.25) * 0.08;
+							if (err < bestErr) {
+								bestErr = err;
+								bestVel = cand;
+							}
+						}
+						break;
+					}
+				}
+			}
+		}
+		if (bestVel != null) {
+			return bestVel;
+		}
+		Vec3d delta = netTarget.add(0.0, idealNetY - netTarget.y, 0.0).subtract(shuttlePos);
 		Vec3d dir = delta.lengthSquared() > 1.0e-6 ? delta.normalize() : oppDir;
-		double spd = MathHelper.clamp(0.75 + horiz * 0.07, 0.78, 1.35);
-		double liftBoost = Math.max(0.04, Math.min(0.24, (netTarget.y - shuttlePos.y) * 0.14 + 0.08));
-		return new Vec3d(dir.x * spd, dir.y * spd + liftBoost, dir.z * spd);
+		return new Vec3d(dir.x * 1.15, dir.y * 1.15 + 0.16, dir.z * 1.15);
 	}
 
 	private static Vec3d solveShotCore(Vec3d shuttlePos, Vec3d targetPoint, CourtSpec court, Vec3d oppDir,
@@ -550,6 +747,26 @@ public final class BadmintonCourtGeometry {
 									   boolean smashPhase, double minNetClear,
 									   double minSafeU, double maxSafeU, double maxSafeW,
 									   boolean applyHitOffset, boolean checkServeDiagonal, boolean expectRightBox) {
+		return solveShotCore(shuttlePos, targetPoint, court, oppDir, degMin, degMax, preferDeg,
+				smashPhase, minNetClear, minSafeU, maxSafeU, maxSafeW, applyHitOffset, checkServeDiagonal, expectRightBox, 2.0, false);
+	}
+
+	private static Vec3d solveShotCore(Vec3d shuttlePos, Vec3d targetPoint, CourtSpec court, Vec3d oppDir,
+									   double degMin, double degMax, double preferDeg,
+									   boolean smashPhase, double minNetClear,
+									   double minSafeU, double maxSafeU, double maxSafeW,
+									   boolean applyHitOffset, boolean checkServeDiagonal, boolean expectRightBox,
+									   double degStep) {
+		return solveShotCore(shuttlePos, targetPoint, court, oppDir, degMin, degMax, preferDeg,
+				smashPhase, minNetClear, minSafeU, maxSafeU, maxSafeW, applyHitOffset, checkServeDiagonal, expectRightBox, degStep, false);
+	}
+
+	private static Vec3d solveShotCore(Vec3d shuttlePos, Vec3d targetPoint, CourtSpec court, Vec3d oppDir,
+									   double degMin, double degMax, double preferDeg,
+									   boolean smashPhase, double minNetClear,
+									   double minSafeU, double maxSafeU, double maxSafeW,
+									   boolean applyHitOffset, boolean checkServeDiagonal, boolean expectRightBox,
+									   double degStep, boolean verifyRallySafety) {
 		if (court == null || targetPoint == null) {
 			return new Vec3d(0.0, 0.45, 0.85);
 		}
@@ -562,11 +779,87 @@ public final class BadmintonCourtGeometry {
 		double nudge = applyHitOffset ? com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_NUDGE : 0.0;
 		double lift = applyHitOffset ? com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_LIFT : 0.0;
 
+		double safeNetClear = verifyRallySafety ? Math.max(RALLY_MIN_NET_CLEARANCE, minNetClear) : minNetClear;
+		double maxSearchSpeed = smashPhase ? 3.55 : 2.95;
+		Vec3d bestVel = searchShotBracket(shuttlePos, targetPoint, court, oppDir, horizUnit, oppRightAxis,
+				degMin, degMax, preferDeg, smashPhase, safeNetClear, minSafeU, maxSafeU, maxSafeW,
+				applyHitOffset, checkServeDiagonal, expectRightBox, degStep, maxSearchSpeed, verifyRallySafety);
+		if (bestVel != null) {
+			return bestVel;
+		}
+
+		// 若低平/贴边角域未找到满足真实过网校验的合法解，自动抬升仰角重新求解
+		if (verifyRallySafety) {
+			double escMin = Math.max(degMin, 14.0);
+			double escMax = Math.max(degMax, 54.0);
+			Vec3d escalated = searchShotBracket(shuttlePos, targetPoint, court, oppDir, horizUnit, oppRightAxis,
+					escMin, escMax, Math.max(preferDeg, 28.0), false, Math.max(0.20, safeNetClear),
+					minSafeU, maxSafeU, maxSafeW, applyHitOffset, false, false, 2.0, 2.95, true);
+			if (escalated != null) {
+				return escalated;
+			}
+		}
+
+		if (smashPhase && degMax < 26.0) {
+			for (double deg = 8.0; deg <= 28.0; deg += 4.0) {
+				double rad = Math.toRadians(deg);
+				Vec3d unit = new Vec3d(horizUnit.x * Math.cos(rad), Math.sin(rad), horizUnit.z * Math.cos(rad));
+				Vec3d simStart = shuttlePos.add(unit.multiply(nudge)).add(0.0, lift, 0.0);
+				for (double spd = 1.60; spd <= 3.10; spd += 0.25) {
+					Vec3d cand = unit.multiply(spd);
+					Vec3d land = simulateLanding(simStart, cand, court, oppDir, netTopY, Math.max(0.18, safeNetClear), true);
+					if (land != null && land.x >= 1.6 && land.x <= maxSafeU && Math.abs(land.y) <= maxSafeW
+							&& (!verifyRallySafety || verifyRallyTrajectory(shuttlePos, cand, court, oppDir, true, maxSafeU, maxSafeW, RALLY_MIN_NET_CLEARANCE))) {
+						return cand;
+					}
+				}
+			}
+		}
+
+		// 二重安全保底：直瞄目标方向或中场安全区，覆盖高仰角近网兜捞（最高 74°）并强制通过过网校验
+		Vec3d safeMid = checkServeDiagonal
+				? targetPoint
+				: court.center.add(oppDir.multiply(6.6));
+		Vec3d safeDir = new Vec3d(safeMid.x - shuttlePos.x, 0.0, safeMid.z - shuttlePos.z);
+		safeDir = safeDir.lengthSquared() > 1.0e-6 ? safeDir.normalize() : oppDir;
+		double fallbackClear = Math.max(0.22, safeNetClear);
+		for (double deg = 24.0; deg <= 74.0; deg += 3.0) {
+			double rad = Math.toRadians(deg);
+			Vec3d unit = new Vec3d(safeDir.x * Math.cos(rad), Math.sin(rad), safeDir.z * Math.cos(rad));
+			Vec3d simStart = applyHitOffset ? shuttlePos.add(unit.multiply(nudge)).add(0.0, lift, 0.0) : shuttlePos;
+			for (double spd = 0.45; spd <= 2.35; spd += 0.08) {
+				Vec3d cand = unit.multiply(spd);
+				Vec3d land = simulateLanding(simStart, cand, court, oppDir, netTopY, fallbackClear, false);
+				if (land != null && land.x >= minSafeU && land.x <= maxSafeU && Math.abs(land.y) <= maxSafeW) {
+					if (checkServeDiagonal) {
+						Vec3d landWorld = court.center.add(oppDir.multiply(land.x)).add(court.wAxis().multiply(land.y));
+						double landOppRight = landWorld.subtract(court.center).dotProduct(oppRightAxis);
+						if ((expectRightBox && landOppRight < 0.35) || (!expectRightBox && landOppRight > -0.35)) {
+							continue;
+						}
+					}
+					if (!verifyRallySafety || verifyRallyTrajectory(shuttlePos, cand, court, oppDir, false, maxSafeU, maxSafeW, RALLY_MIN_NET_CLEARANCE)) {
+						return cand;
+					}
+				}
+			}
+		}
+		return new Vec3d(safeDir.x * 0.65, 1.08, safeDir.z * 0.65);
+	}
+
+	private static Vec3d searchShotBracket(Vec3d shuttlePos, Vec3d targetPoint, CourtSpec court, Vec3d oppDir,
+										   Vec3d horizUnit, Vec3d oppRightAxis,
+										   double degMin, double degMax, double preferDeg,
+										   boolean smashPhase, double minNetClear,
+										   double minSafeU, double maxSafeU, double maxSafeW,
+										   boolean applyHitOffset, boolean checkServeDiagonal, boolean expectRightBox,
+										   double degStep, double maxSearchSpeed, boolean verifyRallySafety) {
+		double netTopY = court.floorY + court.netHeight;
+		double nudge = applyHitOffset ? com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_NUDGE : 0.0;
+		double lift = applyHitOffset ? com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_LIFT : 0.0;
 		Vec3d bestVel = null;
 		double bestScore = Double.MAX_VALUE;
-		double maxSearchSpeed = smashPhase ? 3.55 : 2.95;
-
-		for (double deg = degMin; deg <= degMax; deg += 2.0) {
+		for (double deg = degMin; deg <= degMax + 1.0e-4; deg += degStep) {
 			double rad = Math.toRadians(deg);
 			double cosD = Math.cos(rad);
 			double sinD = Math.sin(rad);
@@ -605,6 +898,9 @@ public final class BadmintonCourtGeometry {
 				if (landU < minSafeU || landU > maxSafeU || landW > maxSafeW) {
 					continue;
 				}
+				if (verifyRallySafety && !verifyRallyTrajectory(shuttlePos, cand, court, oppDir, smashPhase, maxSafeU, maxSafeW, RALLY_MIN_NET_CLEARANCE)) {
+					continue;
+				}
 				Vec3d landWorld = court.center.add(oppDir.multiply(land.x)).add(court.wAxis().multiply(land.y));
 				if (checkServeDiagonal) {
 					double landOppRight = landWorld.subtract(court.center).dotProduct(oppRightAxis);
@@ -620,44 +916,74 @@ public final class BadmintonCourtGeometry {
 				}
 			}
 		}
+		return bestVel;
+	}
 
-		if (bestVel != null) {
-			return bestVel;
+	/**
+	 * 正常回合回球前向子步校验：确保经过球网与两侧网柱走廊（|u| <= 0.23）时
+	 * 球体底部严格避开网顶与网柱（含安全净空）且落点在合法界内。
+	 */
+	public static boolean verifyRallyTrajectory(Vec3d shuttlePos, Vec3d startVel, CourtSpec court,
+												 Vec3d oppDir, boolean smashPhase,
+												 double maxSafeU, double maxSafeW, double minNetClear) {
+		if (shuttlePos == null || startVel == null || court == null) {
+			return false;
 		}
-
-		if (smashPhase && degMax < 26.0) {
-			for (double deg = 8.0; deg <= 28.0; deg += 4.0) {
-				double rad = Math.toRadians(deg);
-				Vec3d unit = new Vec3d(horizUnit.x * Math.cos(rad), Math.sin(rad), horizUnit.z * Math.cos(rad));
-				Vec3d simStart = shuttlePos.add(unit.multiply(nudge)).add(0.0, lift, 0.0);
-				for (double spd = 1.60; spd <= 3.10; spd += 0.25) {
-					Vec3d cand = unit.multiply(spd);
-					Vec3d land = simulateLanding(simStart, cand, court, oppDir, netTopY, 0.14, true);
-					if (land != null && land.x >= 1.6 && land.x <= maxSafeU && Math.abs(land.y) <= maxSafeW) {
-						return cand;
+		double spdSq = startVel.lengthSquared();
+		if (spdSq < 1.0e-6 || startVel.dotProduct(oppDir) <= 0.10) {
+			return false;
+		}
+		Vec3d dir = startVel.normalize();
+		Vec3d p = shuttlePos.add(dir.multiply(com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_NUDGE))
+				.add(0.0, com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity.HIT_LIFT, 0.0);
+		Vec3d v = startVel;
+		Vec3d wAxis = court.wAxis();
+		int smashTicks = smashPhase ? BadmintonPhysics.SMASH_FLIGHT_TICKS : 0;
+		boolean crossedNet = p.subtract(court.center).dotProduct(oppDir) > 0.23;
+		for (int t = 0; t < BadmintonPhysics.MAX_PREDICTION_TICKS; t++) {
+			int nextSmash = smashTicks > 0 ? smashTicks - 1 : 0;
+			boolean smashActive = smashPhase && nextSmash > 0;
+			v = BadmintonPhysics.stepVelocity(v, smashActive);
+			smashTicks = nextSmash;
+			int steps = BadmintonPhysics.computeSubstepCount(v);
+			if (steps <= 0) {
+				return false;
+			}
+			Vec3d step = v.multiply(1.0 / steps);
+			for (int i = 0; i < steps; i++) {
+				Vec3d prevSub = p;
+				p = p.add(step);
+				Vec3d rel = p.subtract(court.center);
+				double subU = rel.dotProduct(oppDir);
+				double subW = rel.dotProduct(wAxis);
+				if (Math.abs(subU) <= 0.23) {
+					double netTop = court.floorY + court.netHeight
+							+ (Math.abs(subW) >= court.halfAcrossSingles - 0.15 ? NET_POST_EXTRA_HEIGHT : 0.0);
+					if (p.y <= netTop + minNetClear) {
+						return false;
 					}
 				}
-			}
-		}
-
-		// 二重安全保底：直瞄目标方向（发球模式下仍保持对角方向）
-		Vec3d safeMid = checkServeDiagonal
-				? targetPoint
-				: court.center.add(oppDir.multiply(6.8));
-		Vec3d safeDir = new Vec3d(safeMid.x - shuttlePos.x, 0.0, safeMid.z - shuttlePos.z).normalize();
-		for (double deg = 24.0; deg <= 52.0; deg += 4.0) {
-			double rad = Math.toRadians(deg);
-			Vec3d unit = new Vec3d(safeDir.x * Math.cos(rad), Math.sin(rad), safeDir.z * Math.cos(rad));
-			Vec3d simStart = applyHitOffset ? shuttlePos.add(unit.multiply(nudge)).add(0.0, lift, 0.0) : shuttlePos;
-			for (double spd = 0.85; spd <= 2.35; spd += 0.15) {
-				Vec3d cand = unit.multiply(spd);
-				Vec3d land = simulateLanding(simStart, cand, court, oppDir, netTopY, 0.22, false);
-				if (land != null && land.x >= minSafeU && land.x <= maxSafeU && Math.abs(land.y) <= maxSafeW) {
-					return cand;
+				if (subU > 0.23) {
+					crossedNet = true;
+				}
+				if (p.y <= court.floorY) {
+					if (!crossedNet) {
+						return false;
+					}
+					double denom = prevSub.y - p.y;
+					double alpha = denom > 1.0e-6 ? MathHelper.clamp((prevSub.y - court.floorY) / denom, 0.0, 1.0) : 1.0;
+					Vec3d landPos = prevSub.lerp(p, alpha);
+					Vec3d lRel = landPos.subtract(court.center);
+					double landU = lRel.dotProduct(oppDir);
+					double landW = Math.abs(lRel.dotProduct(wAxis));
+					return landU >= 0.65 && landU <= maxSafeU + 0.35 && landW <= maxSafeW + 0.30;
 				}
 			}
+			if (p.y < court.floorY - 2.0) {
+				return false;
+			}
 		}
-		return new Vec3d(safeDir.x * 1.15, 0.82, safeDir.z * 1.15);
+		return false;
 	}
 
 	/** 3D 弹道仿真并返回 (landU, landW, flightTicks)；若不过网或穿地返回 null。 */
@@ -667,7 +993,7 @@ public final class BadmintonCourtGeometry {
 		Vec3d p = startPos;
 		Vec3d v = startVel;
 		int smashTicks = smashPhase ? BadmintonPhysics.SMASH_FLIGHT_TICKS : 0;
-		boolean crossedNet = p.subtract(court.center).dotProduct(oppDir) > 0.15;
+		boolean crossedNet = p.subtract(court.center).dotProduct(oppDir) > 0.23;
 		for (int t = 0; t < BadmintonPhysics.MAX_PREDICTION_TICKS; t++) {
 			Vec3d prev = p;
 			BadmintonPhysics.StepResult step = BadmintonPhysics.advanceSingleTick(
@@ -678,14 +1004,21 @@ public final class BadmintonCourtGeometry {
 
 			double prevU = prev.subtract(court.center).dotProduct(oppDir);
 			double curU = p.subtract(court.center).dotProduct(oppDir);
-			if (!crossedNet && curU >= -0.10) {
+			double curW = p.subtract(court.center).dotProduct(wAxis);
+			double postOffset = Math.abs(curW) >= court.halfAcrossSingles - 0.15 ? NET_POST_EXTRA_HEIGHT : 0.0;
+			if (!crossedNet && curU >= -0.23) {
 				double denom = curU - prevU;
-				double frac = Math.abs(denom) > 1.0e-6 ? MathHelper.clamp(-prevU / denom, 0.0, 1.0) : 1.0;
-				double yAtNet = MathHelper.lerp(frac, prev.y, p.y);
-				if (yAtNet <= netTopY + minNetClearance) {
+				if (prevU < 0.0 && curU >= 0.0) {
+					double frac = Math.abs(denom) > 1.0e-6 ? MathHelper.clamp(-prevU / denom, 0.0, 1.0) : 1.0;
+					double yAtNet = MathHelper.lerp(frac, prev.y, p.y);
+					if (yAtNet <= netTopY + postOffset + minNetClearance) {
+						return null;
+					}
+				}
+				if (Math.abs(curU) <= 0.23 && p.y <= netTopY + postOffset + minNetClearance * 0.90) {
 					return null;
 				}
-				if (curU >= 0.10) {
+				if (curU > 0.23) {
 					crossedNet = true;
 				}
 			}

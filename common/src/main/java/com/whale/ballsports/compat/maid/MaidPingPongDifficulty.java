@@ -8,10 +8,10 @@ import net.minecraft.util.math.random.Random;
  */
 public enum MaidPingPongDifficulty {
 	EASY(0, "easy", 0.28F, 18, 0.65, 0.00, 0.14, 0.28, 1.18, 0.42, 0.50),
-	NORMAL(1, "normal", 0.46F, 10, 0.84, 0.22, 0.30, 0.48, 1.52, 0.18, 0.18),
-	HARD(2, "hard", 0.68F, 3, 1.02, 0.65, 0.48, 0.72, 1.85, 0.06, 0.05),
-	LUNATIC(3, "lunatic", 0.92F, 0, 1.18, 1.00, 0.65, 0.95, 2.15, 0.01, 0.00),
-	GODLIKE(4, "godlike", 1.60F, 0, 1.75, 1.25, 0.95, 1.00, 3.45, 0.00, 0.00);
+	NORMAL(1, "normal", 0.46F, 10, 0.84, 0.22, 0.30, 0.48, 1.48, 0.18, 0.18),
+	HARD(2, "hard", 0.68F, 3, 1.02, 0.65, 0.48, 0.72, 1.65, 0.06, 0.05),
+	LUNATIC(3, "lunatic", 0.92F, 0, 1.18, 1.00, 0.65, 0.95, 1.78, 0.01, 0.00),
+	GODLIKE(4, "godlike", 1.32F, 0, 1.72, 1.25, 0.95, 1.00, 1.88, 0.00, 0.00);
 
 	public final int id;
 	public final String key;
@@ -71,7 +71,7 @@ public enum MaidPingPongDifficulty {
 				return 1.20F;
 			case GODLIKE:
 			default:
-				return 1.95F;
+				return 1.48F;
 		}
 	}
 
@@ -108,7 +108,7 @@ public enum MaidPingPongDifficulty {
 		}
 	}
 
-	/** 羽毛球受压极限救球失误率上限（GODLIKE 严格 0%，LUNATIC 极限救杀仅 2%）。 */
+	/** 羽毛球受压极限救球失误率上限（GODLIKE 仅在多重极限高压救杀时有 4% 真实被动失误以产成制胜分，常规仍 0%）。 */
 	public double badmintonPressuredErrorCap() {
 		switch (this) {
 			case EASY:
@@ -121,7 +121,7 @@ public enum MaidPingPongDifficulty {
 				return 0.02;
 			case GODLIKE:
 			default:
-				return 0.00;
+				return 0.04;
 		}
 	}
 

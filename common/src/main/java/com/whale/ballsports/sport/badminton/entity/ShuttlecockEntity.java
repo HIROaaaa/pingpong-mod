@@ -35,8 +35,10 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.World;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 
@@ -810,10 +812,10 @@ public class ShuttlecockEntity extends Entity {
 	}
 
 	private boolean isOverlappingNetBlock() {
-		Box box = this.getBoundingBox().expand(0.04, 0.06, 0.04);
+		Box box = this.getBoundingBox().expand(0.015);
 		int minX = MathHelper.floor(box.minX);
 		int maxX = MathHelper.floor(box.maxX);
-		int minY = MathHelper.floor(box.minY - 0.08);
+		int minY = MathHelper.floor(box.minY);
 		int maxY = MathHelper.floor(box.maxY);
 		int minZ = MathHelper.floor(box.minZ);
 		int maxZ = MathHelper.floor(box.maxZ);
@@ -821,8 +823,17 @@ public class ShuttlecockEntity extends Entity {
 			for (int y = minY; y <= maxY; y++) {
 				for (int z = minZ; z <= maxZ; z++) {
 					BlockPos p = new BlockPos(x, y, z);
-					if (this.getWorld().getBlockState(p).isOf(ModBlocks.BADMINTON_NET)) {
-						return true;
+					BlockState st = this.getWorld().getBlockState(p);
+					if (st.isOf(ModBlocks.BADMINTON_NET)) {
+						VoxelShape shape = st.getCollisionShape(this.getWorld(), p);
+						if (!shape.isEmpty()) {
+							List<Box> boxes = shape.getBoundingBoxes();
+							for (int i = 0; i < boxes.size(); i++) {
+								if (boxes.get(i).offset(x, y, z).intersects(box)) {
+									return true;
+								}
+							}
+						}
 					}
 				}
 			}
