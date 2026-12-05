@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 产物自检：读 build/libs/ballsports-<version>-*.jar（支持指定路径或版本），核对
+ * 产物自检：读 build/libs/Rhythm-of-the-Racket-<version>-*.jar（支持指定路径或版本），核对
  *   ① fabric.mod.json / mods.toml / neoforge.mods.toml 里的 version 与期望一致；
  *   ② jar 里确实含本轮新增的符号（防止"改了源码但产物是旧的"这类假成功）；
  *   ③ 是否还残留被删掉的旧符号；
@@ -67,12 +67,18 @@ function resolveJarPath(spec) {
   if (fs.existsSync(spec)) return path.resolve(spec);
   const libsDir = path.join(ROOT, 'build', 'libs');
   if (fs.existsSync(libsDir)) {
+    const escapedSpec = spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`^(?:Rhythm-of-the-Racket|ballsports|pingpong)-${escapedSpec}(?:-.*)?\\.jar$`);
     const matches = fs.readdirSync(libsDir)
-      .filter((f) => f.endsWith('.jar') && (f.startsWith(`ballsports-${spec}-`) || f === `pingpong-${spec}.jar`))
-      .sort();
+      .filter((f) => re.test(f))
+      .sort((a, b) => {
+        const aPref = a.startsWith('Rhythm-of-the-Racket-') ? 0 : 1;
+        const bPref = b.startsWith('Rhythm-of-the-Racket-') ? 0 : 1;
+        return aPref !== bPref ? aPref - bPref : a.localeCompare(b);
+      });
     if (matches.length > 0) return path.join(libsDir, matches[0]);
   }
-  return path.join(libsDir, `ballsports-${spec}.jar`);
+  return path.join(libsDir, `Rhythm-of-the-Racket-${spec}.jar`);
 }
 
 const jar = resolveJarPath(version);
