@@ -6,6 +6,8 @@ import com.github.tartaricacid.touhoulittlemaid.util.SoundUtil;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
 import com.whale.ballsports.BallSportsMod;
+import com.whale.ballsports.compat.maid.badminton.MaidBadmintonBehavior;
+import com.whale.ballsports.compat.maid.pingpong.MaidPingPongBehavior;
 import com.whale.ballsports.core.registry.ModItems;
 import com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;

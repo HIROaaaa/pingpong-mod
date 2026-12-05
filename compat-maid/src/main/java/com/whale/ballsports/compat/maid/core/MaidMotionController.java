@@ -1,66 +1,54 @@
-package com.whale.ballsports.compat.maid;
+package com.whale.ballsports.compat.maid.core;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import net.minecraft.entity.ai.brain.BlockPosLookTarget;
 import net.minecraft.entity.ai.brain.MemoryModuleType;
-import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 /**
- * 球类运动女仆单一权威移动与刹车控制器（共用核心，羽毛球/乒乓球零重复实现）：
+ * 女仆移动与防近点打转统一控制器（Java 8 兼容，严禁写死具体运动参数，全部由 {@link MotionProfile} 注入）：
  * <ul>
- *   <li>全程清空 Brain {@code WALK_TARGET}，防止与 TLM 默认按整格中心寻路的 {@code MoveToTargetTask} 互搏；</li>
- *   <li>按距离平滑分段限速（&gt;=4.0 满速 -> [2.0,4.0) 降至 <=1.05F -> [0.95,2.0) <=0.68F -> &lt;0.95 急停）；</li>
- *   <li>支持滞回重启（&gt;1.65 格恢复追跑）、目标防抖死区（0.45 格）与跨目标速度前瞻急停，彻底杜绝 GODLIKE 绕圈打转。</li>
+ *   <li>分段线性降速：远距全速冲刺 → 中距受控推进 → 近点平滑刹停；</li>
+ *   <li>速度前瞻过冲保护：当下一步水平速度即将越过目标点时提前清零水平速；</li>
+ *   <li>停稳滞回与目标死区：彻底消除高移速下的贴近折返绕圈打转。</li>
  * </ul>
  */
 public final class MaidMotionController {
 
-	public static final double STOP_DIST = 0.95;
-	public static final double STOP_DIST_CHASE = 0.50;
-	public static final double RESUME_DIST = 1.65;
-	public static final double RESUME_DIST_CHASE = 1.15;
-	public static final double DECAY_MID_DIST = 2.00;
-	public static final double FULL_SPEED_DIST = 4.00;
-	public static final float MID_SPEED_CAP = 1.05F;
-	public static final float NEAR_SPEED_CAP = 0.68F;
-	public static final double JITTER_DEADZONE_IDLE = 0.45;
-	public static final double JITTER_DEADZONE_CHASE = 0.18;
-	public static final double LOOK_LOCK_DIST = 2.50;
-
 	public static final class MotionState {
-		public boolean settled;
 		public Vec3d frozenTarget;
+		public boolean settled;
 		public Vec3d lastNavTarget;
+		public Vec3d lastSamplePos;
+		public int stallTicks;
 
 		public void reset() {
-			this.settled = false;
 			this.frozenTarget = null;
+			this.settled = false;
 			this.lastNavTarget = null;
+			this.lastSamplePos = null;
+			this.stallTicks = 0;
 		}
 	}
 
 	private MaidMotionController() {
 	}
 
-	/** 距离分段平滑限速：保证近点绝不以 >1.0F 满速冲过目标点导致高速绕圈。 */
-	public static float computeStagedSpeed(double dist, float desiredSpeed) {
-		return computeStagedSpeed(dist, desiredSpeed, STOP_DIST);
-	}
-
-	public static float computeStagedSpeed(double dist, float desiredSpeed, double stopDist) {
-		if (dist >= FULL_SPEED_DIST) {
+	/** 根据与目标点的剩余距离及注入的 {@link MotionProfile} 计算分段受控移速。 */
+	public static float computeStagedSpeed(double dist, float desiredSpeed, double stopDist, MotionProfile profile) {
+		if (dist >= profile.fullSpeedDist) {
 			return desiredSpeed;
 		}
-		if (dist >= DECAY_MID_DIST) {
-			float frac = (float) ((dist - DECAY_MID_DIST) / (FULL_SPEED_DIST - DECAY_MID_DIST));
-			float midCap = Math.min(desiredSpeed, MID_SPEED_CAP);
+		if (dist >= profile.decayMidDist) {
+			double span = Math.max(0.15, profile.fullSpeedDist - profile.decayMidDist);
+			float frac = (float) ((dist - profile.decayMidDist) / span);
+			float midCap = Math.min(desiredSpeed, profile.midSpeedCap);
 			return MathHelper.lerp(frac, midCap, desiredSpeed);
 		}
 		if (dist >= stopDist) {
-			float frac = (float) ((dist - stopDist) / Math.max(0.15, DECAY_MID_DIST - stopDist));
-			float lowCap = Math.min(desiredSpeed, NEAR_SPEED_CAP);
+			double span = Math.max(0.15, profile.decayMidDist - stopDist);
+			float frac = (float) ((dist - stopDist) / span);
+			float lowCap = Math.min(desiredSpeed, profile.nearSpeedCap);
 			float nearFloor = Math.min(lowCap, stopDist < 0.70 ? 0.28F : 0.36F);
 			return MathHelper.lerp(frac, nearFloor, lowCap);
 		}
@@ -68,11 +56,6 @@ public final class MaidMotionController {
 	}
 
 	/** 速度前瞻：当女仆紧邻目标且下一步速度向量即将跨过目标点时提前触发急停。 */
-	public static boolean willOvershootTarget(double curX, double curZ, double velX, double velZ,
-											  double targetX, double targetZ, double dist) {
-		return willOvershootTarget(curX, curZ, velX, velZ, targetX, targetZ, dist, STOP_DIST);
-	}
-
 	public static boolean willOvershootTarget(double curX, double curZ, double velX, double velZ,
 											  double targetX, double targetZ, double dist, double stopDist) {
 		if (dist >= stopDist + 0.20) {
@@ -112,17 +95,26 @@ public final class MaidMotionController {
 		}
 	}
 
-	/**
-	 * 单一权威驱动女仆前往目标坐标（开阔己方场地直接精密 MoveControl 亚格驱动，绕网/绕桌时才按需节流 A* Navigation）。
-	 */
+	/** 单一权威驱动女仆前往目标坐标（使用指定运动 Profile 的默认停止阈值）。 */
 	public static void driveTo(EntityMaid maid, Vec3d rawDest, float desiredSpeed,
-							   boolean chasing, boolean usePathfinder, MotionState state) {
+							   boolean chasing, boolean usePathfinder, MotionState state, MotionProfile profile) {
+		driveTo(maid, rawDest, desiredSpeed, chasing, usePathfinder, state, profile, -1.0);
+	}
+
+	/** 单一权威驱动女仆前往目标坐标，支持针对特定路径点（如换边外绕走廊点）传入显式停止阈值。 */
+	public static void driveTo(EntityMaid maid, Vec3d rawDest, float desiredSpeed,
+							   boolean chasing, boolean usePathfinder, MotionState state,
+							   MotionProfile profile, double overrideStopDist) {
 		maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
 
-		double stopDist = chasing ? STOP_DIST_CHASE : STOP_DIST;
-		double resumeLim = chasing ? RESUME_DIST_CHASE : (RESUME_DIST + 0.15);
+		double stopDist = overrideStopDist > 0.0
+				? overrideStopDist
+				: (chasing ? profile.stopDistChase : profile.stopDistIdle);
+		double resumeLim = overrideStopDist > 0.0
+				? (overrideStopDist + 0.35)
+				: (chasing ? profile.resumeDistChase : (profile.resumeDistIdle + 0.15));
 		Vec3d dest = rawDest;
-		if (!usePathfinder && state.frozenTarget != null) {
+		if (!usePathfinder && overrideStopDist <= 0.0 && state.frozenTarget != null) {
 			if (state.settled) {
 				if (horizDist(maid.getPos(), rawDest) > resumeLim) {
 					state.frozenTarget = rawDest;
@@ -130,7 +122,7 @@ public final class MaidMotionController {
 					dest = state.frozenTarget;
 				}
 			} else {
-				double dz = chasing ? JITTER_DEADZONE_CHASE : JITTER_DEADZONE_IDLE;
+				double dz = chasing ? profile.jitterDeadzoneChase : profile.jitterDeadzoneIdle;
 				if (horizDist(rawDest, state.frozenTarget) <= dz) {
 					dest = state.frozenTarget;
 				} else {
@@ -158,7 +150,7 @@ public final class MaidMotionController {
 		}
 
 		state.settled = false;
-		float stagedSpeed = computeStagedSpeed(dist, desiredSpeed, stopDist);
+		float stagedSpeed = computeStagedSpeed(dist, desiredSpeed, stopDist, profile);
 		if (usePathfinder) {
 			if (maid.getNavigation().isIdle()
 					|| state.lastNavTarget == null
@@ -171,16 +163,18 @@ public final class MaidMotionController {
 				maid.getNavigation().stop();
 			}
 			state.lastNavTarget = null;
-			maid.getMoveControl().moveTo(dest.x, dest.y, dest.z, Math.max(0.32F, stagedSpeed));
+			maid.getMoveControl().moveTo(dest.x, dest.y, dest.z, stagedSpeed);
 		}
 	}
 
-	public static void lockLookHorizontally(EntityMaid maid, Vec3d targetPos) {
-		if (targetPos == null) {
+	/** 纯水平视线锁定，禁止俯仰抖动或诱发寻路旋转。 */
+	public static void lockLookHorizontally(EntityMaid maid, Vec3d target) {
+		double dx = target.x - maid.getX();
+		double dz = target.z - maid.getZ();
+		if (dx * dx + dz * dz < 1.0e-5) {
 			return;
 		}
-		maid.getBrain().remember(MemoryModuleType.LOOK_TARGET,
-				new BlockPosLookTarget(BlockPos.ofFloored(targetPos.x, maid.getEyeY(), targetPos.z)));
+		maid.getLookControl().lookAt(target.x, maid.getEyeY(), target.z, 30.0F, 30.0F);
 	}
 
 	public static double horizDist(Vec3d a, Vec3d b) {

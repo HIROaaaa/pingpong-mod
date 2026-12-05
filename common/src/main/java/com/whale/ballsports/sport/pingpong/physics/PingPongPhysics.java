@@ -312,6 +312,158 @@ public final class PingPongPhysics {
 	 * 取 0.03：球贴地时每个 tick 会被重力推 0.03、再被 e 反弹回 0.022，
 	 * 阈值低于它就永远判定不了「静止」，球会在 0↔0.022 之间无休止抖动（实测确认）。
 	 */
+	public static final double SMASH_MAGNUS_BOOST = 3.0;
+	public static final double[] SMASH_SPEED_TIERS = {1.52, 1.40, 1.28, 1.16, 1.02, 0.88, 0.74, 0.62, 0.50, 0.40, 0.32};
+	public static final double[] GIANT_SMASH_SPEED_TIERS = {3.65, 3.30, 2.95, 2.60, 2.25, 1.90, 1.60, 1.35, 1.12, 0.92};
+	public static final double[] SMASH_YAW_OFFSETS_DEG = {0.0, -3.0, 3.0, -6.0, 6.0, -10.0, 10.0, -15.0, 15.0, -22.0, 22.0};
+
+	/** 指定目标局部坐标 (targetU, targetW) 的 3D 必定上台高速必杀求解（纯数学物理引擎，零实体状态依赖）。 */
+	public static Vec3d solveGuaranteed3DSmash(Vec3d preOrigin, Vec3d tableCenter,
+											   double halfAlong, double halfAcross, double netHeight,
+											   PhysicsScale scale, boolean isGiant,
+											   Vec3d oppDir, Vec3d oppRight,
+											   double targetU, double targetW,
+											   Vec3d spin, double maxSpeedCap, double minSmashSpeed,
+											   double hitNudge, double hitLift) {
+		if (tableCenter == null || oppDir == null || oppRight == null) {
+			return null;
+		}
+		PhysicsScale sc = scale != null ? scale : PhysicsScale.STANDARD;
+		double tableTopY = tableCenter.y;
+		double netTopY = tableTopY + netHeight;
+
+		Vec3d targetPoint = tableCenter.add(oppDir.multiply(targetU)).add(oppRight.multiply(targetW));
+		Vec3d toTarget = new Vec3d(targetPoint.x - preOrigin.x, 0.0, targetPoint.z - preOrigin.z);
+		double baseYawRad = toTarget.lengthSquared() > 1.0e-6
+				? Math.atan2(toTarget.z, toTarget.x)
+				: Math.atan2(oppDir.z, oppDir.x);
+
+		double maxSpd = Math.max(Math.max(0.30, minSmashSpeed), maxSpeedCap);
+		double[] tiers = isGiant ? GIANT_SMASH_SPEED_TIERS : SMASH_SPEED_TIERS;
+		for (int pass = 0; pass < 2; pass++) {
+			double maxDeg = pass == 0 ? 28.0 : 54.0;
+			double degStep = pass == 0 ? 0.25 : 0.5;
+			double smashMaxApexY = pass == 0
+					? Math.max(preOrigin.y + (isGiant ? 1.8 : 0.24), tableTopY + (isGiant ? 3.8 : 0.90))
+					: Math.max(preOrigin.y + (isGiant ? 2.6 : 0.45), tableTopY + (isGiant ? 5.2 : 1.45));
+			double minNetClear = pass == 0 ? (isGiant ? 0.16 : 0.06) : (isGiant ? 0.12 : 0.045);
+
+			for (int ti = 0; ti < tiers.length; ti++) {
+				double spd = Math.min(tiers[ti], maxSpd);
+				if (pass == 0 && ti > 0 && Math.abs(spd - Math.min(tiers[ti - 1], maxSpd)) < 1.0e-4) {
+					continue;
+				}
+				Vec3d bestVel = null;
+				double bestScore = Double.MAX_VALUE;
+				for (double yawOffDeg : SMASH_YAW_OFFSETS_DEG) {
+					double yawRad = baseYawRad + Math.toRadians(yawOffDeg);
+					double hx = Math.cos(yawRad);
+					double hz = Math.sin(yawRad);
+					for (double deg = -24.0; deg <= maxDeg; deg += degStep) {
+						double rad = Math.toRadians(deg);
+						double cosE = Math.cos(rad);
+						Vec3d candDir = new Vec3d(hx * cosE, Math.sin(rad), hz * cosE);
+						Vec3d candVel = candDir.multiply(spd);
+						Vec3d land = simulate3DSmashLanding(preOrigin, candVel, spin, tableCenter, oppDir, oppRight,
+								tableTopY, netTopY, smashMaxApexY, halfAlong, halfAcross, sc, isGiant, minNetClear, hitNudge, hitLift);
+						if (land == null) {
+							continue;
+						}
+						double du = land.x - targetU;
+						double dw = land.y - targetW;
+						double apexOver = Math.max(0.0, land.z - (tableTopY + (isGiant ? 2.2 : 0.55)));
+						double score = du * du + dw * dw + apexOver * 2.2;
+						if (score < bestScore) {
+							bestScore = score;
+							bestVel = candVel;
+						}
+					}
+					if (bestVel != null && Math.abs(yawOffDeg) <= 6.0) {
+						return bestVel;
+					}
+				}
+				if (bestVel != null) {
+					return bestVel;
+				}
+			}
+		}
+		return null;
+	}
+
+	public static Vec3d simulate3DSmashLanding(Vec3d preOrigin, Vec3d initVel, Vec3d initSpin,
+											   Vec3d tableCenter, Vec3d oppDir, Vec3d oppRight,
+											   double tableTopY, double netTopY, double maxApexY,
+											   double halfAlong, double halfAcross,
+											   PhysicsScale scale, boolean isGiant,
+											   double minNetClear, double hitNudge, double hitLift) {
+		Vec3d dir = initVel.normalize();
+		Vec3d p = preOrigin.add(dir.multiply(hitNudge)).add(0.0, hitLift, 0.0);
+		Vec3d v = initVel;
+		Vec3d s = initSpin;
+		double peakY = p.y;
+		double netSweepHalfU = isGiant ? 0.38 : 0.16;
+		boolean crossedNet = p.subtract(tableCenter).dotProduct(oppDir) > netSweepHalfU + 0.02;
+		double maxNetClear = isGiant ? 3.2 : 0.95;
+		for (int t = 0; t < 180; t++) {
+			Vec3d prev = p;
+			s = decaySpin(s, scale);
+			Vec3d acc = new Vec3d(0.0, -scale.gravity(), 0.0)
+					.add(magnusAcceleration(v, s, scale).multiply(SMASH_MAGNUS_BOOST));
+			v = applyAirDrag(v.add(acc), scale);
+			p = p.add(v);
+			peakY = Math.max(peakY, p.y);
+			if (peakY > maxApexY) {
+				return null;
+			}
+
+			double prevU = prev.subtract(tableCenter).dotProduct(oppDir);
+			double curU = p.subtract(tableCenter).dotProduct(oppDir);
+			if (curU < -netSweepHalfU && p.y <= tableTopY + 0.015) {
+				return null;
+			}
+			if (!crossedNet && curU >= -netSweepHalfU) {
+				double denom = curU - prevU;
+				double[] sampleU = new double[]{-netSweepHalfU, 0.0, netSweepHalfU};
+				for (int si = 0; si < sampleU.length; si++) {
+					double su = sampleU[si];
+					if (su < Math.min(prevU, curU) - 1.0e-6 || su > Math.max(prevU, curU) + 1.0e-6) {
+						continue;
+					}
+					double frac = Math.abs(denom) > 1.0e-6 ? MathHelper.clamp((su - prevU) / denom, 0.0, 1.0) : 1.0;
+					Vec3d posAtU = prev.lerp(p, frac);
+					double yAtU = posAtU.y;
+					double wAtU = posAtU.subtract(tableCenter).dotProduct(oppRight);
+					if (yAtU <= netTopY + minNetClear || yAtU > netTopY + maxNetClear
+							|| Math.abs(wAtU) > halfAcross - (isGiant ? 0.40 : 0.10)) {
+						return null;
+					}
+				}
+				if (curU >= netSweepHalfU) {
+					crossedNet = true;
+				}
+			}
+			if (crossedNet && p.y <= tableTopY && v.y < 0.0) {
+				double denomY = prev.y - p.y;
+				double frac = Math.abs(denomY) > 1.0e-6 ? MathHelper.clamp((prev.y - tableTopY) / denomY, 0.0, 1.0) : 1.0;
+				Vec3d hitPos = prev.lerp(p, frac);
+				double landU = hitPos.subtract(tableCenter).dotProduct(oppDir);
+				double landW = hitPos.subtract(tableCenter).dotProduct(oppRight);
+				double minLandU = isGiant ? 1.35 : 0.32;
+				double endPad = isGiant ? 0.90 : 0.24;
+				double sidePad = isGiant ? 0.65 : 0.18;
+				if (landU >= minLandU && landU <= halfAlong - endPad
+						&& Math.abs(landW) <= halfAcross - sidePad) {
+					return new Vec3d(landU, landW, peakY);
+				}
+				return null;
+			}
+			if (p.y < tableTopY - 2.0 || curU > halfAlong + (isGiant ? 2.0 : 0.8)) {
+				return null;
+			}
+		}
+		return null;
+	}
+
 	public static boolean isNearlyStill(Vec3d velocity) {
 		return velocity.lengthSquared() < 9.0e-4;
 	}

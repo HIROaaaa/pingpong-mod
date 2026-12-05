@@ -1,4 +1,6 @@
-package com.whale.ballsports.compat.maid;
+package com.whale.ballsports.compat.maid.pingpong;
+
+import com.whale.ballsports.compat.maid.MaidBallSportsTask;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;

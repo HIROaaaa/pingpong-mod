@@ -1,4 +1,14 @@
-package com.whale.ballsports.compat.maid;
+package com.whale.ballsports.compat.maid.badminton;
+
+import com.whale.ballsports.compat.maid.MaidPingPongCompat;
+import com.whale.ballsports.compat.maid.MaidPingPongData;
+import com.whale.ballsports.compat.maid.MaidPingPongDifficulty;
+import com.whale.ballsports.compat.maid.MaidPingPongExtension;
+import com.whale.ballsports.compat.maid.core.MaidDoublesClaim;
+import com.whale.ballsports.compat.maid.core.MaidMotionController;
+import com.whale.ballsports.compat.maid.core.MaidTacticalMemory;
+import com.whale.ballsports.compat.maid.core.MaidTacticsSupport;
+import com.whale.ballsports.compat.maid.core.OppSnapshot;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCheckRateTask;
@@ -67,7 +77,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 
 	private final MaidMotionController.MotionState motionState = new MaidMotionController.MotionState();
 	private final Map<UUID, Vec3d> oppPrevPos = new HashMap<UUID, Vec3d>();
-	private final MaidGodlikeTactics.TacticalMemory godlikeMemory = new MaidGodlikeTactics.TacticalMemory();
+	private final MaidTacticalMemory godlikeMemory = new MaidTacticalMemory();
 
 	private int hitCooldownTicks;
 	private int reactionDelayTicks;
@@ -106,7 +116,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	private long lastWindupSentTick = -100L;
 	private UUID claimShuttleUuid;
 	private int claimShotRevision = -1;
-	private DoublesCoordination.TeamBallClaim activeTeamClaim = DoublesCoordination.TeamBallClaim.MAID_CLAIM;
+	private MaidDoublesClaim.TeamBallClaim activeTeamClaim = MaidDoublesClaim.TeamBallClaim.MAID_CLAIM;
 	private int partnerAwayTicks = 0;
 
 	public MaidBadmintonBehavior() {
@@ -155,7 +165,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		this.lastWindupSentStroke = null;
 		this.claimShuttleUuid = null;
 		this.claimShotRevision = -1;
-		this.activeTeamClaim = DoublesCoordination.TeamBallClaim.MAID_CLAIM;
+		this.activeTeamClaim = MaidDoublesClaim.TeamBallClaim.MAID_CLAIM;
 		this.partnerAwayTicks = 0;
 	}
 
@@ -297,7 +307,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				&& activeMatch.isParticipant(maid.getUuid());
 		float stamina = staminaActive ? ScoreboardMatchRegistry.getStamina(maid.getUuid()) : MatchStamina.MAX_STAMINA;
 
-		float moveSpeed = diff.badmintonMoveSpeed();
+		float moveSpeed = BadmintonMaidProfile.moveSpeed(diff);
 		if (staminaActive && stamina <= MatchStamina.EXHAUSTED_THRESHOLD && diff != MaidPingPongDifficulty.GODLIKE) {
 			moveSpeed *= 0.85F;
 		}
@@ -413,7 +423,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			this.lastWindupSentStroke = null;
 			this.claimShuttleUuid = null;
 			this.claimShotRevision = -1;
-			this.activeTeamClaim = DoublesCoordination.TeamBallClaim.MAID_CLAIM;
+			this.activeTeamClaim = MaidDoublesClaim.TeamBallClaim.MAID_CLAIM;
 			this.partnerAwayTicks = 0;
 			this.godlikeMemory.reset();
 			boolean isServer = isAssignedServer(maid, court, uAxis, activeMatch, opponent);
@@ -468,7 +478,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			}
 
 			// 靠近发球点时立即主动刹停水平速度并转向对侧球网，杜绝 GODLIKE 高移速反复过冲不发球
-			boolean inOwnServeZone = maidPosU >= 1.5 && distToServe <= MaidMotionController.STOP_DIST;
+			boolean inOwnServeZone = maidPosU >= 1.5 && distToServe <= BadmintonMaidProfile.MOTION_PROFILE.stopDistIdle;
 			if (inIntermission) {
 				this.serveApproachTicks = 0;
 				this.serveSettleTicks = 0;
@@ -512,7 +522,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 						this.pendingMaidServeLowFlick = false;
 						this.pendingMaidServeStyle = 0;
 						if (diff == MaidPingPongDifficulty.GODLIKE) {
-							List<MaidGodlikeTactics.OppSnapshot> opps = MaidGodlikeTactics.scanOpponents(
+							List<OppSnapshot> opps = MaidTacticsSupport.scanOpponents(
 									world, court.center, oppDir, rightAxis, this.maidSideSign, activeMatch, opponent, this.oppPrevPos);
 							double nearOppU = opps.isEmpty() ? 7.0 : opps.get(0).u;
 							// 逆天发球多样化：0=前场贴线短球, 1=中路追身平射, 2=偷发后场底线（平射偷袭/高远）
@@ -562,7 +572,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 						boolean expectRightBox = activeMatch != null
 								? activeMatch.isCurrentBadmintonServeRightCourt()
 								: (maid.getPos().subtract(court.center).dotProduct(rightAxis) >= 0.0);
-						double serveErrProb = diff.badmintonServeErrorRate();
+						double serveErrProb = BadmintonMaidProfile.serveErrorRate(diff);
 						boolean serveFault = serveErrProb > 0.0 && maid.getRandom().nextDouble() < serveErrProb;
 						Vec3d launchOrigin = new Vec3d(
 								maid.getX() + oppDir.x * (backhandStyle ? 0.50 : 0.45) + rightAxis.x * (backhandStyle ? 0.0 : 0.25),
@@ -677,7 +687,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			this.lastWindupSentStroke = null;
 			this.claimShuttleUuid = null;
 			this.claimShotRevision = -1;
-			this.activeTeamClaim = DoublesCoordination.TeamBallClaim.MAID_CLAIM;
+			this.activeTeamClaim = MaidDoublesClaim.TeamBallClaim.MAID_CLAIM;
 			this.partnerAwayTicks = 0;
 			this.godlikeMemory.reset();
 			moveToward(maid, court, readySpot, moveSpeed * 0.95F, false);
@@ -699,7 +709,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			this.lastWindupSentStroke = null;
 			this.claimShuttleUuid = shuttle.getUuid();
 			this.claimShotRevision = -1;
-			this.activeTeamClaim = DoublesCoordination.TeamBallClaim.MAID_CLAIM;
+			this.activeTeamClaim = MaidDoublesClaim.TeamBallClaim.MAID_CLAIM;
 			this.partnerAwayTicks = 0;
 		}
 		UUID currentHitter = shuttle.getLastHitterUuid();
@@ -708,7 +718,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			this.lastObservedHitter = currentHitter;
 			this.lastReactionShotRev = currentShotRev;
 			if (!maid.getUuid().equals(currentHitter)) {
-				this.reactionDelayTicks = diff.rollBadmintonReactionTicks(maid.getRandom());
+				this.reactionDelayTicks = BadmintonMaidProfile.rollReactionTicks(diff, maid.getRandom());
 			}
 		}
 
@@ -837,12 +847,12 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				double playerHorizSpeed = Math.hypot(pvx, pvz);
 				double playerDist = Math.hypot(matePlayer.getX() - interceptPos.x, matePlayer.getZ() - interceptPos.z);
 				double maidDist = Math.hypot(maid.getX() - interceptPos.x, maid.getZ() - interceptPos.z);
-				double speedToward = DoublesCoordination.speedTowardTarget(
+				double speedToward = MaidDoublesClaim.speedTowardTarget(
 						matePlayer.getX(), matePlayer.getZ(), pvx, pvz, interceptPos.x, interceptPos.z);
 				Vec3d mateLook = matePlayer.getRotationVec(1.0F);
-				double facingDot = DoublesCoordination.facingDotTarget(
+				double facingDot = MaidDoublesClaim.facingDotTarget(
 						matePlayer.getX(), matePlayer.getZ(), mateLook.x, mateLook.z, interceptPos.x, interceptPos.z);
-				boolean playerMovingToward = DoublesCoordination.isPlayerMovingTowardBall(playerDist, speedToward, facingDot);
+				boolean playerMovingToward = MaidDoublesClaim.isPlayerMovingTowardBall(playerDist, speedToward, facingDot);
 				PaddlePoseTracker.State mateState = matePlayer instanceof ServerPlayerEntity
 						? PaddlePoseTracker.get((ServerPlayerEntity) matePlayer)
 						: null;
@@ -884,7 +894,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 					}
 				}
 
-				DoublesCoordination.ClaimDecision decision = DoublesCoordination.decideBadmintonClaim(
+				MaidDoublesClaim.ClaimDecision decision = BadmintonDoublesHelper.decideClaim(
 						isServeReturn, playerIsLegalReceiver, maidIsLegalReceiver,
 						mateU, mateW, playerDist, playerHorizSpeed, speedToward, playerMovingToward,
 						this.partnerAwayTicks, playerWhiffed, ballPastBehindPlayer,
@@ -892,12 +902,12 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 						defaultLaneSign, this.activeTeamClaim);
 				this.activeTeamClaim = decision.claim;
 				this.partnerAwayTicks = decision.updatedAwayTicks;
-				if (decision.claim == DoublesCoordination.TeamBallClaim.RESCUE_OVERRIDE) {
+				if (decision.claim == MaidDoublesClaim.TeamBallClaim.RESCUE_OVERRIDE) {
 					this.reactionDelayTicks = 0;
 				}
 				isAssignedChase = decision.canMaidChaseAndHit();
 			} else {
-				this.activeTeamClaim = DoublesCoordination.TeamBallClaim.PLAYER_CLAIM;
+				this.activeTeamClaim = MaidDoublesClaim.TeamBallClaim.PLAYER_CLAIM;
 				this.partnerAwayTicks = 0;
 				isAssignedChase = false;
 			}
@@ -991,7 +1001,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		lookAtShuttleOrNet(maid, court, sPos, oppDir);
 
 		if (!myTurnToHit || (!selfServeToss && !isAssignedChase)
-				|| (doublesHumanClaimManaged && this.activeTeamClaim == DoublesCoordination.TeamBallClaim.PLAYER_CLAIM)
+				|| (doublesHumanClaimManaged && this.activeTeamClaim == MaidDoublesClaim.TeamBallClaim.PLAYER_CLAIM)
 				|| this.hitCooldownTicks > 0
 				|| (!selfServeToss && diff != MaidPingPongDifficulty.GODLIKE && this.reactionDelayTicks > 0)) {
 			return;
@@ -1110,13 +1120,13 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		if (diff == MaidPingPongDifficulty.GODLIKE) {
 			// 逆天难度：常规 0% 失误，仅当多重极限高压（如大跨度扑救重杀）时允许极低真实被动失误
 			prob = (pressureCount >= 2 && (heavyAttackIn || plan.lowScoopShot))
-					? diff.badmintonPressuredErrorCap()
+					? BadmintonMaidProfile.pressuredErrorCap(diff)
 					: 0.0;
 		} else if (diff == MaidPingPongDifficulty.LUNATIC) {
 			prob = (pressureCount >= 1 && (heavyAttackIn || plan.lowScoopShot)) ? 0.02 : 0.0;
 		} else {
 			double step = diff == MaidPingPongDifficulty.EASY ? 0.05 : (diff == MaidPingPongDifficulty.NORMAL ? 0.04 : 0.03);
-			prob = Math.min(diff.badmintonPressuredErrorCap(), diff.badmintonBaseErrorRate() + pressureCount * step);
+			prob = Math.min(BadmintonMaidProfile.pressuredErrorCap(diff), BadmintonMaidProfile.baseErrorRate(diff) + pressureCount * step);
 		}
 		if (prob <= 0.0 || maid.getRandom().nextDouble() >= prob) {
 			return;
@@ -1184,9 +1194,9 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			basePower = 0.85;
 			solvedVelocity = BadmintonCourtGeometry.solveMaidOutShot(sPos, targetPoint, court, oppDir, doubles);
 		} else if (!isServe && diff == MaidPingPongDifficulty.GODLIKE) {
-			List<MaidGodlikeTactics.OppSnapshot> opps = MaidGodlikeTactics.scanOpponents(
+			List<OppSnapshot> opps = MaidTacticsSupport.scanOpponents(
 					world, court.center, oppDir, rightAxis, this.maidSideSign, activeMatch, opponent, this.oppPrevPos);
-			MaidGodlikeTactics.BadmintonAttackPlan atk = MaidGodlikeTactics.chooseBadmintonAttack(
+			BadmintonGodlikeTactics.BadmintonAttackPlan atk = BadmintonGodlikeTactics.chooseBadmintonAttack(
 					court, opps, myU, sPos.y, court.floorY + court.netHeight, doubles,
 					jumpSmash || standingSmash || this.smashMeter >= 0.72F, jumpSmash,
 					this.lastGodlikeTargetU, this.lastGodlikeTargetW, this.godlikeMemory, maid.getRandom());
@@ -1198,7 +1208,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			this.lastGodlikeTargetU = targetU;
 			this.lastGodlikeTargetW = targetW;
 			double shadeFactor = Math.abs(targetW) < 0.8 ? 0.0 : (0.55 + maid.getRandom().nextDouble() * 0.50);
-			this.lastHitRecoveryShade = (targetW >= 0.0 ? 1.0 : -1.0) * MaidGodlikeTactics.GODLIKE_RECOVER_SHADE_W * shadeFactor;
+			this.lastHitRecoveryShade = (targetW >= 0.0 ? 1.0 : -1.0) * BadmintonGodlikeTactics.GODLIKE_RECOVER_SHADE_W * shadeFactor;
 			targetPoint = new Vec3d(
 					court.center.x + oppDir.x * targetU + rightAxis.x * targetW,
 					court.floorY,
@@ -1357,11 +1367,11 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 					court.center.x + maidAxis.x * detourU + wAxis.x * detourW,
 					court.floorY,
 					court.center.z + maidAxis.z * detourU + wAxis.z * detourW);
-			MaidMotionController.driveTo(maid, detour, Math.max(speed, 0.56F), false, true, this.motionState);
+			MaidMotionController.driveTo(maid, detour, Math.max(speed, 0.56F), false, true, this.motionState, BadmintonMaidProfile.MOTION_PROFILE);
 			return;
 		}
 		this.sideSwitchWaitTicks = 0;
-		MaidMotionController.driveTo(maid, safe, speed, chasing, false, this.motionState);
+		MaidMotionController.driveTo(maid, safe, speed, chasing, false, this.motionState, BadmintonMaidProfile.MOTION_PROFILE);
 	}
 
 	private static LivingEntity findBadmintonTeammate(ServerWorld world, EntityMaid maid,
@@ -1413,7 +1423,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		Vec3d rel = teammate.getPos().subtract(court.center);
 		double mateU = rel.dotProduct(maidAxis);
 		double mateW = rel.dotProduct(rightAxis);
-		double[] local = DoublesCoordination.computeBadmintonComplementarySpot(
+		double[] local = BadmintonDoublesHelper.computeComplementarySpot(
 				mateU, mateW, defaultLaneSign, court.halfAlong, court.halfAcrossDoubles);
 		Vec3d p = court.center.add(maidAxis.multiply(local[0])).add(rightAxis.multiply(local[1]));
 		return new Vec3d(p.x, court.floorY, p.z);
@@ -1470,7 +1480,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	private void lookAtShuttleOrNet(EntityMaid maid, BadmintonCourtGeometry.CourtSpec court,
 									Vec3d sPos, Vec3d oppDir) {
 		double horizDist = Math.hypot(sPos.x - maid.getX(), sPos.z - maid.getZ());
-		if (this.motionState.settled || horizDist < MaidMotionController.LOOK_LOCK_DIST) {
+		if (this.motionState.settled || horizDist < BadmintonMaidProfile.MOTION_PROFILE.lookLockDist) {
 			Vec3d netAhead = court.center.add(oppDir.multiply(5.0));
 			MaidMotionController.lockLookHorizontally(maid, netAhead);
 			return;
