@@ -155,5 +155,15 @@ if (problems.length) {
   process.exit(1);
 }
 
+try {
+  execFileSync(process.execPath, [path.join(REPO, 'tools', 'arch_check.js')], {
+    cwd: REPO,
+    stdio: 'inherit',
+  });
+} catch (err) {
+  console.error('❌ 架构隔离门禁失败（node tools/arch_check.js），已拦截推送/提交。');
+  process.exit(1);
+}
+
 console.log(`✅ 门禁通过：检查了 ${files.length} 个文件，没有发现凭据、私钥或本机绝对路径。`);
 process.exit(0);

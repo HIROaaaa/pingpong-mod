@@ -1,4 +1,9 @@
-package com.whale.ballsports.compat.maid;
+package com.whale.ballsports.compat.maid.badminton;
+
+import com.whale.ballsports.compat.maid.MaidBallSportsTask;
+import com.whale.ballsports.compat.maid.MaidPingPongData;
+import com.whale.ballsports.compat.maid.MaidPingPongDifficulty;
+import com.whale.ballsports.compat.maid.MaidPingPongExtension;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
@@ -429,7 +434,7 @@ public final class BadmintonPredictionCache {
 				&& (diff == MaidPingPongDifficulty.HARD || diff == MaidPingPongDifficulty.LUNATIC || diff == MaidPingPongDifficulty.GODLIKE);
 		Vec3d target = canJump ? plan.jumpTakeoffSpot : plan.standPos;
 		double dist = Math.hypot(m.getX() - target.x, m.getZ() - target.z);
-		double speed = Math.max(0.28, diff.badmintonMoveSpeed() * (canJump ? 1.05 : 1.0));
+		double speed = Math.max(0.28, BadmintonMaidProfile.moveSpeed(diff) * (canJump ? 1.05 : 1.0));
 		double eta = dist / speed;
 
 		Vec3d mRel = m.getPos().subtract(court.center);

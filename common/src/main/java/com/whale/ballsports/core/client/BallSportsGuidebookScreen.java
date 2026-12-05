@@ -513,7 +513,7 @@ public class BallSportsGuidebookScreen extends Screen {
 		context.drawBorder(x, y, w, h, 0x66B7A07A);
 
 		drawScaledLine(context, x + 6, y + 3, d.label().copy().formatted(Formatting.BOLD), 0.85F, accent);
-		float ratio = Math.min(1.0F, d.moveSpeed / 1.60F);
+		float ratio = Math.min(1.0F, d.tierIntensity());
 		int barX = x + 46;
 		int barW = w - 52;
 		context.fill(barX, y + 5, barX + barW, y + 8, 0x338A7350);
