@@ -651,6 +651,55 @@ public final class TableGeometry {
 	}
 
 	/**
+	 * 计算乒乓球拍挥拍的最近击球距离；若来球轨迹最近点位于玩家水平朝向之后（{@code alongForward < behindLimit}）
+	 * 返回 {@link Double#POSITIVE_INFINITY} 过滤背后盲打。
+	 */
+	public static double pingPongReachDistance(Vec3d eyePos, Vec3d faceForward,
+											   Vec3d paddlePos, Vec3d chestCenter, Vec3d waistCenter,
+											   Vec3d inTableReachPos, boolean useInTableReach,
+											   Vec3d prevBallCenter, Vec3d ballCenter,
+											   double behindLimit) {
+		Vec3d closestPaddle = closestPointOnSegment(paddlePos, prevBallCenter, ballCenter);
+		double bestDist = paddlePos.distanceTo(closestPaddle);
+		Vec3d bestClosest = closestPaddle;
+
+		Vec3d closestChest = closestPointOnSegment(chestCenter, prevBallCenter, ballCenter);
+		double dChest = chestCenter.distanceTo(closestChest);
+		if (dChest < bestDist) {
+			bestDist = dChest;
+			bestClosest = closestChest;
+		}
+
+		Vec3d closestWaist = closestPointOnSegment(waistCenter, prevBallCenter, ballCenter);
+		double dWaist = waistCenter.distanceTo(closestWaist);
+		if (dWaist < bestDist) {
+			bestDist = dWaist;
+			bestClosest = closestWaist;
+		}
+
+		if (useInTableReach && inTableReachPos != null) {
+			Vec3d closestInTable = closestPointOnSegment(inTableReachPos, prevBallCenter, ballCenter);
+			double dInTable = inTableReachPos.distanceTo(closestInTable);
+			if (dInTable < bestDist) {
+				bestDist = dInTable;
+				bestClosest = closestInTable;
+			}
+		}
+
+		double horizLenSq = faceForward.x * faceForward.x + faceForward.z * faceForward.z;
+		if (horizLenSq > 1.0e-8) {
+			double invLen = 1.0 / Math.sqrt(horizLenSq);
+			double fx = faceForward.x * invLen;
+			double fz = faceForward.z * invLen;
+			double alongForward = (bestClosest.x - eyePos.x) * fx + (bestClosest.z - eyePos.z) * fz;
+			if (alongForward < behindLimit) {
+				return Double.POSITIVE_INFINITY;
+			}
+		}
+		return bestDist;
+	}
+
+	/**
 	 * 是否处于「台内」位置（需求 19）：玩家离最近台缘的水平距离小于 {@link #IN_TABLE_DISTANCE}。
 	 *
 	 * 台内搓球时身体要往台内前倾、手臂也要向球伸出去 —— 渲染层按这个标志改姿态，

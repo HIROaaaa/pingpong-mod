@@ -761,8 +761,18 @@ public final class ModNetworking {
 		// 现在固定用 (0.2, 0.8)：对应球拍已经挥到身前的击球时刻，与客户端动画的中段对齐。
 		Vec3d eyePos = player.getEyePos();
 		Vec3d look = player.getRotationVec(1.0F);
+		Vec3d flatLook = new Vec3d(look.x, 0.0, look.z);
+		if (flatLook.lengthSquared() < 1.0e-6) {
+			double yawRad = Math.toRadians(player.getYaw());
+			flatLook = new Vec3d(-Math.sin(yawRad), 0.0, Math.cos(yawRad));
+		} else {
+			flatLook = flatLook.normalize();
+		}
 		Vec3d outward = TableGeometry.outward(player.getWorld(), player.getPos());
-		Vec3d toward = outward.lengthSquared() < 1.0e-8 ? new Vec3d(look.x, 0.0, look.z).normalize() : outward.multiply(-1.0);
+		Vec3d toward = outward.lengthSquared() < 1.0e-8 ? flatLook : outward.multiply(-1.0);
+		Vec3d faceForward = (outward.lengthSquared() >= 1.0e-8 && flatLook.dotProduct(toward) >= -0.25)
+				? toward
+				: flatLook;
 		boolean playerInTable = TableGeometry.inTable(player.getWorld(), player.getPos());
 		ArmPose.Angles paddlePose = ArmPose.anglesFor(stroke, hand == PlayerHand.FOREHAND,
 				0.2, 0.8, 0.0);
@@ -772,49 +782,32 @@ public final class ModNetworking {
 		Vec3d chestCenter = player.getPos().add(0.0, player.getStandingEyeHeight() * 0.72, 0.0);
 		Vec3d waistCenter = player.getPos().add(0.0, player.getStandingEyeHeight() * 0.44, 0.0);
 
-		Box searchBox = Box.from(paddlePos).expand(IN_TABLE_HIT_REACH + 0.8);
+		Box searchBox = Box.from(eyePos).expand(IN_TABLE_HIT_REACH + 1.5);
 		PingPongBallEntity target = null;
 		double bestHitDist = Double.MAX_VALUE;
 		double targetCoreLimit = CORE_HIT_DISTANCE;
 		double targetReachLimit = HIT_REACH;
-		Vec3d faceNormal = paddlePos.subtract(eyePos);
-		if (faceNormal.lengthSquared() > 1.0e-6) {
-			faceNormal = faceNormal.normalize();
-		} else {
-			faceNormal = look;
-		}
-		net.minecraft.util.math.BlockPos nearTable = TableGeometry.findTable(player.getWorld(), player.getPos());
-		Vec3d tableCenter = nearTable != null ? TableGeometry.centerOf(player.getWorld(), nearTable) : Vec3d.ZERO;
+		TableGeometry.TableSpec nearSpec = TableGeometry.findTableSpec(player.getWorld(), player.getPos());
 		for (PingPongBallEntity ball : player.getWorld()
-				.getEntitiesByClass(PingPongBallEntity.class, searchBox, ball -> true)) {
+				.getEntitiesByClass(PingPongBallEntity.class, searchBox,
+						ball -> !ball.isRemoved() && !ball.isReturning() && !ball.isPointEnded())) {
 			Vec3d ballCenter = ball.getBoundingBox().getCenter();
 			Vec3d prevBallCenter = ballCenter.subtract(ball.getPhysicsVelocity());
-			boolean ballOverTable = nearTable != null
-					&& TableGeometry.distanceOutsideTable(tableCenter,
-							!player.getWorld().getBlockState(nearTable).isOf(com.whale.ballsports.core.registry.ModBlocks.PINGPONG_TABLE)
-									|| player.getWorld().getBlockState(nearTable).get(com.whale.ballsports.sport.pingpong.block.PingPongTableBlock.ALONG_X),
-							ballCenter) <= 0.35
-					&& ballCenter.y >= tableCenter.y - 0.10
-					&& ballCenter.y <= tableCenter.y + 1.45;
+			boolean ballOverTable = nearSpec != null
+					&& nearSpec.isWithinTableSurface(ballCenter, 0.35)
+					&& ballCenter.y >= nearSpec.center.y - 0.10
+					&& ballCenter.y <= nearSpec.center.y + 1.45;
 			boolean useInTableReach = playerInTable && ballOverTable;
 			double localReach = useInTableReach ? IN_TABLE_HIT_REACH : HIT_REACH;
 			double localCore = useInTableReach ? IN_TABLE_CORE_DISTANCE : CORE_HIT_DISTANCE;
 
-			double dPaddle = TableGeometry.distToSegment(paddlePos, prevBallCenter, ballCenter);
-			double dChest = TableGeometry.distToSegment(chestCenter, prevBallCenter, ballCenter);
-			double dWaist = TableGeometry.distToSegment(waistCenter, prevBallCenter, ballCenter);
-			double reachDist = Math.min(dPaddle, Math.min(dChest, dWaist));
-			if (useInTableReach) {
-				reachDist = Math.min(reachDist, TableGeometry.distToSegment(inTableReachPos, prevBallCenter, ballCenter));
-			}
+			double reachDist = TableGeometry.pingPongReachDistance(
+					eyePos, faceForward, paddlePos, chestCenter, waistCenter,
+					inTableReachPos, useInTableReach, prevBallCenter, ballCenter, -0.45);
 			boolean visible = hasLineOfSight(player, ballCenter)
 					|| hasLineOfSight(player, ballCenter.add(0.0, 0.18, 0.0))
 					|| hasLineOfSight(player, ballCenter.add(0.0, 0.42, 0.0));
 			if (reachDist > localReach || !visible) {
-				continue;
-			}
-			double alongFace = ballCenter.subtract(paddlePos).dotProduct(faceNormal);
-			if (alongFace < -0.45) {
 				continue;
 			}
 			if (reachDist < bestHitDist) {
