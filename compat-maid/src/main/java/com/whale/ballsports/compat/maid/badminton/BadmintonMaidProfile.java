@@ -10,12 +10,12 @@ import net.minecraft.util.math.random.Random;
 public final class BadmintonMaidProfile {
 
 	public static final MotionProfile MOTION_PROFILE = new MotionProfile(
-			0.95, 0.50,
-			1.65, 1.15,
-			2.00, 4.00,
-			1.05F, 0.68F,
-			0.45, 0.18,
-			2.0
+			0.90, 0.38,
+			1.60, 0.68,
+			1.55, 3.25,
+			1.34F, 0.92F,
+			0.42, 0.15,
+			2.5
 	);
 
 	private BadmintonMaidProfile() {
@@ -29,12 +29,12 @@ public final class BadmintonMaidProfile {
 			case NORMAL:
 				return 0.56F;
 			case HARD:
-				return 0.84F;
+				return 0.92F;
 			case LUNATIC:
-				return 1.20F;
+				return 1.34F;
 			case GODLIKE:
 			default:
-				return 1.48F;
+				return 1.86F;
 		}
 	}
 
@@ -84,7 +84,7 @@ public final class BadmintonMaidProfile {
 				return 0.02;
 			case GODLIKE:
 			default:
-				return 0.04;
+				return 0.015;
 		}
 	}
 

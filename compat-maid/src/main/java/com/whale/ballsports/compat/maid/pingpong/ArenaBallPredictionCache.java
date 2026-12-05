@@ -237,7 +237,12 @@ public final class ArenaBallPredictionCache {
 		double d2 = Double.MAX_VALUE;
 		double d3 = Double.MAX_VALUE;
 
-		if (activeMatch != null && activeMatch.isNoRulesMode()) {
+		if (activeMatch != null && activeMatch.isDoublesMode() && activeMatch.getDoublesExpectedHitterUuid() != null) {
+			UUID exp = activeMatch.getDoublesExpectedHitterUuid();
+			if (activeMatch.assignedSideSign(exp) == targetSideSign) {
+				best1 = exp;
+			}
+		} else if (activeMatch != null && activeMatch.isNoRulesMode()) {
 			List<UUID> teamIds = activeMatch.getNoRulesTeamCopy(targetSideSign);
 			for (int i = 0; i < teamIds.size(); i++) {
 				Entity e = world.getEntity(teamIds.get(i));
@@ -335,11 +340,17 @@ public final class ArenaBallPredictionCache {
 		Vec3d s = spin;
 		double tableTopY = table.center.y;
 		double maxEndClearance = table.halfAlong + (table.isGiant ? 18.00 : 5.20);
-		double minEndClearance = table.halfAlong + (table.isGiant ? 0.70 : 0.36);
-		double sidelineClearance = table.halfAcross + (table.isGiant ? 0.75 : 0.42);
-		boolean bounced = false;
-		double bounceU = p.subtract(table.center).dotProduct(maidAxis);
-		double bounceW = p.subtract(table.center).dotProduct(wAxis);
+		double minEndClearance = table.halfAlong + (table.isGiant ? 0.55 : 0.24);
+		double sidelineClearance = table.halfAcross + (table.isGiant ? 0.65 : 0.34);
+		double startU = pos.subtract(table.center).dotProduct(maidAxis);
+		double startW = pos.subtract(table.center).dotProduct(wAxis);
+		boolean alreadyBounced = startU > 0.15 && startU <= table.halfAlong + 0.12
+				&& Math.abs(startW) <= table.halfAcross + 0.15
+				&& pos.y <= tableTopY + (table.isGiant ? 1.25 : 0.45)
+				&& vel.y >= -0.04;
+		boolean bounced = alreadyBounced;
+		double bounceU = startU;
+		double bounceW = startW;
 		double riseU = bounceU;
 		double riseW = bounceW;
 		int ticksAfterBounce = 0;
@@ -353,7 +364,7 @@ public final class ArenaBallPredictionCache {
 			p = p.add(v);
 			if (bounced) {
 				ticksAfterBounce++;
-				if (ticksAfterBounce <= 4) {
+				if (ticksAfterBounce <= 6 || (v.y > 0.0 && p.y <= tableTopY + (table.isGiant ? 1.4 : 0.55))) {
 					riseU = p.subtract(table.center).dotProduct(maidAxis);
 					riseW = p.subtract(table.center).dotProduct(wAxis);
 				}
@@ -363,6 +374,10 @@ public final class ArenaBallPredictionCache {
 				double wHit = p.subtract(table.center).dotProduct(wAxis);
 				if (uHit >= -table.halfAlong && uHit <= table.halfAlong
 						&& Math.abs(wHit) <= table.halfAcross) {
+					if (bounced && uHit > 0.0) {
+						// 严禁继续模拟违例二跳滚动导致预测点错漂到端线外：在己台二跳前立即收口短球抢点
+						break;
+					}
 					if (!bounced && uHit > 0.0) {
 						bounced = true;
 						bounceU = uHit;
@@ -380,13 +395,13 @@ public final class ArenaBallPredictionCache {
 			}
 			double u = p.subtract(table.center).dotProduct(maidAxis);
 			double vu = v.dotProduct(maidAxis);
-			if (bounced && u >= table.halfAlong + 0.45) {
-				double slowThresh = table.isGiant ? 0.45 : 0.22;
-				if (vu < slowThresh && v.y <= 0.05 && p.y <= tableTopY + (table.isGiant ? 1.50 : 0.65)) {
+			if (bounced && u >= table.halfAlong + 0.35) {
+				double slowThresh = table.isGiant ? 0.45 : 0.24;
+				if (vu < slowThresh && v.y <= 0.08 && p.y <= tableTopY + (table.isGiant ? 1.50 : 0.65)) {
 					break;
 				}
-				if (vu >= slowThresh && v.y <= -0.02 && p.y <= tableTopY + (table.isGiant ? 1.10 : 0.30)
-						&& u >= table.halfAlong + (table.isGiant ? 2.20 : 1.15)) {
+				if (vu >= slowThresh && p.y <= tableTopY + (table.isGiant ? 1.20 : 0.44)
+						&& u >= table.halfAlong + (table.isGiant ? 1.80 : 0.85)) {
 					break;
 				}
 			}

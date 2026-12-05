@@ -15,8 +15,8 @@ import java.util.List;
  */
 public final class BadmintonGodlikeTactics {
 
-	public static final double GODLIKE_LINE_MARGIN = 0.50;
-	public static final double GODLIKE_RECOVER_SHADE_W = 0.92;
+	public static final double GODLIKE_LINE_MARGIN = 0.44;
+	public static final double GODLIKE_RECOVER_SHADE_W = 0.96;
 
 	public static final class BadmintonAttackPlan {
 		public final double targetU;
@@ -184,11 +184,11 @@ public final class BadmintonGodlikeTactics {
 			return new BadmintonAttackPlan(cu, cw, degMin, degMax, preferDeg, 1.00, 0.18, GODLIKE_LINE_MARGIN, true, false);
 		}
 		if (kind == 2) {
-			return new BadmintonAttackPlan(cu, cw, 12.0, 28.0, 18.0, 0.28, 0.19, GODLIKE_LINE_MARGIN, false, true);
+			return new BadmintonAttackPlan(cu, cw, 11.0, 27.0, 17.0, 0.28, 0.19, GODLIKE_LINE_MARGIN, false, true);
 		}
 		if (kind == 3) {
-			return new BadmintonAttackPlan(cu, cw, 11.0, 24.0, 16.0, 0.94, 0.20, GODLIKE_LINE_MARGIN, false, false);
+			return new BadmintonAttackPlan(cu, cw, 10.0, 23.0, 15.0, 0.95, 0.20, GODLIKE_LINE_MARGIN, false, false);
 		}
-		return new BadmintonAttackPlan(cu, cw, 24.0, 39.0, 30.0, 0.95, 0.24, GODLIKE_LINE_MARGIN, false, false);
+		return new BadmintonAttackPlan(cu, cw, 23.0, 38.0, 29.0, 0.95, 0.24, GODLIKE_LINE_MARGIN, false, false);
 	}
 }

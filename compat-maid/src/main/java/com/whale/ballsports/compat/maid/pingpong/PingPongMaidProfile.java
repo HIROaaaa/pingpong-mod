@@ -9,12 +9,12 @@ import com.whale.ballsports.compat.maid.core.MotionProfile;
 public final class PingPongMaidProfile {
 
 	public static final MotionProfile MOTION_PROFILE = new MotionProfile(
-			0.95, 0.50,
-			1.65, 1.15,
-			2.00, 4.00,
-			1.05F, 0.68F,
-			0.45, 0.18,
-			2.0
+			0.90, 0.32,
+			1.55, 0.52,
+			1.45, 3.10,
+			1.28F, 0.88F,
+			0.42, 0.14,
+			2.5
 	);
 
 	/** 局间/局内换边绕台走廊路径点的显式停靠阈值（严禁沿用 0.95 空闲刹停阈值导致在台角提前卡停）。 */
@@ -55,13 +55,13 @@ public final class PingPongMaidProfile {
 	private static final TierParams EASY_PARAMS = new TierParams(
 			0.28F, 18, 0.65, 0.00, 0.14, 0.28, 1.18, 0.42, 0.50, 0.85);
 	private static final TierParams NORMAL_PARAMS = new TierParams(
-			0.46F, 10, 0.84, 0.22, 0.30, 0.48, 1.48, 0.18, 0.18, 0.92);
+			0.48F, 10, 0.84, 0.22, 0.30, 0.48, 1.54, 0.18, 0.18, 0.92);
 	private static final TierParams HARD_PARAMS = new TierParams(
-			0.68F, 3, 1.02, 0.65, 0.48, 0.72, 1.65, 0.06, 0.05, 0.975);
+			0.76F, 3, 1.04, 0.65, 0.48, 0.72, 1.80, 0.06, 0.05, 0.975);
 	private static final TierParams LUNATIC_PARAMS = new TierParams(
-			0.92F, 0, 1.18, 1.00, 0.65, 0.95, 1.78, 0.01, 0.00, 1.55);
+			1.05F, 0, 1.22, 1.00, 0.65, 0.95, 1.98, 0.01, 0.00, 1.55);
 	private static final TierParams GODLIKE_PARAMS = new TierParams(
-			1.32F, 0, 1.72, 1.25, 0.95, 1.00, 1.88, 0.00, 0.00, 1.85);
+			1.58F, 0, 1.76, 1.30, 0.95, 1.00, 2.15, 0.00, 0.00, 1.85);
 
 	private PingPongMaidProfile() {
 	}

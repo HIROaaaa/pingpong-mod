@@ -28,20 +28,20 @@ public final class PingPongGodlikeTactics {
 												boolean pushStroke, boolean allowSmash,
 												double lastTargetU, double lastTargetW,
 												MaidTacticalMemory memory, Random rng) {
-		double minU = table.isGiant ? Math.max(4.0, table.halfAlong * 0.26) : 0.48;
-		double maxU = table.halfAlong - (table.isGiant ? 0.95 : 0.24);
-		double maxW = table.halfAcross - (table.isGiant ? 0.85 : 0.18);
+		double minU = table.isGiant ? Math.max(4.0, table.halfAlong * 0.26) : 0.46;
+		double maxU = table.isGiant ? (table.halfAlong - 0.90) : (table.halfAlong - 0.20);
+		double maxW = table.isGiant ? (table.halfAcross - 0.80) : (table.halfAcross - 0.15);
 		double midU = MathHelper.lerp(0.66, minU, maxU);
-		double zoneRadius = table.isGiant ? 2.6 : 0.65;
-		double bodyDistThresh = table.isGiant ? 2.5 : 0.75;
+		double zoneRadius = table.isGiant ? 2.6 : 0.62;
+		double bodyDistThresh = table.isGiant ? 2.5 : 0.72;
 
 		double scale = table.isGiant ? (table.halfAlong / 2.5) : 1.0;
-		double deepU0 = maxU - rng.nextDouble() * 0.24 * scale;
-		double deepU1 = maxU - rng.nextDouble() * 0.24 * scale;
-		double wideW0 = maxW * (0.80 + rng.nextDouble() * 0.20);
-		double wideW1 = maxW * (0.80 + rng.nextDouble() * 0.20);
+		double deepU0 = maxU - rng.nextDouble() * 0.20 * scale;
+		double deepU1 = maxU - rng.nextDouble() * 0.20 * scale;
+		double wideW0 = maxW * (0.84 + rng.nextDouble() * 0.16);
+		double wideW1 = maxW * (0.84 + rng.nextDouble() * 0.16);
 		double midUVar = midU + (rng.nextDouble() - 0.5) * 0.28 * scale;
-		double shortU = minU + (0.12 + rng.nextDouble() * 0.20) * scale;
+		double shortU = minU + (0.10 + rng.nextDouble() * 0.20) * scale;
 
 		List<double[]> candidates = new ArrayList<double[]>(12);
 		candidates.add(new double[]{deepU0, -wideW0, 0});
