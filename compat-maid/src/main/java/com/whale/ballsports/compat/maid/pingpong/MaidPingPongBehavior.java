@@ -353,7 +353,10 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				&& diff != MaidPingPongDifficulty.GODLIKE) {
 			effectiveMoveSpeed *= 0.85F;
 		}
-		boolean isNoRulesChaos = (activeMatch != null && activeMatch.isNoRulesMode()) || isGiantTable;
+		boolean isOfficialSingleOrDoubles = activeMatch != null && !activeMatch.isNoRulesMode()
+				&& activeMatch.isParticipant(maid.getUuid());
+		boolean isNoRulesChaos = (activeMatch != null && activeMatch.isNoRulesMode())
+				|| (isGiantTable && !isOfficialSingleOrDoubles);
 		if (activeMatch != null) {
 			int phaseNow = activeMatch.getPhase();
 			int gamesNow = activeMatch.getGamesA() + activeMatch.getGamesB();
@@ -425,11 +428,11 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		} else if (teammate != null) {
 			LivingEntity oppTeammate = findSameSideTeammate(world, null, tableCenter, uAxis, -this.maidSideSign, null);
 			if (oppTeammate != null && opponent != null) {
+				boolean iAmServer = isFreePlayServeTurn(world, tablePos, this.maidSideSign, maid, teammate);
 				int fpTurn = ScoreboardMatchRegistry.freePlayServeTurn(world, tablePos);
 				int fpServerSide = (fpTurn == 0 || fpTurn == 2) ? -1 : 1;
 				int fpServerSlot = (fpTurn < 2) ? 0 : 1;
 				boolean iAmSlot0 = maid.getUuid().compareTo(teammate.getUuid()) < 0;
-				boolean iAmServer = (this.maidSideSign == fpServerSide) && ((iAmSlot0 && fpServerSlot == 0) || (!iAmSlot0 && fpServerSlot == 1));
 				boolean iAmReceiver = (this.maidSideSign == -fpServerSide) && ((iAmSlot0 && fpServerSlot == 0) || (!iAmSlot0 && fpServerSlot == 1));
 				isRightLane = iAmServer || iAmReceiver;
 			} else {
@@ -440,22 +443,33 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		}
 		boolean doublesDiagonalServe = isDoublesMatch
 				|| (!isNoRulesChaos && teammate != null && findSameSideTeammate(world, null, tableCenter, uAxis, -this.maidSideSign, null) != null);
-		double laneOffset = hasPartner ? (isRightLane ? 0.80 : -0.80) : 0.0;
-		double partnerDepth = hasPartner ? (isRightLane ? 0.0 : 0.45) : 0.0;
+		double giantLaneWidth = Math.min(3.60, table.halfAcross * 0.42);
+		double laneOffset = hasPartner ? (isRightLane ? (isGiantTable ? giantLaneWidth : 0.80) : -(isGiantTable ? giantLaneWidth : 0.80)) : 0.0;
+		double partnerDepth = hasPartner ? (isRightLane ? 0.0 : (isGiantTable ? 1.35 : 0.45)) : 0.0;
 		Vec3d readySpot;
 		int[] noRulesSlot = activeMatch != null ? activeMatch.getNoRulesSlotInfo(maid.getUuid()) : null;
 		if (noRulesSlot != null) {
 			readySpot = ArenaBallPredictionCache.computeArenaGridSpot(table, this.maidSideSign, noRulesSlot[0], noRulesSlot[1]);
-		} else if (isGiantTable) {
+		} else if (isGiantTable && isNoRulesChaos) {
 			int hashSlot = Math.abs(maid.getUuid().hashCode()) % 50;
 			readySpot = ArenaBallPredictionCache.computeArenaGridSpot(table, this.maidSideSign, hashSlot, 50);
 		} else {
-			double shadeW = (!hasPartner && diff == MaidPingPongDifficulty.GODLIKE)
+			double shadeW = (!isGiantTable && !hasPartner && diff == MaidPingPongDifficulty.GODLIKE)
 					? this.lastHitRecoveryShade
 					: laneOffset;
+			double readyBackOffset = isGiantTable ? 1.15 : 0.85;
 			readySpot = groundPoint(tableCenter
-					.add(maidAxis.multiply((table.halfAlong + 0.85) + partnerDepth))
+					.add(maidAxis.multiply((table.halfAlong + readyBackOffset) + partnerDepth))
 					.add(serverRight.multiply(shadeW)), groundY);
+		}
+		boolean isDesignatedServer;
+		if (activeMatch != null && activeMatch.isParticipant(maid.getUuid())) {
+			isDesignatedServer = maid.getUuid().equals(activeMatch.getCurrentServerUuid());
+		} else if (!isNoRulesChaos && teammate != null
+				&& findSameSideTeammate(world, null, tableCenter, uAxis, -this.maidSideSign, null) != null) {
+			isDesignatedServer = isFreePlayServeTurn(world, tablePos, this.maidSideSign, maid, teammate);
+		} else {
+			isDesignatedServer = !hasPartner || isRightLane;
 		}
 		double detourPrefSide = (laneOffset >= 0.0 ? 1.0 : -1.0) * serverRight.dotProduct(wAxis);
 		if (Math.abs(detourPrefSide) < 0.25) {
@@ -491,11 +505,12 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			keepHomeRangeUnlocked(maid, table, readySpot, isAssignedNoRulesServer);
 
 			boolean attemptServe = shouldAttemptServe(world, table, maid, opponent, teammate, activeMatch, maidAxis, wAxis, serverRight, idleSpot, isDoublesMatch, isRightLane, doublesDiagonalServe);
-			double serveMaxDist = isGiantTable ? 1.30 : 1.05;
+			double serveMaxDist = isGiantTable ? 1.85 : 1.05;
 			double maidUNow = maid.getPos().subtract(tableCenter).dotProduct(maidAxis);
 			boolean inServeZone = attemptServe && maidUNow >= table.halfAlong + 0.35
 					&& horizDist(maid.getPos(), idleSpot) <= serveMaxDist;
-			if (attemptServe && this.serveCooldownTicks <= 0) {
+			if (!inIntermission && isDesignatedServer && !isOnOrOverTable(maid, table, maidAxis, wAxis)
+					&& MaidPingPongCompat.hasPingPongBall(maid) && this.serveCooldownTicks <= 0) {
 				this.serveApproachTicks++;
 			} else {
 				this.serveApproachTicks = 0;
@@ -510,14 +525,30 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				lookAtHorizontally(maid, tableCenter);
 				return;
 			}
+			if (isDesignatedServer && this.motionState.settled
+					&& horizDist(maid.getPos(), idleSpot) > PingPongMaidProfile.SERVE_SPOT_STOP_DIST + 0.15) {
+				this.motionState.settled = false;
+			}
+			if (!inServeZone && isDesignatedServer && this.serveApproachTicks >= 60 && this.serveCooldownTicks <= 0
+					&& maidUNow >= table.halfAlong + 0.15 && maid.isOnGround()
+					&& MaidPingPongCompat.hasPingPongBall(maid)) {
+				maid.refreshPositionAndAngles(idleSpot.x, idleSpot.y, idleSpot.z, maid.getYaw(), maid.getPitch());
+				this.motionState.reset();
+				forceBrakeAndStopNav(maid, true);
+				maidUNow = maid.getPos().subtract(tableCenter).dotProduct(maidAxis);
+				attemptServe = shouldAttemptServe(world, table, maid, opponent, teammate, activeMatch, maidAxis, wAxis, serverRight, idleSpot, isDoublesMatch, isRightLane, doublesDiagonalServe);
+				inServeZone = attemptServe && maidUNow >= table.halfAlong + 0.35
+						&& horizDist(maid.getPos(), idleSpot) <= serveMaxDist;
+			}
 			if (inServeZone) {
 				forceBrakeAndStopNav(maid, true);
 				this.motionState.settled = true;
 				snapFacingToward(maid, tableCenter);
 			} else {
+				double approachStopOverride = isDesignatedServer ? PingPongMaidProfile.SERVE_SPOT_STOP_DIST : -1.0;
 				moveForSideSwitchOrRally(maid, table, idleSpot, maidAxis, wAxis, groundY,
 						Math.max(effectiveMoveSpeed, maidUNow < 0.25 ? (isGiantTable ? 1.28F : 0.72F) : effectiveMoveSpeed),
-						detourPrefSide, isRightLane, hasPartner, true, false, activeMatch);
+						detourPrefSide, isRightLane, hasPartner, true, false, activeMatch, approachStopOverride);
 			}
 			lookAtHorizontally(maid, tableCenter);
 
@@ -599,7 +630,13 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			this.partnerAwayTicks = 0;
 			this.godlikeMemory.reset();
 			keepHomeRangeUnlocked(maid, table, readySpot, false);
-			moveMaidSafely(maid, table, readySpot, maidAxis, wAxis, groundY, effectiveMoveSpeed * 0.95F, detourPrefSide, true, false);
+			if (!inIntermission && isDesignatedServer && this.motionState.settled
+					&& horizDist(maid.getPos(), readySpot) > PingPongMaidProfile.SERVE_SPOT_STOP_DIST + 0.15) {
+				this.motionState.settled = false;
+			}
+			moveMaidSafelyCore(maid, table, readySpot, maidAxis, wAxis, groundY, effectiveMoveSpeed * 0.95F,
+					detourPrefSide, isRightLane, hasPartner, true, false,
+					(!inIntermission && isDesignatedServer) ? PingPongMaidProfile.SERVE_SPOT_STOP_DIST : -1.0);
 			lookAtHorizontally(maid, tableCenter);
 			return;
 		}
@@ -960,12 +997,25 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		}
 	}
 
+	private static boolean isFreePlayServeTurn(ServerWorld world, BlockPos tablePos, int sideSign,
+											   EntityMaid maid, LivingEntity teammate) {
+		int turn = ScoreboardMatchRegistry.freePlayServeTurn(world, tablePos);
+		int serverSide = (turn == 0 || turn == 2) ? -1 : 1;
+		int serverSlot = (turn < 2) ? 0 : 1;
+		boolean iAmSlot0 = maid.getUuid().compareTo(teammate.getUuid()) < 0;
+		return sideSign == serverSide && ((iAmSlot0 && serverSlot == 0) || (!iAmSlot0 && serverSlot == 1));
+	}
+
 	private boolean shouldAttemptServe(ServerWorld world, TableGeometry.TableSpec table, EntityMaid maid, LivingEntity opponent,
 									   LivingEntity teammate, ScoreboardBlockEntity activeMatch,
 									   Vec3d maidAxis, Vec3d wAxis, Vec3d serverRight, Vec3d readySpot,
 									   boolean isDoublesMatch, boolean isRightLane, boolean doublesDiagonalServe) {
 		Vec3d tableCenter = table.center;
 		BlockPos tablePos = table.anchor;
+		if (activeMatch != null && activeMatch.isParticipant(maid.getUuid())
+				&& !maid.getUuid().equals(activeMatch.getCurrentServerUuid())) {
+			return false;
+		}
 		if (opponent == null || isOnOrOverTable(maid, table, maidAxis, wAxis)) {
 			return false;
 		}
@@ -978,16 +1028,22 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		}
 		if (doublesDiagonalServe) {
 			double myRight = maid.getPos().subtract(tableCenter).dotProduct(serverRight);
-			// 双打发球前需位于己方右半区准备点附近；保留合理寻路容差，避免方块中心对齐卡在 0.55 外永远不发球
-			if (myRight < 0.22 || horizDist(maid.getPos(), readySpot) >= 1.15) {
+			double minRight = table.isGiant ? 0.50 : 0.22;
+			double maxReadyDist = table.isGiant ? 1.85 : 1.15;
+			// 双打发球前需位于己方右半区准备点附近；保留合理寻路容差，避免方块中心对齐卡死或 Giant/Std 坐标混淆
+			if (myRight < minRight || horizDist(maid.getPos(), readySpot) >= maxReadyDist) {
 				return false;
 			}
-			if (teammate != null && (teammate.getPos().subtract(tableCenter).dotProduct(maidAxis) < 1.0
-					|| isOnOrOverTable(teammate, table, maidAxis, wAxis))) {
+			if (teammate != null && (isOnOrOverTable(teammate, table, maidAxis, wAxis)
+					|| (teammate instanceof EntityMaid
+					&& teammate.getPos().subtract(tableCenter).dotProduct(maidAxis) < 0.0
+					&& this.serveApproachTicks < 60))) {
 				return false;
 			}
 			if (opponent instanceof EntityMaid
-					&& opponent.getPos().subtract(tableCenter).dotProduct(maidAxis) > -1.2) {
+					&& this.serveApproachTicks < 60
+					&& (isOnOrOverTable(opponent, table, maidAxis, wAxis)
+					|| opponent.getPos().subtract(tableCenter).dotProduct(maidAxis) > -0.25)) {
 				return false;
 			}
 		} else if (horizDist(maid.getPos(), readySpot) >= (table.isGiant ? 2.60 : 1.35)) {
@@ -995,18 +1051,14 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		}
 		if (activeMatch != null && activeMatch.isParticipant(maid.getUuid())) {
 			// 记分赛严格按官方发球轮换：仅轮到自己发球时才抛球
-			return maid.getUuid().equals(activeMatch.getCurrentServerUuid());
+			return true;
 		}
 		if (!isDoublesMatch && teammate != null) {
 			LivingEntity oppTeammate = findSameSideTeammate(world, null, tableCenter,
 					table.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0),
 					-this.maidSideSign, null);
 			if (oppTeammate != null) {
-				int turn = ScoreboardMatchRegistry.freePlayServeTurn(world, tablePos);
-				int serverSide = (turn == 0 || turn == 2) ? -1 : 1;
-				int serverSlot = (turn < 2) ? 0 : 1;
-				boolean iAmSlot0 = maid.getUuid().compareTo(teammate.getUuid()) < 0;
-				return this.maidSideSign == serverSide && ((iAmSlot0 && serverSlot == 0) || (!iAmSlot0 && serverSlot == 1));
+				return isFreePlayServeTurn(world, tablePos, this.maidSideSign, maid, teammate);
 			}
 		}
 		if (!isDoublesMatch && !isRightLane) {
@@ -1025,9 +1077,6 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			// 对手女仆需先站到对面半场后再发球
 			if (other.getPos().subtract(tableCenter).dotProduct(maidAxis) > -1.0) {
 				return false;
-			}
-			if (activeMatch != null && activeMatch.isParticipant(maid.getUuid())) {
-				return maid.getUuid().equals(activeMatch.getCurrentServerUuid());
 			}
 			if (!MaidPingPongCompat.hasPingPongBall(other)) {
 				return true;
@@ -1392,6 +1441,9 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 						? MathHelper.lerp(maid.getRandom().nextDouble(), 4.50, 7.50)
 						: MathHelper.lerp(maid.getRandom().nextDouble(), 8.50, maxU);
 				w = (maid.getRandom().nextDouble() * 2.0 - 1.0) * (maxW * 0.85);
+				if (doublesMatch) {
+					w = -MathHelper.clamp(Math.abs(w) < maxW * 0.25 ? maxW * 0.48 : Math.abs(w), maxW * 0.22, maxW);
+				}
 			} else {
 				// 大乱斗节奏多样化：60% 大角度猛攻斜线/两角，32% 底线深区追身，8% 适度调动中前场（触发帅气跃台救球而不致频繁死短球）
 				double roll = maid.getRandom().nextDouble();
@@ -1496,6 +1548,15 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	private Vec3d solveTwoBounceServe(Vec3d preNudgeOrigin, TableGeometry.TableSpec table, Vec3d oppDir, Vec3d oppRight,
 										Vec3d targetPoint, Vec3d forward, Vec3d spin,
 										double desiredSpeed, double aimNoise, EntityMaid maid, boolean doublesMatch) {
+		double randJitter = maid != null ? (maid.getRandom().nextDouble() * 2.0 - 1.0) : 0.0;
+		return solveTwoBounceServePure(preNudgeOrigin, table, oppDir, oppRight,
+				targetPoint, forward, spin, desiredSpeed, aimNoise, randJitter, doublesMatch);
+	}
+
+	/** 纯物理双打/单打两跳发球初速求解器（同步供离线物理仿真复验）。 */
+	public static Vec3d solveTwoBounceServePure(Vec3d preNudgeOrigin, TableGeometry.TableSpec table, Vec3d oppDir, Vec3d oppRight,
+												  Vec3d targetPoint, Vec3d forward, Vec3d spin,
+												  double desiredSpeed, double aimNoise, double randJitter, boolean doublesMatch) {
 		Vec3d tableCenter = table.center;
 		double tableTopY = tableCenter.y;
 		double netTopY = tableTopY + table.netHeight;
@@ -1543,7 +1604,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 
 		if (bestVel != null) {
 			if (aimNoise > 0.01) {
-				double jitterDeg = (maid.getRandom().nextDouble() * 2.0 - 1.0) * (aimNoise * 2.5);
+				double jitterDeg = randJitter * (aimNoise * 2.5);
 				double rad = Math.toRadians(jitterDeg);
 				double nx = bestVel.x * Math.cos(rad) - bestVel.z * Math.sin(rad);
 				double nz = bestVel.x * Math.sin(rad) + bestVel.z * Math.cos(rad);
@@ -1567,18 +1628,21 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			}
 		}
 		if (doublesMatch) {
-			// 双打兜底：若初始边角方向受初始站位偏差限制未找到两跳右区解，改用保守中右偏斜线再求解一遍，杜绝未求解盲发违例
-			for (double safeTargetW : new double[]{-0.48, -0.32, -0.18}) {
-				Vec3d altTarget = tableCenter.add(oppDir.multiply(MathHelper.clamp(targetU, 0.75, 1.65)))
-						.add(oppRight.multiply(safeTargetW));
+			// 双打兜底（支持标准 3x5 与巨型 19x31）：按球台比例扫保守斜线目标点与缩放后速度，杜绝 Giant 错夹死无解
+			double altMinU = table.isGiant ? 4.50 : 0.75;
+			double altMaxU = table.isGiant ? Math.max(8.50, table.halfAlong * 0.72) : 1.65;
+			double clampedAltU = MathHelper.clamp(targetU, altMinU, altMaxU);
+			for (double fracW : new double[]{-0.45, -0.30, -0.18, -0.62}) {
+				Vec3d altTarget = tableCenter.add(oppDir.multiply(clampedAltU))
+						.add(oppRight.multiply(fracW * table.halfAcross));
 				Vec3d altFlat = new Vec3d(altTarget.x - preNudgeOrigin.x, 0.0, altTarget.z - preNudgeOrigin.z);
 				if (altFlat.lengthSquared() < 1.0e-6) {
 					continue;
 				}
 				Vec3d altFwd = altFlat.normalize();
 				for (double speed : SERVE_SPEED_SCALES) {
-					double spd = MathHelper.clamp(0.41 * speed, 0.34, 0.48);
-					for (double deg = -34.0; deg <= -2.0; deg += 0.5) {
+					double spd = MathHelper.clamp(0.41 * serveMult * speed, 0.28 * serveMult, 0.56 * serveMult);
+					for (double deg = -38.0; deg <= 4.0; deg += 0.5) {
 						double rad = Math.toRadians(deg);
 						Vec3d initDir = new Vec3d(altFwd.x * Math.cos(rad), Math.sin(rad), altFwd.z * Math.cos(rad));
 						Vec3d initVel = initDir.multiply(spd);
@@ -1602,10 +1666,10 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				forward.z * Math.cos(fallbackRad) * fallbackSpeed);
 	}
 
-	private static Vec3d simulateServeTwoBounces(Vec3d startOrigin, Vec3d startVel, Vec3d startSpin,
-												 TableGeometry.TableSpec table, Vec3d oppDir, Vec3d oppRight,
-												 double tableTopY, double netTopY,
-												 double safeHalfU, double safeHalfW, boolean doublesMatch) {
+	public static Vec3d simulateServeTwoBounces(Vec3d startOrigin, Vec3d startVel, Vec3d startSpin,
+												TableGeometry.TableSpec table, Vec3d oppDir, Vec3d oppRight,
+												double tableTopY, double netTopY,
+												double safeHalfU, double safeHalfW, boolean doublesMatch) {
 		Vec3d tableCenter = table.center;
 		PingPongPhysics.PhysicsScale scale = table.physicsScale();
 		Vec3d p = startOrigin;
@@ -2201,8 +2265,8 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 														  double halfAlong, double halfAcross,
 														  boolean isRightLane, boolean hasPartner,
 														  double preferredDetourSide) {
-		double minCorridorW = halfAcross + 1.40;
-		double corridorGateW = halfAcross + 1.15;
+		double minCorridorW = halfAcross + 1.45;
+		double corridorGateW = halfAcross + 0.88;
 		double endGateU = halfAlong + 0.65;
 		if (curU < endGateU) {
 			double railSign;
@@ -2219,8 +2283,8 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				double holdU = Math.min(curU, -(halfAlong + 0.90));
 				return new double[]{holdU, corridorW, PingPongMaidProfile.SIDE_SWITCH_WAYPOINT_STOP_DIST};
 			}
-			// 阶段 2：沿球台外侧通道直行越过中网及对侧端线外，绝不提前内切刮碰台角
-			double forwardU = Math.max(halfAlong + 1.05, safeU);
+			// 阶段 2：沿球台外侧通道直行越过中网及对侧端线外（+1.25 确保停靠阈值 0.42 刹停后仍严格越过 endGateU +0.65）
+			double forwardU = Math.max(halfAlong + 1.25, safeU);
 			return new double[]{forwardU, corridorW, PingPongMaidProfile.SIDE_SWITCH_WAYPOINT_STOP_DIST};
 		}
 		return new double[]{safeU, safeW, -1.0};
@@ -2230,6 +2294,15 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 										  Vec3d maidAxis, Vec3d wAxis, double groundY, float speed,
 										  double preferredDetourSide, boolean isRightLane, boolean hasPartner,
 										  boolean idleMode, boolean allowOnTableRescue, ScoreboardBlockEntity activeMatch) {
+		moveForSideSwitchOrRally(maid, table, desiredTarget, maidAxis, wAxis, groundY, speed,
+				preferredDetourSide, isRightLane, hasPartner, idleMode, allowOnTableRescue, activeMatch, -1.0);
+	}
+
+	private void moveForSideSwitchOrRally(EntityMaid maid, TableGeometry.TableSpec table, Vec3d desiredTarget,
+										  Vec3d maidAxis, Vec3d wAxis, double groundY, float speed,
+										  double preferredDetourSide, boolean isRightLane, boolean hasPartner,
+										  boolean idleMode, boolean allowOnTableRescue, ScoreboardBlockEntity activeMatch,
+										  double overrideStopDist) {
 		double curU = maid.getPos().subtract(table.center).dotProduct(maidAxis);
 		if (curU < table.halfAlong + 0.25) {
 			this.sideSwitchWaitTicks++;
@@ -2255,20 +2328,20 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			this.sideSwitchWaitTicks = 0;
 		}
 		moveMaidSafelyCore(maid, table, desiredTarget, maidAxis, wAxis, groundY, speed,
-				preferredDetourSide, isRightLane, hasPartner, idleMode, allowOnTableRescue);
+				preferredDetourSide, isRightLane, hasPartner, idleMode, allowOnTableRescue, overrideStopDist);
 	}
 
 	private void moveMaidSafely(EntityMaid maid, TableGeometry.TableSpec table, Vec3d desiredTarget,
 								Vec3d maidAxis, Vec3d wAxis, double groundY, float speed,
 								double preferredDetourSide, boolean idleMode, boolean allowOnTableRescue) {
 		moveMaidSafelyCore(maid, table, desiredTarget, maidAxis, wAxis, groundY, speed,
-				preferredDetourSide, true, false, idleMode, allowOnTableRescue);
+				preferredDetourSide, true, false, idleMode, allowOnTableRescue, -1.0);
 	}
 
 	private void moveMaidSafelyCore(EntityMaid maid, TableGeometry.TableSpec table, Vec3d desiredTarget,
 									Vec3d maidAxis, Vec3d wAxis, double groundY, float speed,
 									double preferredDetourSide, boolean isRightLane, boolean hasPartner,
-									boolean idleMode, boolean allowOnTableRescue) {
+									boolean idleMode, boolean allowOnTableRescue, double overrideStopDist) {
 		Vec3d tableCenter = table.center;
 		double endMin = table.halfAlong + (table.isGiant ? 0.55 : 0.36);
 		double endMax = table.halfAlong + (table.isGiant ? 20.00 : 5.60);
@@ -2351,7 +2424,12 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		float effective = idleMode ? Math.min(speed, 0.95F) : speed;
 		boolean crossesTable = !rescueOnOwnHalf && curU < table.halfAlong + 0.20 && safeU < table.halfAlong + 0.20
 				&& (curW * safeW < 0.0);
-		MaidMotionController.driveTo(maid, safeDest, effective, !idleMode, crossesTable, this.motionState, PingPongMaidProfile.MOTION_PROFILE);
+		if (this.motionState.frozenTarget != null && horizDist(this.motionState.frozenTarget, safeDest) > 0.85) {
+			this.motionState.settled = false;
+			this.motionState.frozenTarget = safeDest;
+		}
+		MaidMotionController.driveTo(maid, safeDest, effective, !idleMode, crossesTable,
+				this.motionState, PingPongMaidProfile.MOTION_PROFILE, overrideStopDist);
 
 		if (!idleMode && !this.motionState.settled) {
 			double dx = safeDest.x - maid.getX();
