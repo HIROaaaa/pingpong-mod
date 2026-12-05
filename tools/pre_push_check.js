@@ -165,5 +165,13 @@ try {
   process.exit(1);
 }
 
+const libsDir = path.join(REPO, 'build', 'libs');
+if (fs.existsSync(libsDir)) {
+  const releaseJars = fs.readdirSync(libsDir).filter((f) => /^Rhythm-of-the-Racket-.*\.jar$/.test(f));
+  if (releaseJars.length > 0) {
+    console.log(`📦 检测到本地发布产物：${releaseJars.join(', ')}`);
+  }
+}
+
 console.log(`✅ 门禁通过：检查了 ${files.length} 个文件，没有发现凭据、私钥或本机绝对路径。`);
 process.exit(0);

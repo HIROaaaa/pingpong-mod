@@ -3,7 +3,7 @@
   from environment variables or local gitignored .env file.
   Usage:
     powershell -ExecutionPolicy Bypass -File tools/publish_curseforge.ps1 `
-      -Jar build/libs/ballsports-1.0.0-mc1.20.1-forge.jar `
+      -Jar build/libs/Rhythm-of-the-Racket-1.0.0-mc1.20.1-forge.jar `
       -McVersion 1.20.1 -Loader Forge -JavaVersion "Java 17" `
       -DisplayName "Rhythm of the Racket 1.0.0 (MC 1.20.1 Forge)"
 #>
