@@ -214,11 +214,12 @@ public final class ArmPose {
 	public static Vec3d paddleOffset(Angles angles, boolean forehand) {
 		double handed = forehand ? 1.0 : -1.0;
 
-		// 手相对躯干中心：手臂绕肩旋转后，再叠上躯干转体
+		// 手相对躯干中心：手臂与球拍沿旋转后的手臂轴延伸，再叠上躯干转体
 		double pitch = Math.toRadians(angles.pitch);
-		// 竖直/前后分量（模型坐标：y 向下为正）
-		double handY = ARM_LENGTH * Math.cos(pitch);
-		double handZ = ARM_LENGTH * Math.sin(pitch);
+		double reach = ARM_LENGTH + PADDLE_LENGTH;
+		// 竖直/前后分量（模型坐标：y 向下为正，-z 为前方）
+		double handY = reach * Math.cos(pitch);
+		double handZ = reach * Math.sin(pitch);
 		double handX = -SHOULDER_OFFSET * handed;
 
 		/*
@@ -251,15 +252,10 @@ public final class ArmPose {
 		double y2 = rollY * Math.cos(bodyPitch) - rotZ * Math.sin(bodyPitch);
 		double z2 = rollY * Math.sin(bodyPitch) + rotZ * Math.cos(bodyPitch);
 
-		// 球拍再往手外延伸：沿手臂方向继续出去
-		double dirY = Math.sin(pitch + bodyPitch);
-		double dirZ = Math.cos(pitch + bodyPitch);
-		double paddleOut = PADDLE_LENGTH;
-
-		// 游戏坐标：玩家面朝 -Z（forward），模型 z 后为正 → 游戏 z 取反
+		// 游戏坐标：玩家面朝 -Z（forward），模型 z 后为正 → 游戏 z 取反（正值 = 身前）
 		double gameX = rotX;
-		double gameZ = -(z2 + dirZ * paddleOut);
-		double gameY = -(y2 + dirY * paddleOut);
+		double gameZ = -z2;
+		double gameY = -y2;
 
 		return new Vec3d(gameX, gameY, gameZ);
 	}
@@ -274,7 +270,7 @@ public final class ArmPose {
 
 		Vec3d offset = paddleOffset(angles, forehand);
 		return eyePos
-				.add(toward.multiply(-offset.z))    // 模型 z 为"后"，取反成朝前
+				.add(toward.multiply(offset.z))    // offset.z 已取反：正值直接沿 toward 朝身前
 				.add(right.multiply(offset.x))
 				.add(0.0, offset.y, 0.0);
 	}
