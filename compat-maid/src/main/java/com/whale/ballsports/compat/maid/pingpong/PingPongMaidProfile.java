@@ -20,6 +20,9 @@ public final class PingPongMaidProfile {
 	/** 局间/局内换边绕台走廊路径点的显式停靠阈值（严禁沿用 0.95 空闲刹停阈值导致在台角提前卡停）。 */
 	public static final double SIDE_SWITCH_WAYPOINT_STOP_DIST = 0.42;
 
+	/** 双打/单打轮到己方发球时前往发球站位点的显式停靠阈值（防止 0.95 空闲阈值在左半区提前刹停锁死 myRight &lt; 0.22）。 */
+	public static final double SERVE_SPOT_STOP_DIST = 0.35;
+
 	public static final class TierParams {
 		public final float moveSpeed;
 		public final int reactionTicks;
