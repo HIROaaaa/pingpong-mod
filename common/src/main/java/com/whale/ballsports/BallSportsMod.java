@@ -72,7 +72,7 @@ public final class BallSportsMod {
 			BallSportsServices.PLATFORM.initOptionalMaidCommon();
 		}
 
-		LOGGER.info("[ballsports] 乒乓球 Mod {} ({}) 已加载：服务端权威物理 + 马格努斯效应",
+		LOGGER.info("[ballsports] 方庭球韵 Rhythm of the Racket {} ({}) 已加载：服务端权威物理（乒乓球 & 羽毛球）",
 				version(), BallSportsServices.PLATFORM.loaderName());
 	}
 

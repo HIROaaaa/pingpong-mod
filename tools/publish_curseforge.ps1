@@ -3,9 +3,9 @@
   from environment variables or local gitignored .env file.
   Usage:
     powershell -ExecutionPolicy Bypass -File tools/publish_curseforge.ps1 `
-      -Jar build/libs/pingpong-1.0.0-mc1.20.1-fabric.jar `
-      -McVersion 1.20.1 -Loader Fabric -JavaVersion "Java 17" `
-      -DisplayName "Ping Pong 1.0.0 (MC 1.20.1 Fabric)"
+      -Jar build/libs/ballsports-1.0.0-mc1.20.1-forge.jar `
+      -McVersion 1.20.1 -Loader Forge -JavaVersion "Java 17" `
+      -DisplayName "Rhythm of the Racket 1.0.0 (MC 1.20.1 Forge)"
 #>
 param(
 	[Parameter(Mandatory = $true)][string]$Jar,
@@ -67,7 +67,7 @@ if (Test-Path $NotesFile) {
 		$changelog = ($(if ($end) { $rest[0..($end - 2)] } else { $rest }) -join "`n").Trim()
 	}
 }
-if (-not $changelog) { $changelog = "Ping Pong $NotesSection ($McVersion $Loader)" }
+if (-not $changelog) { $changelog = "Rhythm of the Racket $NotesSection ($McVersion $Loader)" }
 if (-not $DisplayName) { $DisplayName = Split-Path $Jar -Leaf }
 
 $projects = @(
