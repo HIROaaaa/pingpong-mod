@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * 产物自检：读 build/libs/pingpong-<version>.jar，核对
- *   ① fabric.mod.json 里的 version 与期望一致；
+ * 产物自检：读 build/libs/ballsports-<version>-*.jar（支持指定路径或版本），核对
+ *   ① fabric.mod.json / mods.toml / neoforge.mods.toml 里的 version 与期望一致；
  *   ② jar 里确实含本轮新增的符号（防止"改了源码但产物是旧的"这类假成功）；
  *   ③ 是否还残留被删掉的旧符号；
  *   ④ class 字节码 major version（52 = Java 8，M5 之后必须保持 52）。
@@ -63,7 +63,19 @@ if (!version) {
 const expectPresent = (process.argv[3] || '').split(',').filter(Boolean);
 const expectAbsent = (process.argv[4] || '').split(',').filter(Boolean);
 
-const jar = path.join(ROOT, 'build', 'libs', `pingpong-${version}.jar`);
+function resolveJarPath(spec) {
+  if (fs.existsSync(spec)) return path.resolve(spec);
+  const libsDir = path.join(ROOT, 'build', 'libs');
+  if (fs.existsSync(libsDir)) {
+    const matches = fs.readdirSync(libsDir)
+      .filter((f) => f.endsWith('.jar') && (f.startsWith(`ballsports-${spec}-`) || f === `pingpong-${spec}.jar`))
+      .sort();
+    if (matches.length > 0) return path.join(libsDir, matches[0]);
+  }
+  return path.join(libsDir, `ballsports-${spec}.jar`);
+}
+
+const jar = resolveJarPath(version);
 if (!fs.existsSync(jar)) {
   console.error(`❌ 找不到产物 ${jar}`);
   process.exit(1);
@@ -78,23 +90,24 @@ const check = (label, ok, detail) => {
 const bytes = fs.readFileSync(jar);
 console.log(`=== 产物自检 ${path.basename(jar)}（${bytes.length} 字节）===`);
 
-// ① fabric.mod.json 的 version
+// ① 元数据 version 校验（兼容 Fabric / Forge / NeoForge）
 const fmj = readZipEntry(jar, 'fabric.mod.json');
-if (!fmj) {
-  check('fabric.mod.json 存在', false);
-} else {
+const modsToml = readZipEntry(jar, 'META-INF/mods.toml') || readZipEntry(jar, 'META-INF/neoforge.mods.toml');
+if (fmj) {
   const text = fmj.toString('utf8');
   const m = /"version"\s*:\s*"([^"]+)"/.exec(text);
   const got = m ? m[1] : '(未找到)';
-  check('fabric.mod.json 版本号与产物名一致', got === version, `jar 名 v${version} / 内嵌 v${got}`);
+  check('fabric.mod.json 版本号与期望一致', got === version || path.basename(jar).includes(`-${got}-`), `jar=${path.basename(jar)} / 内嵌 v${got}`);
+} else if (modsToml) {
+  const text = modsToml.toString('utf8');
+  const m = /version\s*=\s*"([^"]+)"/.exec(text);
+  const got = m ? m[1] : '(未找到)';
+  check('mods.toml 版本号与期望一致', got === version || path.basename(jar).includes(`-${got}-`), `jar=${path.basename(jar)} / 内嵌 v${got}`);
+} else {
+  check('元数据文件存在', false);
 }
 
-// ② ③ 符号存在性（class 常量池里的方法名/字段名以字面串形式出现）
-//
-// 【语法】符号可以写成 `名字`（默认查 PingPongBallEntity）或 `名字@com/whale/pingpong/xxx/Class`，
-// 后者用于查**独立的新类**——本工具第一版只查实体类，结果 PingPongModelPose 这种新类
-// 明明在 jar 里却被报"不含新增符号"（假失败）。
-const DEFAULT_CLASS = 'com/whale/pingpong/entity/PingPongBallEntity.class';
+const DEFAULT_CLASS = 'com/whale/ballsports/sport/pingpong/entity/PingPongBallEntity.class';
 const classCache = new Map();
 function classOf(spec) {
   const at = spec.indexOf('@');

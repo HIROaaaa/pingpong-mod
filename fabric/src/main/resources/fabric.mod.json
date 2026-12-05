@@ -2,8 +2,8 @@
 	"schemaVersion": 1,
 	"id": "ballsports",
 	"version": "${version}",
-	"name": "Block Ball Sports",
-	"description": "Minecraft 乒乓球：球拍物品 + 服务端权威物理的乒乓球实体（马格努斯效应、上旋/下旋/侧旋）。",
+	"name": "Rhythm of the Racket",
+	"description": "方庭球韵 (Rhythm of the Racket)：涵盖服务端权威物理的乒乓球（标准/巨型球台与大乱斗）与羽毛球（空气阻力急坠弹道、1~9 档控制与跳杀），通用多球种记分牌、比赛体力机制与车万女仆双球种联动。",
 	"authors": [
 		"whale"
 	],
