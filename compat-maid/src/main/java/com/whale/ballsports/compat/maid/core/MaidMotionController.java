@@ -49,7 +49,7 @@ public final class MaidMotionController {
 			double span = Math.max(0.15, profile.decayMidDist - stopDist);
 			float frac = (float) ((dist - stopDist) / span);
 			float lowCap = Math.min(desiredSpeed, profile.nearSpeedCap);
-			float nearFloor = Math.min(lowCap, stopDist < 0.70 ? 0.28F : 0.36F);
+			float nearFloor = Math.min(lowCap, stopDist < 0.70 ? 0.40F : 0.36F);
 			return MathHelper.lerp(frac, nearFloor, lowCap);
 		}
 		return 0.0F;

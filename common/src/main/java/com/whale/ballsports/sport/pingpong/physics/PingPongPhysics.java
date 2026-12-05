@@ -418,7 +418,8 @@ public final class PingPongPhysics {
 
 			double prevU = prev.subtract(tableCenter).dotProduct(oppDir);
 			double curU = p.subtract(tableCenter).dotProduct(oppDir);
-			if (curU < -netSweepHalfU && p.y <= tableTopY + 0.015) {
+			double ownClear = isGiant ? 0.12 : 0.03;
+			if (curU < -netSweepHalfU && p.y <= tableTopY + ownClear) {
 				return null;
 			}
 			if (!crossedNet && curU >= -netSweepHalfU) {

@@ -56,10 +56,11 @@ import java.util.UUID;
  */
 public class MaidBadmintonBehavior extends MaidCheckRateTask {
 
-	private static final double HIT_REACH = 2.20;
-	private static final double SWEET_SPOT_REACH = 1.45;
-	private static final double JUMP_SMASH_REACH = 2.65;
-	private static final double JUMP_SMASH_SWEET_SPOT = 1.75;
+	private static final double HIT_REACH = 2.45;
+	private static final double DESPERATION_HIT_REACH = 2.85;
+	private static final double SWEET_SPOT_REACH = 1.50;
+	private static final double JUMP_SMASH_REACH = 3.00;
+	private static final double JUMP_SMASH_SWEET_SPOT = 1.80;
 	private static final double SERVE_TOSS_HIT_REACH = 2.15;
 	private static final double RACKET_HAND_BODY_OFFSET = 0.34;
 
@@ -932,7 +933,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 							: (plan != null ? plan.standPos : new Vec3d(sPos.x, court.floorY, sPos.z));
 					// 身体略微向非持拍左侧偏移 0.34 格，使右侧持拍手正好对准来球击球点
 					Vec3d chase = rawChase.subtract(rightAxis.multiply(RACKET_HAND_BODY_OFFSET));
-					moveToward(maid, court, chase, moveSpeed * (diff == MaidPingPongDifficulty.GODLIKE ? 1.12F : 1.08F), true);
+					moveToward(maid, court, chase, moveSpeed * (diff == MaidPingPongDifficulty.GODLIKE ? 1.18F : 1.08F), true);
 
 					if (activeJumpPlan) {
 						int jumpTicksLeft = plan.ticksLeftForJumpSmash(nowTime);
@@ -1012,13 +1013,18 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 
 		Vec3d handPos = racketHandPos(maid, oppDir, rightAxis, false);
 		double dist = handPos.distanceTo(sPos);
-		double reachLimit = selfServeToss ? SERVE_TOSS_HIT_REACH : HIT_REACH;
+		double behindBody = selfServeToss ? 0.0 : sPos.subtract(maid.getPos()).dotProduct(maidAxis);
+		boolean urgentDive = !selfServeToss && (shuttle.isHitByServe()
+				|| sPos.y <= court.floorY + 1.12
+				|| (shuttle.isSmashShot() && sVel.length() > 1.15)
+				|| behindBody > 0.45);
+		double reachLimit = selfServeToss ? SERVE_TOSS_HIT_REACH : (urgentDive ? DESPERATION_HIT_REACH : HIT_REACH);
 		if (dist > reachLimit) {
 			return;
 		}
 		if (!selfServeToss) {
-			double behindBody = sPos.subtract(maid.getPos()).dotProduct(maidAxis);
-			if (behindBody > 1.25 || uShuttle < 0.20) {
+			double maxBehind = urgentDive ? 1.60 : 1.25;
+			if (behindBody > maxBehind || uShuttle < 0.20) {
 				return;
 			}
 		}
@@ -1029,9 +1035,9 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			return;
 		}
 
-		// 甜区近点触球闸门：在 [SWEET_SPOT_REACH, HIT_REACH] 之间若球仍在靠近持拍手且未临近落地/过网，主动等 1~2 tick 至甜区或最近点
-		if (!selfServeToss && dist > SWEET_SPOT_REACH && shouldWaitForBadmintonSweetSpot(
-				maid, shuttle, sPos, sVel, court, maidAxis, handPos, dist, HIT_REACH, false)) {
+		// 甜区近点触球闸门：仅常规从容回球时等 1~2 tick 至甜区；接发球/低位险球扑救直击不迟疑
+		if (!selfServeToss && !urgentDive && dist > SWEET_SPOT_REACH && shouldWaitForBadmintonSweetSpot(
+				maid, shuttle, sPos, sVel, court, maidAxis, handPos, dist, reachLimit, false)) {
 			StrokeType waitWindup = sPos.y <= court.floorY + 1.25
 					? StrokeType.BADMINTON_WINDUP_SCOOP
 					: StrokeType.BADMINTON_WINDUP_HIGH;
@@ -1096,7 +1102,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		this.rolledErrorShuttleUuid = shuttle.getUuid();
 		this.rolledErrorRevision = plan.shotRevision;
 		this.activeErrorKind = ErrorKind.NONE;
-		if (!myTurnToHit) {
+		if (!myTurnToHit || shuttle.isHitByServe()) {
 			return;
 		}
 
